@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -45,6 +45,33 @@ describe("the prompt", () => {
     writeFileSync(join(shop, "a.txt"), "x");
     expect((await run(app, "(exit 3)")).exit).toBe(3);
     await app.shows(/develop ●1 .*✕ 3/);
+  });
+
+  it("goes on looking after one slow Git, and stops where it is always slow", async () => {
+    const [bin, shop] = [folder("lento"), repo("web/lenta", "main")];
+    const asked = () => readFileSync(join(bin, "veces"), "utf8").length;
+    writeFileSync(join(bin, "veces"), "");
+    writeFileSync(join(bin, "tarda"), "");
+    writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf x >> '${bin}/veces'\n[ -e '${bin}/tarda' ] && sleep 0.6\nexec /usr/bin/git "$@"\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    await perform(app, "tab.new");
+    await app.shows(/\ue0b0/);
+    await run(app, `PATH='${bin}':$PATH`);
+    await run(app, `cd '${shop}'`);
+    await app.shows(/lenta.*main/);
+    rmSync(join(bin, "tarda"));
+    writeFileSync(join(shop, "a.txt"), "x");
+    await run(app, "true");
+    await app.shows(/main ●1/);
+    writeFileSync(join(bin, "tarda"), "");
+    await run(app, "true");
+    await run(app, "true");
+    await sleep(1_000);
+    const before = asked();
+    await run(app, "true");
+    await sleep(300);
+    expect(asked()).toBe(before);
+    await perform(app, "pane.close");
   });
 
   it("changes in the terminals that are open, and its lines are still blocks", async () => {

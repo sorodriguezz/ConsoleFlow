@@ -58,6 +58,7 @@ if not set -q __consoleflow_fish_loaded
     set -g __consoleflow_prompt_file "$CONSOLEFLOW_PROMPT"
     set -e CONSOLEFLOW_PROMPT
     set -g __consoleflow_slow
+    set -g __consoleflow_slow_once
     set -g __consoleflow_stock 0
     if functions -q fish_prompt
         string match -qr '(^|/)(embedded:|share/fish/)functions/fish_prompt\.fish$' -- (functions --details fish_prompt)[1]
@@ -107,7 +108,8 @@ if not set -q __consoleflow_fish_loaded
         set -g __consoleflow_changed ''
         set -g __consoleflow_far ''
         set -g __consoleflow_count ''
-        # Where looking takes long, it is not looked at again: a prompt does not wait for a repository.
+        # Where looking takes long twice in a row, it is not looked at again: a prompt does not wait for a
+        # repository. Once may only be that Git was not in memory.
         if test -n "$__consoleflow_p_git"; and not contains -- "$dir" $__consoleflow_slow
             set -l before (command date +%s)
             if test -n "$__consoleflow_p_count"
@@ -126,8 +128,15 @@ if not set -q __consoleflow_fish_loaded
             else
                 set -g __consoleflow_changed (GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false -C "$dir" status --porcelain --ignore-submodules=dirty 2>/dev/null | command head -c 1)
             end
-            test (math (command date +%s) - $before) -lt 2
-            or set -ga __consoleflow_slow "$dir"
+            set -l once (contains -i -- "$dir" $__consoleflow_slow_once)
+            if test (math (command date +%s) - $before) -lt 2
+                test -n "$once"
+                and set -e __consoleflow_slow_once[$once]
+            else if test -n "$once"
+                set -ga __consoleflow_slow "$dir"
+            else
+                set -ga __consoleflow_slow_once "$dir"
+            end
         end
         return 0
     end

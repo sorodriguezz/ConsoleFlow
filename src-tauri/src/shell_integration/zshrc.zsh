@@ -56,7 +56,7 @@ if [[ -z "${__consoleflow_hooked-}" ]]; then
   # settings is seen at once. A folder or a branch goes in through `psvar`, which zsh writes as it is:
   # nothing in a name is expanded or run. `%21v`, always empty, is how ours is told from the user's.
   typeset -g __consoleflow_prompt_file="${CONSOLEFLOW_PROMPT-}" __consoleflow_theirs= __consoleflow_right= __consoleflow_at=
-  typeset -g __consoleflow_slow=:
+  typeset -g __consoleflow_slow=
   builtin unset CONSOLEFLOW_PROMPT
   builtin zmodload zsh/datetime 2>/dev/null
 
@@ -83,8 +83,9 @@ if [[ -z "${__consoleflow_hooked-}" ]]; then
     [[ -n "$head" ]] || return 1
     __consoleflow_branch="$head"
     __consoleflow_changed= __consoleflow_far= __consoleflow_count=
-    # Where looking takes long, it is not looked at again: a prompt does not wait for a repository.
-    if [[ -n "$__consoleflow_p_git" && "$__consoleflow_slow" != *":$dir:"* ]]; then
+    # Where looking takes long twice in a row, it is not looked at again: a prompt does not wait for a
+    # repository. Once may only be that Git was not in memory.
+    if [[ -n "$__consoleflow_p_git" && "$__consoleflow_slow" != *":$dir:"*":$dir:"* ]]; then
       local -F before="${EPOCHREALTIME:-0}"
       if [[ -n "$__consoleflow_p_count" ]]; then
         all=("${(@f)$(GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false -C "$dir" status --porcelain --branch --ignore-submodules=dirty 2>/dev/null)}")
@@ -99,7 +100,11 @@ if [[ -z "${__consoleflow_hooked-}" ]]; then
       else
         __consoleflow_changed="$(GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false -C "$dir" status --porcelain --ignore-submodules=dirty 2>/dev/null | command head -c 1)"
       fi
-      (( ${EPOCHREALTIME:-0} - before > 0.4 )) && __consoleflow_slow+="$dir:"
+      if (( ${EPOCHREALTIME:-0} - before > 0.4 )); then
+        __consoleflow_slow+=":$dir:"
+      else
+        __consoleflow_slow="${__consoleflow_slow//":$dir:"/}"
+      fi
     fi
     return 0
   }

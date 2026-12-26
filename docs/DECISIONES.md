@@ -112,7 +112,7 @@ colores y las formas ya resueltos; por eso un cambio en Ajustes se ve en la lín
 - El nombre de una rama o de una carpeta es texto y nunca se evalúa: hay una prueba con ramas llamadas `$(…)`.
 - Si no cabe en el ancho, se acorta: primero salen la hora y el usuario, luego se recortan la rama y la carpeta. Una línea
   partida rompía el dibujo.
-- Git se consulta sin tomar su bloqueo. Donde tarda dos segundos o más, no se vuelve a preguntar.
+- Git se consulta sin tomar su bloqueo. Donde tarda dos veces seguidas, no se vuelve a preguntar; una sola puede ser que arrancó en frío.
 - Los símbolos vienen en una fuente propia de menos de 2 KB (`scripts/symbols.py`): no hace falta una Nerd Font.
 
 ## 16. Git, el del equipo; y si no hay, uno propio

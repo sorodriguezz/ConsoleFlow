@@ -70,8 +70,9 @@ if (-not $global:__ConsoleFlowLoaded) {
         $changed = $false
         $far = ''
         $count = ''
-        # Where looking takes long, it is not looked at again: a prompt does not wait for a repository.
-        if ($global:__ConsoleFlowP['git'] -and -not $global:__ConsoleFlowSlow[$dir]) {
+        # Where looking takes long twice in a row, it is not looked at again: a prompt does not wait for a
+        # repository. Once may only be that Git was not in memory.
+        if ($global:__ConsoleFlowP['git'] -and [int]$global:__ConsoleFlowSlow[$dir] -lt 2) {
             $watch = [Diagnostics.Stopwatch]::StartNew()
             if ($global:__ConsoleFlowP['count']) {
                 $all = @(& git --no-optional-locks -c core.fsmonitor=false -C $dir status --porcelain --branch --ignore-submodules=dirty 2>$null)
@@ -82,7 +83,7 @@ if (-not $global:__ConsoleFlowLoaded) {
             } else {
             $changed = [bool](& git --no-optional-locks -c core.fsmonitor=false -C $dir status --porcelain --ignore-submodules=dirty 2>$null | Select-Object -First 1)
             }
-            if ($watch.ElapsedMilliseconds -gt 600) { $global:__ConsoleFlowSlow[$dir] = $true }
+            if ($watch.ElapsedMilliseconds -gt 600) { $global:__ConsoleFlowSlow[$dir] = 1 + [int]$global:__ConsoleFlowSlow[$dir] } else { $global:__ConsoleFlowSlow[$dir] = 0 }
         }
         return @{ branch = $head; changed = $changed; far = $far; count = $count }
     }

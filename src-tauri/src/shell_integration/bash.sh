@@ -79,7 +79,7 @@ if [ -z "${__consoleflow_bash_loaded-}" ]; then
   # it is: nothing in a name is expanded again or run. `${__consoleflow_ours-}`, always empty, is how ours
   # is told from the user's.
   __consoleflow_prompt_file="${CONSOLEFLOW_PROMPT-}"
-  __consoleflow_slow=:
+  __consoleflow_slow=
   __consoleflow_took=0
   __consoleflow_at=
   builtin unset CONSOLEFLOW_PROMPT
@@ -110,10 +110,11 @@ if [ -z "${__consoleflow_bash_loaded-}" ]; then
     __consoleflow_changed=
     __consoleflow_far=
     __consoleflow_count=
-    # Where looking takes long, it is not looked at again: a prompt does not wait for a repository.
+    # Where looking takes long twice in a row, it is not looked at again: a prompt does not wait for a
+    # repository. Once may only be that Git was not in memory.
     if [ -n "$__consoleflow_p_git" ]; then
       case "$__consoleflow_slow" in
-        *":$dir:"*) ;;
+        *":$dir:"*":$dir:"*) ;;
         *)
           before=$SECONDS
           if [ -n "$__consoleflow_p_count" ]; then
@@ -130,7 +131,11 @@ if [ -z "${__consoleflow_bash_loaded-}" ]; then
           else
           __consoleflow_changed="$(GIT_OPTIONAL_LOCKS=0 command git -c core.fsmonitor=false -C "$dir" status --porcelain --ignore-submodules=dirty 2>/dev/null | command head -c 1)"
           fi
-          [ $((SECONDS - before)) -lt 2 ] || __consoleflow_slow="$__consoleflow_slow$dir:"
+          if [ $((SECONDS - before)) -lt 2 ]; then
+            __consoleflow_slow="${__consoleflow_slow//":$dir:"/}"
+          else
+            __consoleflow_slow="$__consoleflow_slow:$dir:"
+          fi
           ;;
       esac
     fi
