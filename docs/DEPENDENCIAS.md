@@ -5,14 +5,14 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 
 | | Paquetes |
 |---|---|
-| Interfaz (npm) | 70 |
+| Interfaz (npm) | 68 |
 | Aplicación (crates, uniendo los seis destinos) | 431 |
 
 ## Licencias de la interfaz
 
 | Licencia | Paquetes |
 |---|---|
-| MIT | 65 |
+| MIT | 63 |
 | (MPL-2.0 OR Apache-2.0) | 1 |
 | Apache-2.0 | 1 |
 | Apache-2.0 OR MIT | 1 |

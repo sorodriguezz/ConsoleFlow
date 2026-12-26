@@ -317,8 +317,9 @@ mod tests {
     fn repo() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("cf git {}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = dir.canonicalize().unwrap();
+        let dir = PathBuf::from(crate::attach::readable(&dir.canonicalize().unwrap()));
         git(&dir, &["init", "-q", "-b", "principal"]).unwrap();
+        git(&dir, &["config", "core.autocrlf", "false"]).unwrap();
         std::fs::write(dir.join("a ñ.txt"), "one\ntwo\n").unwrap();
         git(&dir, &["add", "."]).unwrap();
         git(
@@ -369,15 +370,16 @@ mod tests {
         }
         let one = |name: &str| status(&dir).unwrap().1.into_iter().find(|f| f.path == name);
         std::fs::write(dir.join("a ñ.txt"), "one\nthree\n").unwrap();
-        std::fs::write(dir.join("*"), "x").unwrap();
-        stage(&dir, &["*".into()], true).unwrap();
-        assert!(one("*").unwrap().staged && !one("a ñ.txt").unwrap().staged);
-        std::fs::write(dir.join("*"), "xy").unwrap();
-        assert!(one("*").unwrap().partly);
-        stage(&dir, &["*".into()], false).unwrap();
-        assert_eq!(one("*").unwrap().state, "untracked");
+        // A name that, read as a pattern, is the other one.
+        std::fs::write(dir.join("[a] ñ.txt"), "x").unwrap();
+        stage(&dir, &["[a] ñ.txt".into()], true).unwrap();
+        assert!(one("[a] ñ.txt").unwrap().staged && !one("a ñ.txt").unwrap().staged);
+        std::fs::write(dir.join("[a] ñ.txt"), "xy").unwrap();
+        assert!(one("[a] ñ.txt").unwrap().partly);
+        stage(&dir, &["[a] ñ.txt".into()], false).unwrap();
+        assert_eq!(one("[a] ñ.txt").unwrap().state, "untracked");
         // What is new is not thrown away, nor what is outside.
-        assert!(discard(&dir, "*").is_err() && dir.join("*").exists());
+        assert!(discard(&dir, "[a] ñ.txt").is_err() && dir.join("[a] ñ.txt").exists());
         assert!(discard(&dir, "../x").is_err() && stage(&dir, &["../x".into()], true).is_err());
         discard(&dir, "a ñ.txt").unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("a ñ.txt")).unwrap(), "one\ntwo\n");

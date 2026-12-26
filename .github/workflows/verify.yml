@@ -16,6 +16,8 @@ concurrency:
 env:
   NODE_VERSION: "24.12.0"
   RUST_VERSION: "1.99.1"
+  # En las máquinas de Linux de GitHub, zsh pregunta al abrir si se fía de unas carpetas de todos. Así no las lee.
+  skip_global_compinit: "1"
 
 jobs:
   check:

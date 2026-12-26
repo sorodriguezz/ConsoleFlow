@@ -38,7 +38,8 @@ function web() {
       for (const one of packages)
         if (wanted(one.name)) for (const [i, version] of one.versions.entries()) out.set(`${one.name}@${version}`, { name: one.name, version, license, url: one.homepage ?? "", texts: textsIn(one.paths[i] ?? one.paths[0]) });
   };
-  add(run("pnpm licenses list --json --prod"), () => true);
+  // pdf.js brings a canvas for Node, another on each system. The app draws on the one of its web view and does not carry it.
+  add(run("pnpm licenses list --json --prod"), (name) => !name.startsWith("@napi-rs/canvas"));
   return [...out.values()];
 }
 

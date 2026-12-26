@@ -93,7 +93,7 @@ fn classify(path: &Path, head: &[u8]) -> (FileKind, Option<&'static str>) {
 }
 
 /// Without what Windows puts in front of a real path, which most programs do not understand.
-fn readable(path: &Path) -> String {
+pub(crate) fn readable(path: &Path) -> String {
     let text = path.to_string_lossy().into_owned();
     match text.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC") => rest.to_string(),
