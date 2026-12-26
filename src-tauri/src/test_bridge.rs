@@ -71,8 +71,12 @@ enum Ask {
     Seen {
         id: u64,
     },
-    /// Out of sight for good, and not only minimized: on Windows, only if its icon is there.
+    /// Out of sight for good, and not only minimized: on Windows, only if there is where to put its icon.
     Hidden {
+        id: u64,
+    },
+    /// Whether Windows says where the icon beside the clock is.
+    Icon {
         id: u64,
     },
     /// "Quit" from the Dock.
@@ -204,6 +208,13 @@ fn answer(app: &tauri::AppHandle, window: &WebviewWindow, ask: Ask) {
             say(json!({ "id": id, "ok": true, "value": seen }));
         }
         Ask::Hidden { id } => say(json!({ "id": id, "ok": true, "value": !window.is_visible().unwrap_or(true) })),
+        Ask::Icon { id } => {
+            #[cfg(windows)]
+            let there = app.tray_by_id("main").is_some_and(|tray| matches!(tray.rect(), Ok(Some(_))));
+            #[cfg(not(windows))]
+            let there = false;
+            say(json!({ "id": id, "ok": true, "value": there }));
+        }
         Ask::Quit => app.exit(0),
     }
 }

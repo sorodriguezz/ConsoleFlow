@@ -86,6 +86,7 @@ it("closing the window stops nothing, and leaves an icon to come back from", asy
   await app.close();
   // Without the icon it would only be minimized.
   await eventually("it out of sight", () => app.hidden());
+  console.info("icon, at once:", await app.icon());
   expect(await asked()).toBeNull();
   const before = await beats();
   await eventually("it going on, and read", async () => (await beats()) >= before + 3, 15_000);

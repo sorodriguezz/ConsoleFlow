@@ -83,15 +83,21 @@ pub mod tray {
         tray.build(app)?.set_visible(false)
     }
 
-    /// Whether it is there: without the icon there would be no way back. Asking for it always says yes, even
-    /// with no taskbar to put it in, so Windows is asked where it is.
-    pub fn shown(app: &AppHandle, yes: bool) -> bool {
-        let Some(tray) = app.tray_by_id(ID) else { return false };
-        let there = tray.set_visible(yes).is_ok() && matches!(tray.rect(), Ok(Some(_)));
-        if yes && !there {
-            let _ = tray.set_visible(false);
+    /// Whether there is a taskbar to put it in: without the icon there would be no way back. The icon itself
+    /// always says yes, and where it is cannot always be asked on Windows 11. If the taskbar begins again, it
+    /// is put back.
+    fn taskbar() -> bool {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn FindWindowW(class: *const u16, name: *const u16) -> *mut std::ffi::c_void;
         }
-        there
+        // SAFETY: a constant that ends in zero, and no name, which stands for any.
+        unsafe { !FindWindowW(windows_core::w!("Shell_TrayWnd").as_ptr(), std::ptr::null()).is_null() }
+    }
+
+    pub fn shown(app: &AppHandle, yes: bool) -> bool {
+        let there = !yes || taskbar();
+        app.tray_by_id(ID).is_some_and(|tray| tray.set_visible(yes && there).is_ok()) && there
     }
 }
 

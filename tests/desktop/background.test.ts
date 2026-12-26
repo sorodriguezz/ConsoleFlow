@@ -11,6 +11,10 @@ const beats = () => { try { return readFileSync(join(work, "beats"), "utf8").tri
 const dialog = (app: App) => app.eval(() => document.querySelector('[role="dialog"] h2')?.textContent ?? null);
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 
+/** Where Linux is tried there is nobody to minimize a window: what is seen there is that closing it stops nothing. */
+const hides = process.platform === "darwin";
+const away = (app: App) => (hides ? eventually("it out of sight", async () => !(await app.seen())) : sleep(500));
+
 describe.skipIf(process.platform === "win32")("the window is closed", () => {
   let app: App;
   let pid = 0;
@@ -28,7 +32,7 @@ describe.skipIf(process.platform === "win32")("the window is closed", () => {
   it("nothing is asked, and what was running goes on and is read", async () => {
     expect(await app.seen()).toBe(true);
     await app.close();
-    await eventually("it out of sight", async () => !(await app.seen()));
+    await away(app);
     expect(await dialog(app)).toBeNull();
     const before = beats().length;
     await sleep(4_000);
@@ -40,13 +44,13 @@ describe.skipIf(process.platform === "win32")("the window is closed", () => {
 
   it("another one that says a lot does not wait for anybody to look", async () => {
     const id = await split(app);
-    expect(await app.eval(() => document.hidden)).toBe(true);
+    expect(await app.eval(() => document.hidden)).toBe(hides);
     // Several times what is kept waiting for the emulator: it only ends if somebody reads it.
     const started = Date.now();
     expect((await run(app, "seq 1 900000", id)).exit).toBe(0);
     await app.shows("900000", id);
     expect(Date.now() - started).toBeLessThan(5_000 * PATIENCE);
-    expect(await app.seen()).toBe(false);
+    expect(await app.seen()).toBe(!hides);
   });
 
   it("coming back finds the same process and all it said", async () => {
@@ -60,7 +64,7 @@ describe.skipIf(process.platform === "win32")("the window is closed", () => {
 
   it("leaving from behind brings the window to ask, and staying stops nothing", async () => {
     await app.close();
-    await eventually("it out of sight", async () => !(await app.seen()));
+    await away(app);
     await app.menu("app.quit");
     await eventually("the question", async () => (await dialog(app)) === "¿Salir de ConsoleFlow?");
     await eventually("the window", () => app.seen());
@@ -70,7 +74,7 @@ describe.skipIf(process.platform === "win32")("the window is closed", () => {
 
   it.runIf(process.platform === "darwin")("quitting from the Dock asks too", async () => {
     await app.close();
-    await eventually("it out of sight", async () => !(await app.seen()));
+    await away(app);
     await app.terminate();
     await eventually("the question", async () => (await dialog(app)) === "¿Salir de ConsoleFlow?");
     await eventually("the window", () => app.seen());

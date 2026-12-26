@@ -111,6 +111,8 @@ export class App {
   terminate = () => this.ask<null>("terminate");
   /** Whether it is out of sight altogether, and not only minimized. */
   hidden = () => this.ask<boolean>("hidden");
+  /** Whether Windows says where its icon is. */
+  icon = () => this.ask<boolean>("icon");
   /** Whether the window is anywhere to be seen. */
   seen = () => this.ask<boolean>("seen");
   resize = (width: number, height: number) => this.ask<null>("resize", { width, height });
