@@ -33,8 +33,45 @@ const GATHER: Duration = Duration::from_millis(6);
 const DRAIN: Duration = Duration::from_millis(400);
 
 /// Set only by this app for a shell it opens; never handed on from the one it was started from.
-const OWN_VARS: &[&str] =
-    &["TERM_PROGRAM", "TERM_PROGRAM_VERSION", "TERM_SESSION_ID", "CONSOLEFLOW_SESSION", crate::paths::PROFILE_VAR];
+const OWN_VARS: &[&str] = &[
+    "TERM_PROGRAM",
+    "TERM_PROGRAM_VERSION",
+    "TERM_SESSION_ID",
+    "CONSOLEFLOW_SESSION",
+    BATCH_LINE,
+    crate::paths::PROFILE_VAR,
+];
+
+/// Where cmd.exe finds the line it has to run.
+const BATCH_LINE: &str = "CONSOLEFLOW_LINE";
+
+/// A `.cmd`, which is what npm leaves for each program on Windows, is run by cmd.exe, and cmd.exe does not read
+/// quotes as programs do: a path with a space is cut, and an `&` in a message would start another command. This is
+/// the line with everything between quotes and the inner ones doubled, which both read alike. It travels in a
+/// variable because what comes out of one is not expanded again, so a `%` stays a `%`.
+fn batch_line(program: &str, args: &[String]) -> Option<String> {
+    let kind = program.rsplit_once('.')?.1;
+    if !kind.eq_ignore_ascii_case("cmd") && !kind.eq_ignore_ascii_case("bat") {
+        return None;
+    }
+    let mut line = format!("\"{program}\"");
+    for arg in args {
+        line.push_str(" \"");
+        let mut slashes = 0;
+        // For cmd.exe the line ends at a line break, whatever is around it.
+        for c in arg.replace("\r\n", " ").replace(['\r', '\n'], " ").chars() {
+            if c == '"' {
+                line.extend(std::iter::repeat_n('\\', slashes));
+                line.push('"');
+            }
+            slashes = if c == '\\' { slashes + 1 } else { 0 };
+            line.push(c);
+        }
+        line.extend(std::iter::repeat_n('\\', slashes));
+        line.push('"');
+    }
+    Some(line)
+}
 
 #[derive(Default)]
 struct FlowState {
@@ -141,8 +178,17 @@ impl Terminals {
         on_end: Option<Box<dyn FnOnce() + Send>>,
     ) -> Result<Option<u32>, String> {
         let pair = native_pty_system().openpty(size(launch.cols, launch.rows)).map_err(|e| e.to_string())?;
-        let mut command = CommandBuilder::new(&launch.program);
-        command.args(&launch.args);
+        let batch = if cfg!(windows) { batch_line(&launch.program, &launch.args) } else { None };
+        let mut command = if batch.is_some() {
+            let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+            let mut command = CommandBuilder::new(format!(r"{root}\System32\cmd.exe"));
+            command.args(["/d", "/v:off", "/c", &format!("%{BATCH_LINE}%")]);
+            command
+        } else {
+            let mut command = CommandBuilder::new(&launch.program);
+            command.args(&launch.args);
+            command
+        };
         command.cwd(&launch.cwd);
         for key in OWN_VARS.iter().chain(crate::shell_integration::INTERNAL_VARS) {
             command.env_remove(key);
@@ -157,6 +203,9 @@ impl Terminals {
         }
         for (key, value) in &launch.env {
             command.env(key, value);
+        }
+        if let Some(line) = batch {
+            command.env(BATCH_LINE, line);
         }
         let mut child = pair.slave.spawn_command(command).map_err(|e| format!("{}: {e}", launch.program))?;
         drop(pair.slave);
@@ -407,6 +456,17 @@ mod tests {
                 Said::Exit(exit) => return (all, exit),
             }
         }
+    }
+
+    #[test]
+    fn what_goes_through_cmd_stays_between_quotes() {
+        let args = ["--settings", r#"{"a":"C:\x\"}"#, "uno & calc\n%PATH% ^", r"C:\fin\"].map(String::from);
+        assert_eq!(
+            batch_line(r"C:\Ana Pérez\claude.CMD", &args).unwrap(),
+            r#""C:\Ana Pérez\claude.CMD" "--settings" "{""a"":""C:\x\\""}" "uno & calc %PATH% ^" "C:\fin\\""#
+        );
+        assert_eq!(batch_line(r"C:\Ana Pérez\claude.exe", &args), None);
+        assert_eq!(batch_line("claude", &[]), None);
     }
 
     #[test]

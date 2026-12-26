@@ -42,6 +42,10 @@ a esa solicitud y sirve una vez. Nunca se escribe «y» en una terminal.
 Cada uno conserva su interfaz y su sesión. Claude Code recibe además avisos por `--settings`, solo para las sesiones
 abiertas aquí. Hubo también un asistente propio, con proveedores y modelos locales; se quitó (véase 18).
 
+En Windows, lo que npm instala es un `.cmd`, y ese lo ejecuta `cmd.exe`, que corta las rutas con espacios y tomaría un `&` del
+encargo como otro comando. La línea va entera entre comillas y dentro de una variable (`batch_line`): nada de lo escrito se
+expande ni se ejecuta. Los saltos de línea del encargo pasan a ser espacios.
+
 ## 7. Adjuntar es escribir una ruta
 
 Lo que se pega o se suelta entra en el mensaje del agente como la ruta de un archivo, que es lo que su propia terminal le

@@ -2,10 +2,9 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch, newProfile } from "./driver";
-import { eventually, front, notices, open, panes, perform, run, set, sleep } from "./page";
+import { eventually, notices, open, panes, perform, run, set, sleep } from "./page";
 
 /** Windows with its own shells: the other suites speak zsh. */
 const work = join(realpathSync.native(mkdtempSync(join(tmpdir(), "consoleflow-windows-"))), "año nuevo");
@@ -15,9 +14,10 @@ let app: App;
 
 const shells = () => app.eval(() => window.__cf.workspace.getState().shells as { id: string; name: string }[]);
 const tab = async (shell: string) => {
+  const before = (await panes(app)).map((pane) => pane.id);
   await set(app, "shell", shell);
   await perform(app, "tab.new");
-  return front(app);
+  return eventually("the new tab", async () => (await panes(app)).find((pane) => !before.includes(pane.id))?.id);
 };
 const waiting = (id: string) => app.eval((id) => window.__cf.terms.get(id)?.snapshot().cwd as string | undefined, id);
 
@@ -95,13 +95,20 @@ it("a file is changed keeping its line endings, and Git sees it", async () => {
 it("an agent installed as npm does it asks, and is answered from the app", async () => {
   // npm leaves a `.cmd` beside the program: what the agent is given goes through cmd.exe.
   const claude = join(work, "claude.cmd");
-  writeFileSync(claude, `@"${process.execPath}" "${fileURLToPath(new URL("../services/claude.mjs", import.meta.url))}" %*\r\n`);
+  const program = join(work, "claude.mjs");
+  writeFileSync(program, `import { writeFileSync } from "node:fs";\nif (!process.argv.includes("--version")) writeFileSync(${JSON.stringify(join(work, "dicho.json"))}, JSON.stringify(process.argv.slice(2)));\nawait import(${JSON.stringify(new URL("../services/claude.mjs", import.meta.url).href)});\n`);
+  writeFileSync(claude, `@"${process.execPath}" "%~dp0claude.mjs" %*\r\n`);
+  // Nothing of it is a command, and it arrives as it was written.
+  const task = String.raw`arregla "el pago" & echo x > colado.txt | %OS% ^ C:\src\ 100%`;
   await set(app, "agentPaths", { claude, codex: "Z:\\nada", agy: "Z:\\nada" });
   await app.eval((root) => window.__cf.workspace.setState({ dialog: { type: "agent", root } }), shop);
   await app.click(/^Claude Code/, { within: '[role="dialog"]' });
+  await app.fill('[role="dialog"] textarea', task);
   await app.click("Iniciar", { within: '[role="dialog"]' });
   const id = await eventually("the agent's pane", async () => (await panes(app)).find((pane) => pane.agent)?.id);
   await app.shows("claude de prueba", id, 20_000);
+  expect(JSON.parse(readFileSync(join(work, "dicho.json"), "utf8")).at(-1)).toBe(task);
+  expect([work, shop].some((dir) => existsSync(join(dir, "colado.txt")))).toBe(false);
   await app.type("permiso cargo test\r", id);
   const asked = await eventually("its request", async () => (await open(app)).find((one) => one.sessionId === id));
   expect(asked.request).toMatchObject({ action: "cargo test", tool: "Bash" });
