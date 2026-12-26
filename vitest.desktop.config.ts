@@ -1,6 +1,9 @@
 import { defineConfig } from "vitest/config";
 
-/** The suites that need the real application: `pnpm test:desktop`. */
+/** The suites that need the real application: `pnpm test:desktop`. Most of them type zsh; Windows has one of its own. */
+const windows = process.platform === "win32";
+const include = windows ? ["tests/desktop/{windows,editor}.test.ts"] : ["tests/desktop/**/*.test.ts"];
+const exclude = windows ? [] : ["tests/desktop/windows.test.ts"];
 export default defineConfig({
-  test: { environment: "node", include: ["tests/desktop/**/*.test.ts"], testTimeout: 60_000, hookTimeout: 60_000, maxWorkers: 2 },
+  test: { environment: "node", include, exclude, testTimeout: 60_000, hookTimeout: 60_000, maxWorkers: 2 },
 });

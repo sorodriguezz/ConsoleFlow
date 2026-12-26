@@ -53,12 +53,12 @@ jobs:
       - run: pnpm fmt:check
       - run: pnpm clippy
       - run: pnpm test:rust
-      # La aplicación de verdad, con su ventana. En Windows y Linux algunas pruebas de macOS se saltan solas.
+      # La aplicación de verdad, con su ventana. Windows tiene sus propias pruebas, con PowerShell, cmd y Git Bash.
       - run: pnpm desktop:build
       - name: Suites de escritorio
         shell: bash
         run: |
-          if [ "$RUNNER_OS" = Linux ]; then dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" pnpm test:desktop; else pnpm test:desktop; fi
+          if [ "$RUNNER_OS" = Linux ]; then SHELL=/bin/zsh dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" pnpm test:desktop; else pnpm test:desktop; fi
 
   notices:
     name: Avisos de terceros

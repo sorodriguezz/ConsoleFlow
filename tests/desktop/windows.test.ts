@@ -1,0 +1,121 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type App, closeAll, launch, newProfile } from "./driver";
+import { eventually, front, notices, open, panes, perform, run, set, sleep } from "./page";
+
+/** Windows with its own shells: the other suites speak zsh. */
+const work = join(realpathSync.native(mkdtempSync(join(tmpdir(), "consoleflow-windows-"))), "año nuevo");
+const shop = join(work, "tienda");
+const profile = newProfile();
+let app: App;
+
+const shells = () => app.eval(() => window.__cf.workspace.getState().shells as { id: string; name: string }[]);
+const tab = async (shell: string) => {
+  await set(app, "shell", shell);
+  await perform(app, "tab.new");
+  return front(app);
+};
+const waiting = (id: string) => app.eval((id) => window.__cf.terms.get(id)?.snapshot().cwd as string | undefined, id);
+
+beforeAll(async () => {
+  mkdirSync(shop, { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "develop", shop]);
+  writeFileSync(join(shop, "nota.txt"), "uno\r\n");
+  app = await launch(profile);
+  await app.shows(/>|\$|❯/, undefined, 30_000);
+});
+afterAll(closeAll);
+
+it("finds the shells this machine has, and starts in one of them", async () => {
+  const found = (await shells()).map((one) => one.id);
+  expect(found).toEqual(expect.arrayContaining(["powershell", "cmd", "bash"]));
+  expect(await app.eval(() => document.querySelector('[role="dialog"]'))).toBeNull();
+});
+
+describe.each([
+  { shell: "pwsh", three: "cmd /c exit 3", enter: `cd '${shop}'` },
+  { shell: "powershell", three: "cmd /c exit 3", enter: `cd '${shop}'` },
+  { shell: "bash", three: "(exit 3)", enter: `cd '${shop}'` },
+])("$shell", ({ shell, three, enter }) => {
+  let id = "";
+  it("knows each command, how it ended and where it is", async ({ skip }) => {
+    if (!(await shells()).some((one) => one.id === shell)) return skip();
+    id = await tab(shell);
+    await eventually("its first prompt", () => waiting(id), 30_000);
+    await sleep(500);
+    expect(await run(app, "echo hola-ñandú", id)).toMatchObject({ command: "echo hola-ñandú", exit: 0 });
+    await app.shows(/\nhola-ñandú/, id);
+    expect((await run(app, three, id)).exit).toBe(3);
+    await run(app, enter, id);
+    await eventually("the folder", async () => (await waiting(id))?.replaceAll("/", "\\").toLowerCase() === shop.toLowerCase());
+  });
+  it("draws the prompt of the app, with the branch", async ({ skip }) => {
+    if (!id) return skip();
+    await app.shows(/tienda.*develop/, id);
+  });
+});
+
+it("cmd works too, without marks", async () => {
+  const id = await tab("cmd");
+  await app.shows(/>\s*$/, id, 20_000);
+  await app.type("echo hola-%OS%\r", id);
+  await app.shows("hola-Windows_NT", id);
+});
+
+it("what is running in a pane ends with it", async () => {
+  const id = await tab("cmd");
+  await app.shows(/>\s*$/, id, 20_000);
+  await app.type("ping -n 777 127.0.0.1\r", id);
+  await app.shows("127.0.0.1", id);
+  const pings = () => execFileSync("powershell", ["-NoProfile", "-Command", "@(Get-CimInstance Win32_Process -Filter \"name='PING.EXE'\" | Where-Object CommandLine -match '777').Count"], { encoding: "utf8" }).trim();
+  expect(pings()).toBe("1");
+  await perform(app, "pane.close");
+  await app.click("Cerrar y detener");
+  await eventually("it to end", async () => pings() === "0", 15_000);
+});
+
+it("a file is changed keeping its line endings, and Git sees it", async () => {
+  await app.choose(shop);
+  await perform(app, "project.open");
+  await eventually("the project", async () => (await panes(app)).some((pane) => pane.cwd.toLowerCase() === shop.toLowerCase()));
+  await perform(app, "view.files");
+  await app.click(/^nota\.txt/, { within: ".tree" });
+  await app.until("it, open", () => document.querySelector(".cm-content")?.textContent?.includes("uno"));
+  await app.eval(() => { document.querySelector<HTMLElement>(".cm-content")!.focus(); document.execCommand("insertText", false, "cero\n"); });
+  await app.press("s", { code: "KeyS", ctrlKey: true });
+  await eventually("it, saved", async () => readFileSync(join(shop, "nota.txt"), "utf8") === "cero\r\nuno\r\n");
+  await perform(app, "changes.show");
+  await app.until("its change", () => document.querySelector(".inspector")?.textContent?.includes("nota.txt"));
+});
+
+it("an agent installed as npm does it asks, and is answered from the app", async () => {
+  // npm leaves a `.cmd` beside the program: what the agent is given goes through cmd.exe.
+  const claude = join(work, "claude.cmd");
+  writeFileSync(claude, `@"${process.execPath}" "${fileURLToPath(new URL("../services/claude.mjs", import.meta.url))}" %*\r\n`);
+  await set(app, "agentPaths", { claude, codex: "Z:\\nada", agy: "Z:\\nada" });
+  await app.eval((root) => window.__cf.workspace.setState({ dialog: { type: "agent", root } }), shop);
+  await app.click(/^Claude Code/, { within: '[role="dialog"]' });
+  await app.click("Iniciar", { within: '[role="dialog"]' });
+  const id = await eventually("the agent's pane", async () => (await panes(app)).find((pane) => pane.agent)?.id);
+  await app.shows("claude de prueba", id, 20_000);
+  await app.type("permiso cargo test\r", id);
+  const asked = await eventually("its request", async () => (await open(app)).find((one) => one.sessionId === id));
+  expect(asked.request).toMatchObject({ action: "cargo test", tool: "Bash" });
+  await app.invoke("notice_answer", { id: asked.id, fingerprint: asked.fingerprint, approval: { decision: "allow" } });
+  await app.shows("[cargo test] allow (app)", id);
+  await eventually("the notice to close", async () => (await notices(app)).find((one) => one.id === asked.id)?.state !== "open");
+});
+
+it("comes back with its folders, and runs nothing again", async () => {
+  await sleep(1_000);
+  const before = (await panes(app)).filter((pane) => !pane.agent).length;
+  await app.quit();
+  app = await launch(profile);
+  expect((await panes(app)).filter((pane) => !pane.agent).length).toBe(before);
+  expect((await panes(app)).some((pane) => pane.cwd.toLowerCase() === shop.toLowerCase())).toBe(true);
+  expect(existsSync(join(shop, "nota.txt"))).toBe(true);
+});
