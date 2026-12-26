@@ -316,7 +316,8 @@ export class Term {
     this.focus();
     return true;
   }
-  private drawn(): Screen {
+  /** What is on it, to be read. */
+  drawn(): Screen {
     const buffer = this.xterm.buffer.active;
     const cells = Array.from({ length: this.xterm.rows }, (_, y) => {
       const line = buffer.getLine(buffer.baseY + y);

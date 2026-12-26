@@ -126,7 +126,11 @@ describe("what is given to an agent", () => {
     };
     const pdf = join(work, "manual.pdf");
     await says(`hola [Image #2] y esta otra, que va después de la primera y rompe la línea [Image #3] ${pdf} fin`);
+    const numbers = () => app.eval(() => [...document.querySelectorAll(".given li")].map((one) => one.querySelector(".number-in")?.textContent ?? ""));
+    await eventually("their numbers", async () => (await numbers()).join() === "#2,#3,");
     await take(0, 2);
+    // The program does not count again, and the one that is left keeps its own.
+    await eventually("its number", async () => (await numbers()).join() === "#3,");
     await says(`hola y esta otra, que va después de la primera y rompe la línea [Image #3] ${pdf} fin`);
     await app.type("al", shell);
     await says(`hola y esta otra, que va después de la primera y rompe la línea [Image #3] ${pdf} final`);

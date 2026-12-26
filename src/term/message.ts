@@ -22,6 +22,12 @@ export interface Piece {
   of: number;
 }
 
+/** A file put in the message: what was typed for it, and what it is. */
+export interface Given {
+  typed: string | null;
+  kind: string;
+}
+
 const FRAME = /[\u2500-\u259f]/;
 const ASKS = /^\s*[│┃]?\s*[›❯>](\s|$)/;
 const CHIP = /\[(Image|PDF)#?(\d+)\]/g;
@@ -76,19 +82,34 @@ const chips = (text: string) => [...text.matchAll(CHIP)];
  * writes `[Image #2]` in its place, and OpenCode `[PDF 1]` too: they are numbered in the order they came. `null` when it is not there, and
  * `"unsure"` when it could be more than one.
  */
-export function pieceOf(screen: Screen, given: { typed: string | null; kind: string }[], at: number): Piece | "unsure" | null {
+export function pieceOf(screen: Screen, given: Given[], at: number): Piece | "unsure" | null {
   const { text, at: places } = letters(screen);
   const bare = given.map((one) => (one.typed ?? "").replace(/\s/g, ""));
   const mine = bare[at];
   const found = mine ? text.lastIndexOf(mine) : -1;
   if (found >= 0) return piece(screen, places[found + mine.length - 1], [...(given[at].typed as string)].length, text.split(mine).length - 1);
+  const chip = chipOf(text, given, at);
+  if (!chip || chip === "unsure") return chip;
+  return piece(screen, places[chip.one.index + chip.one[0].length - 1], 1, chip.of);
+}
+/** The one that the program wrote in the place of that file. */
+function chipOf(text: string, given: Given[], at: number) {
   const { kind } = given[at];
-  const alike = given.flatMap((one, i) => (one.kind === kind && !(bare[i] && text.includes(bare[i])) ? [i] : []));
+  const written = ({ typed }: Given) => !!typed && text.includes(typed.replace(/\s/g, ""));
+  const alike = given.flatMap((one, i) => (one.kind === kind && !written(one) ? [i] : []));
   const all = chips(text).filter((one) => one[1].toLowerCase() === kind);
-  if (all.length === 0) return null;
+  if (all.length === 0 || !alike.includes(at)) return null;
   if (all.length !== alike.length) return "unsure";
-  const one = all.sort((a, b) => Number(a[2]) - Number(b[2]) || a.index - b.index)[alike.indexOf(at)];
-  return piece(screen, places[one.index + one[0].length - 1], 1, all.length);
+  return { one: all.sort((a, b) => Number(a[2]) - Number(b[2]) || a.index - b.index)[alike.indexOf(at)], of: all.length };
+}
+/** The number each file has in the message, when it is known. The program gives them, and some never use one again:
+ *  without the first, the others are still the second and the third. */
+export function numbersOf(screen: Screen, given: Given[]): (string | null)[] {
+  const { text } = letters(screen);
+  return given.map((_, at) => {
+    const chip = chipOf(text, given, at);
+    return chip && chip !== "unsure" ? chip.one[2] : null;
+  });
 }
 
 export const compare = (a: Place, b: Place) => a.y - b.y || a.x - b.x;

@@ -5,6 +5,7 @@ import type { Plan, Project } from "../lib/contracts";
 import { brief, clock, until } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
+import { useCompact } from "../lib/room";
 import { shortPath } from "../lib/platform";
 import { ACCENTS } from "../lib/theme";
 import { byUse, levelOf, limitName, tightest } from "../lib/usage";
@@ -24,6 +25,7 @@ import { PlanCard } from "./Usage";
 
 export function Sidebar() {
   const width = useSettings((s) => s.settings.sidebarWidth);
+  const compact = useCompact(useSettings((s) => s.settings.inspector));
   const projects = useWorkspace((s) => s.projects);
   const panes = useWorkspace((s) => s.panes);
   const here = useWorkspace((s) => activeProject(s)?.id);
@@ -45,13 +47,13 @@ export function Sidebar() {
   const agents = Object.values(panes).filter((pane) => pane.agent || pane.id in observed);
   const waiting = agents.filter((pane) => asking.includes(pane.id));
   const working = agents.filter((pane) => workingSince({ statuses, observed }, pane.id) !== null && !waiting.includes(pane));
-  // With one agent there is nothing to choose from.
-  const filtered = agents.length < 2 || only === "all" ? null : only === "waiting" ? waiting : working;
+  // With one agent there is nothing to choose from, and without the buttons nothing says that some are missing.
+  const filtered = compact || agents.length < 2 || only === "all" ? null : only === "waiting" ? waiting : working;
   return (
     <>
-      <nav className="sidebar" style={{ width }} aria-label={t("Proyectos y sesiones", "Projects and sessions")}>
+      <nav className={`sidebar ${compact ? "compact" : ""}`} style={compact ? undefined : { width }} aria-label={t("Proyectos y sesiones", "Projects and sessions")}>
         <header>
-          <button type="button" className="new-agent" title={keyFor(main)} onClick={() => perform(main)}>
+          <button type="button" className="new-agent" aria-label={main === "tab.new" ? t("Nueva terminal", "New terminal") : t("Nuevo agente", "New agent")} title={compact ? `${main === "tab.new" ? t("Nueva terminal", "New terminal") : t("Nuevo agente", "New agent")}  ${keyFor(main)}` : keyFor(main)} onClick={() => perform(main)}>
             <Plus size={15} />
             <span>{main === "tab.new" ? t("Nueva terminal", "New terminal") : t("Nuevo agente", "New agent")}</span>
             <kbd>{keyFor(main)}</kbd>
@@ -81,12 +83,12 @@ export function Sidebar() {
                 {Object.values(panes)
                   .filter((pane) => pane.projectId === project.id && (!filtered || filtered.includes(pane)))
                   .map((pane) => (
-                    <SessionRow key={pane.id} pane={pane} />
+                    <SessionRow key={pane.id} pane={pane} compact={compact} />
                   ))}
               </ul>
             </section>
           ))}
-          {!filtered && recent.length > 0 && (
+          {!compact && !filtered && recent.length > 0 && (
             <section aria-label={t("Recientes", "Recent")}>
               <h3>{t("Recientes", "Recent")}</h3>
               {recent.map((project) => (
@@ -196,7 +198,7 @@ function doingText([tool, target]: [string, string]): string {
 
 type Doing = "asks" | "failed" | "working" | "done" | "idle";
 /** Who it is, and under it what it is doing or did last. A shell that has not run anything takes one line. */
-function SessionRow({ pane }: { pane: Pane }) {
+function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const view = useTerm(pane.id);
   const status = useWorkspace((s) => s.statuses[pane.id]);
   const working = useWorkspace((s) => workingSince(s, pane.id));
@@ -277,7 +279,8 @@ function SessionRow({ pane }: { pane: Pane }) {
         type="button"
         className={`session ${front ? "active" : ""} ${agent ? "agent" : ""} ${tall ? "tall" : ""}`}
         aria-current={front}
-        title={status?.task || last?.command || undefined}
+        aria-label={compact ? label : undefined}
+        title={compact ? [label, agent ? says : last?.command.split("\n")[0]].filter(Boolean).join(" · ") : status?.task || last?.command || undefined}
         onClick={() => focusPane(pane.id)}
         onDoubleClick={() => void rename()}
         onContextMenu={(e) => {

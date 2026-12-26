@@ -245,7 +245,8 @@ function Where({ pane, title }: { pane: Pane; title: string }) {
           ])
         }
       >
-        <span>{short.slice(0, at)}</span>
+        {at > 1 && <span>{short.slice(0, at - 1)}</span>}
+        {at > 0 && <i>{short[at - 1]}</i>}
         <b>{short.slice(at) || short}</b>
       </button>
       {git && (

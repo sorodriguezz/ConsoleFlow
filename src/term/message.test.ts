@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { around, compare, pieceOf, type Screen, steps } from "./message";
+import { around, compare, numbersOf, pieceOf, type Screen, steps } from "./message";
 
 /** What is drawn, with `¦` where the cursor is. */
 function screen(...rows: string[]): Screen {
@@ -23,6 +23,12 @@ test("a picture is found in the message, not in one that was sent", () => {
   expect(pieceOf(opencode, [picture], 0)).toMatchObject({ end: { y: 3, x: 19 }, of: 1 });
   const both = screen("  ┃  [Image 1] y [PDF 1] fin¦");
   expect(pieceOf(both, [{ typed: "/tmp/a.pdf", kind: "pdf" }, picture], 0)).toMatchObject({ end: { y: 0, x: 24 }, keys: 1, of: 1 });
+});
+
+test("each file is told the number it has in the message, which may not begin at one nor go in order", () => {
+  expect(numbersOf(screen(RULE, "❯ hola [Image #3][Image #2]¦", RULE), [picture, picture])).toEqual(["2", "3"]);
+  expect(numbersOf(screen("❯ '/tmp/a.pdf' [Image #4]¦"), [{ typed: "'/tmp/a.pdf'", kind: "pdf" }, picture])).toEqual([null, "4"]);
+  expect(numbersOf(screen("❯ [Image #4]¦"), [picture, picture])).toEqual([null, null]);
 });
 
 test("one that is no longer there is not looked for elsewhere, and between several nobody guesses", () => {

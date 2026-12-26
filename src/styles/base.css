@@ -8,6 +8,7 @@
   --control: 8px;
   --inner: 6px;
   --gap: 8px;
+  --head: 34px;
   /* What is in front, chosen or on wears the accent; what is only pointed at stays grey. */
   --chosen: color-mix(in srgb, var(--accent) 19%, var(--panel));
   --chosen-dim: color-mix(in srgb, var(--text) 74%, var(--panel));

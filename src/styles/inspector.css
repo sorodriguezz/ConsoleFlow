@@ -1,7 +1,7 @@
-.inspector { display: flex; flex-direction: column; flex: 0 1 auto; min-width: 260px; max-width: 70vw; overflow: hidden; border: 1px solid var(--line); border-radius: var(--card); background: var(--bg); }
-.inspector > header { display: flex; align-items: center; justify-content: space-between; flex: none; height: 42px; padding: 0 6px 0 8px; }
+.inspector { display: flex; flex-direction: column; flex: 0 1 auto; min-width: 260px; max-width: 70vw; overflow: hidden; background: var(--bg); }
+.inspector > header { display: flex; align-items: center; justify-content: space-between; flex: none; height: var(--head); padding: 0 6px 0 8px; }
 .inspector [role="tablist"] { display: flex; gap: 2px; min-width: 0; }
-.inspector [role="tab"] { height: 28px; padding: 0 10px; border-radius: var(--control); color: var(--dim); white-space: nowrap; transition: background-color var(--quick), color var(--quick); }
+.inspector [role="tab"] { height: 26px; padding: 0 10px; border-radius: var(--control); color: var(--dim); white-space: nowrap; transition: background-color var(--quick), color var(--quick); }
 .inspector [role="tab"]:hover { color: var(--text); }
 .inspector [role="tab"][aria-selected="true"] { background: var(--chosen); color: color-mix(in srgb, var(--accent) 60%, var(--text)); font-weight: 500; }
 .inspector-body { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
@@ -60,6 +60,7 @@ button.number svg { display: none; color: var(--accent); }
 .git { padding: 2px 8px 12px; }
 .git-branch { display: flex; align-items: center; min-width: 0; }
 .git-branch .branch { display: flex; align-items: center; gap: 6px; min-width: 0; height: 30px; padding: 0 8px; border-radius: var(--control); font-weight: 500; transition: background-color var(--quick); }
+.git-branch .branch span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-branch .branch:hover { background: var(--hover); }
 .git-branch .branch svg:last-child { flex: none; color: var(--dim); }
 .git-branch .button { gap: 5px; padding: 0 8px; }

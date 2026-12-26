@@ -7,7 +7,7 @@ import { forget, remember, useGiven } from "../state/given";
 import { hasAgents } from "../state/installed";
 import { agentOf } from "../state/plans";
 import { activePane, activeProject, focusPane, openDialog, type Pane, projectOf, toast, useWorkspace, visiblePanes } from "../state/workspace";
-import { pieceOf } from "../term/message";
+import { type Given, numbersOf, pieceOf } from "../term/message";
 import { terms } from "../term/term";
 
 export const showInFolder = {
@@ -57,6 +57,32 @@ async function give(pane: Pane, files: (Attachment | string)[]) {
   if (await insertPaths(pane, paths)) remember(pane.id, seen);
   else for (const one of seen) void ipc.attachRemove(one.id);
 }
+const asTyped = (pane: Pane, all: Attachment[]): Promise<Given[]> => {
+  const how = agentOf(pane) ? "agent" : pane.profile.program;
+  return Promise.all(all.map(async (one) => ({ typed: one.path && (await ipc.quotePaths(how, [one.path]).catch(() => null)), kind: one.kind })));
+};
+/** Tells the number that each of them has in the message, now and when it changes, until it is told to stop. */
+export function watchNumbers(id: string, all: Attachment[], tell: (numbers: (string | null)[]) => void): () => void {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let gone = false;
+  const pane = useWorkspace.getState().panes[id];
+  if (pane)
+    void asTyped(pane, all).then((given) => {
+      let last = "";
+      const look = () => {
+        const term = terms.get(id);
+        const now = term ? numbersOf(term.drawn(), given) : [];
+        if (last !== (last = now.join())) tell(now);
+      };
+      if (gone) return;
+      look();
+      timer = setInterval(look, 400);
+    });
+  return () => {
+    gone = true;
+    clearInterval(timer);
+  };
+}
 let taking = Promise.resolve();
 /** Out of the message again, with what stands for it there. One at a time: each looks at where the others are. */
 export const takeBack = (id: string, file: Attachment) => (taking = taking.then(() => take(id, file)).catch(() => {}));
@@ -66,8 +92,7 @@ async function take(id: string, file: Attachment) {
   const all = useGiven.getState().by[id] ?? [];
   if (!pane || !term || !all.includes(file)) return;
   term.focus();
-  const how = agentOf(pane) ? "agent" : pane.profile.program;
-  const given = await Promise.all(all.map(async (one) => ({ typed: one.path && (await ipc.quotePaths(how, [one.path]).catch(() => null)), kind: one.kind })));
+  const given = await asTyped(pane, all);
   const done = await term.erase((screen) => pieceOf(screen, given, all.indexOf(file)));
   forget(id, file.id);
   if (done === "stuck") toast(t("No se pudo quitar del mensaje. Bórralo ahí.", "It could not be taken out of the message. Delete it there."));

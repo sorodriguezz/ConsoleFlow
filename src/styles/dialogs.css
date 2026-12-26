@@ -90,7 +90,7 @@
 .list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .list li small { display: block; }
 .list.agents li { flex-wrap: wrap; justify-content: flex-end; }
-.list.agents li > span { flex-basis: 320px; }
+.list.agents li > span { flex-basis: min(320px, calc(100% - 44px)); }
 .key { min-width: 84px; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--active); font-variant-numeric: tabular-nums; letter-spacing: .04em; text-align: center; }
 .key:hover { background: var(--thumb); }
 .key.recording { background: var(--accent-soft); color: var(--accent); }
@@ -103,7 +103,7 @@
 .trying span { flex: 1; }
 progress { flex: 1; height: 4px; accent-color: var(--accent-fill); }
 @media (max-width: 760px) {
-  .settings nav { width: 148px; }
+  .settings nav { width: 162px; }
   .settings nav svg { display: none; }
   .settings .field { grid-template-columns: minmax(0, 1fr); }
   .settings .field > input[type="number"], .settings .field > :is(.segmented, .accents) { justify-self: start; }

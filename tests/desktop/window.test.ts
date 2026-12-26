@@ -78,6 +78,23 @@ it.skipIf(process.platform === "win32")("the sidebar says the branch, what each 
   await app.type("\u0003", id);
   await eventually("it gone", async () => !(await row()).since?.includes(`:${port}`), 40_000);
 }, 70_000);
+it("in a small window what is worked on keeps its room, and nothing is lost: the sidebar is made of marks", async () => {
+  const wide = (selector: string) => app.eval((selector) => (document.querySelector(selector) as HTMLElement | null)?.offsetWidth ?? 0, selector);
+  await app.resize(1280, 800);
+  await eventually("the whole sidebar", async () => (await wide(".sidebar")) > 200);
+  // The tabs begin over the sheet, which is round at its four corners and almost reaches the edges.
+  const edges = () => app.eval(() => { const box = document.querySelector(".sheet")!.getBoundingClientRect(); return { round: getComputedStyle(document.querySelector(".sheet")!).borderRadius, tabs: document.querySelector(".tab")!.getBoundingClientRect().left - box.left, right: innerWidth - box.right, bottom: innerHeight - box.bottom }; });
+  const { round, tabs, right, bottom } = await edges();
+  expect([round, Math.abs(tabs) < 8, right, bottom]).toEqual(["12px", true, 6, 6]);
+  const sessions = await app.eval(() => document.querySelectorAll(".sidebar .session").length);
+  await app.resize(640, 420);
+  await eventually("the marks", async () => (await wide(".sidebar")) < 60);
+  expect(await app.eval(() => [...document.querySelectorAll<HTMLElement>(".sidebar .session")].map((one) => [one.offsetWidth, !!one.getAttribute("aria-label"), !!one.title]))).toEqual(Array(sessions).fill([36, true, true]));
+  expect(await wide(".center")).toBeGreaterThan(580);
+  await app.resize(1280, 800);
+  await eventually("all of it again", async () => (await wide(".sidebar")) > 200);
+});
+
 it("a session has its buttons in the sidebar: more actions, a name and closing", async () => {
   const button = (label: RegExp) => app.eval((source) => { const one = [...document.querySelectorAll<HTMLElement>(".sidebar-list .entry-tools button")].filter((one) => new RegExp(source).test(one.getAttribute("aria-label") ?? "")).at(-1)!; const shown = Number(getComputedStyle(one.parentElement!).opacity); one.click(); return shown; }, label.source);
   const sessions = () => app.eval(() => [...document.querySelectorAll(".sidebar .session .name")].map((one) => one.textContent));

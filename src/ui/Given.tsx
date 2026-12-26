@@ -7,7 +7,7 @@ import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { useGiven } from "../state/given";
 import { IconButton } from "./bits";
-import { show, takeBack } from "./files";
+import { show, takeBack, watchNumbers } from "./files";
 
 const NONE: Attachment[] = [];
 
@@ -15,14 +15,20 @@ const NONE: Attachment[] = [];
 export function Given({ id }: { id: string }) {
   const all = useGiven((s) => s.by[id] ?? NONE);
   const [seen, setSeen] = useState<{ file: Attachment; url: string; left: number; bottom: number } | null>(null);
+  const [numbers, setNumbers] = useState<(string | null)[]>([]);
   useEffect(() => setSeen(null), [all]);
+  useEffect(() => {
+    setNumbers([]);
+    if (all.some((one) => one.kind === "image" || one.kind === "pdf")) return watchNumbers(id, all, setNumbers);
+  }, [id, all]);
   if (all.length === 0) return null;
   return (
     <ul className="given" aria-label={t("Adjuntos", "Attachments")}>
-      {all.map((one) => (
+      {all.map((one, at) => (
         <Thumb
           key={one.id}
           file={one}
+          number={numbers[at] ?? null}
           onLook={(url, box) => setSeen(url && box ? { file: one, url, left: box.left, bottom: window.innerHeight - box.top + 8 } : null)}
           onRemove={() => void takeBack(id, one)}
         />
@@ -44,7 +50,7 @@ export function Given({ id }: { id: string }) {
   );
 }
 
-function Thumb({ file, onLook, onRemove }: { file: Attachment; onLook: (url: string | null, box?: DOMRect) => void; onRemove: () => void }) {
+function Thumb({ file, number, onLook, onRemove }: { file: Attachment; number: string | null; onLook: (url: string | null, box?: DOMRect) => void; onRemove: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (file.kind !== "image" || file.problem) return;
@@ -66,6 +72,7 @@ function Thumb({ file, onLook, onRemove }: { file: Attachment; onLook: (url: str
         type="button"
         className={url ? "picture" : "document"}
         aria-label={t(`Ver ${file.name}`, `View ${file.name}`)}
+        aria-description={number ? t(`La ${number} del mensaje`, `Number ${number} in the message`) : undefined}
         onPointerEnter={(e) => url && onLook(url, e.currentTarget.getBoundingClientRect())}
         onPointerLeave={() => onLook(null)}
         onClick={() => (onLook(null), show(file))}
@@ -77,6 +84,7 @@ function Thumb({ file, onLook, onRemove }: { file: Attachment; onLook: (url: str
             {file.sensitive && <small> · {t("puede tener credenciales", "may hold credentials")}</small>}
           </span>
         )}
+        {number && <span className="number-in">#{number}</span>}
       </button>
       <IconButton label={t("Quitar del mensaje", "Remove from the message")} onClick={onRemove}>
         <X size={11} />

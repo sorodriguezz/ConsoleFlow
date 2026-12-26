@@ -58,6 +58,8 @@ puede desaparecer.
   que se hace como lo haría una persona (`message.ts`): se busca en pantalla dentro del mensaje que se está escribiendo, se
   llega con las flechas, se borra y se vuelve, mirando después de cada paso. Si no se encuentra o hay duda de cuál es, no se
   borra nada y se dice. Probado con Claude Code, Codex y OpenCode; Antigravity no.
+- Cada miniatura lleva el número que tiene en el mensaje, leído de la pantalla. Lo pone el agente: Claude Code cuenta las de
+  toda la sesión y no repite ninguno, así que sin la primera las otras siguen siendo la 2 y la 3. Codex sí las renumera.
 - La ruta se escribe entre comillas como la leen los agentes, no como la leería el shell: con `'\''` Claude Code no la reconoce.
 - Nunca se pulsa Intro por la persona.
 
@@ -99,10 +101,17 @@ Lo que sí vuelve, si se pide, es la conversación de un agente (sección 22).
 - Instalar actualizaciones: se dice que hay una y se abre su página (sección 23). Sin firma, hacerlo solo sería peor.
 - Navegador incorporado, micrófono y monitor de CPU o GPU: vistos en otras terminales, no pedidos.
 
-## 14. Un fondo con tarjetas, y nada repetido
+## 14. Un fondo y una hoja, y nada repetido
 
-La primera versión separaba todo con franjas y líneas de un píxel: barra superior, barra lateral, barra de escritura y
-barra de estado. Se rehízo. Ahora hay un solo fondo, y cada terminal y el panel derecho son tarjetas sobre él.
+La primera versión separaba todo con franjas: barra superior, barra lateral, barra de escritura y barra de estado. La segunda
+puso cada terminal en una tarjeta sobre un fondo, y entre huecos, bordes y márgenes se perdían unos 60 píxeles por panel.
+Ahora hay un solo fondo con la lista y las pestañas, y sobre él una sola hoja con todo lo que se trabaja, redondeada en sus
+cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta separa cada parte; es también lo que se arrastra, y se agarra desde un poco más allá.
+
+- La terminal que tiene el teclado se distingue por una línea de color en su borde de arriba.
+- En una ventana estrecha (menos de 760 píxeles, o de 960 con el panel derecho) la barra lateral queda en iconos con su estado,
+  y el nombre sale al pasar por encima. Antes ocupaba más de un tercio de la ventana, o desaparecía.
+- Un panel bajo tiene una cabecera más baja.
 
 - No hay barra de estado. La carpeta y la rama están en la cabecera de su terminal, que es donde sirven cuando hay
   varias. El consumo son unos anillos junto a «Ajustes», uno por
