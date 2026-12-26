@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch } from "./driver";
-import { eventually, perform, set, sleep } from "./page";
+import { eventually, front, perform, set, sleep } from "./page";
 
 /** The window is an application's, not a browser's; and it can be used with the keyboard and in English. */
 const mac = process.platform === "darwin";
@@ -177,6 +177,20 @@ describe("the look", () => {
     expect(await app.eval(() => Math.max(...[...document.querySelectorAll("*")].map((one) => Number.parseFloat(getComputedStyle(one).transitionDuration) || 0)))).toBeLessThan(0.01);
     await set(app, "motion", "system");
   });
+});
+
+it("Escape closes the window in front even when a terminal has the keys, and does not reach it", async () => {
+  const id = await front(app);
+  await app.eval((id) => {
+    (window as unknown as { __heard: string }).__heard = "";
+    window.__cf.terms.get(id).xterm.onData((data: string) => ((window as unknown as { __heard: string }).__heard += data));
+    window.__cf.workspace.setState({ dialog: { type: "settings", section: "general" } });
+  }, id);
+  await app.until("the window", () => document.querySelector(".modal") !== null);
+  await app.eval((id) => window.__cf.terms.get(id).focus(), id);
+  await app.press("Escape", { code: "Escape", keyCode: 27 } as KeyboardEventInit);
+  await app.until("it closed", () => document.querySelector(".modal") === null);
+  expect(await app.eval(() => (window as unknown as { __heard: string }).__heard)).toBe("");
 });
 
 describe("the menu of a button", () => {

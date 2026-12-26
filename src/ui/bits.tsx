@@ -88,16 +88,20 @@ export function Modal({ title, onClose, children, className = "", footer, bare }
       back?.focus();
     };
   }, []);
-  // What had the keys may have gone with the page it was on, and then nobody in here hears Escape.
+  // The keys may be elsewhere: what had them went with its page, or a terminal under this took them. Escape is still for
+  // what is in front, and must not reach the program in that terminal.
   const leave = useRef(onClose);
   leave.current = onClose;
   useEffect(() => {
     const lost = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || document.activeElement !== document.body) return;
-      if ([...document.querySelectorAll(".modal")].at(-1) === box.current) leave.current();
+      if (e.key !== "Escape" || document.activeElement?.closest('.modal, [role="menu"], [role="listbox"]')) return;
+      if ([...document.querySelectorAll(".modal")].at(-1) !== box.current) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      leave.current();
     };
-    document.addEventListener("keydown", lost);
-    return () => document.removeEventListener("keydown", lost);
+    document.addEventListener("keydown", lost, true);
+    return () => document.removeEventListener("keydown", lost, true);
   }, []);
   return (
     <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
