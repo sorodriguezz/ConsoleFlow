@@ -56,7 +56,8 @@ describe("the prompt", () => {
     await change(app, { when: "never" });
     await sleep(400);
     await run(app, "true");
-    await app.shows(/tienda %$/);
+    // The one zsh comes with: on Linux it does not say the folder.
+    await app.shows(process.platform === "darwin" ? /tienda %$/ : /\S%$/);
     await change(app, { when: "stock", style: "pills", twoLines: false });
     await sleep(400);
     await run(app, "true");
@@ -162,14 +163,14 @@ describe("the prompt", () => {
     await app.until("the styles", () => document.querySelectorAll(".gallery .mini").length === 9);
     // Opened from the top, and nothing of what is shown is cut: neither the sample nor the small ones.
     expect(await app.eval(() => document.querySelector(".settings .section")!.scrollTop)).toBe(0);
-    const cut = () => app.eval(() => [...document.querySelectorAll<HTMLElement>(".prompt-shown > div, .mini")].filter((box) => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1 || [...box.querySelectorAll("i, b")].some((one) => one.getBoundingClientRect().right > box.getBoundingClientRect().right)).length);
+    const cut = () => app.eval(() => [...document.querySelectorAll<HTMLElement>(".prompt-shown > div, .mini")].filter((box) => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1 || [...box.querySelectorAll("i, b")].some((one) => one.getBoundingClientRect().right > box.getBoundingClientRect().right)).map((box) => `${box.className} ${box.textContent} ${box.scrollWidth}/${box.clientWidth} ${box.scrollHeight}/${box.clientHeight}`));
     for (const style of ["Redondo", "Diagonal", "Difuminado", "Cápsulas", "Sencillo", "Con puntos", "Corchetes", "Con palabras", "Cinta"]) {
       await app.click(style);
-      expect(await cut(), style).toBe(0);
+      expect(await cut(), style).toEqual([]);
     }
     await change(app, { style: "words", path: "full", twoLines: true, frame: true, gap: true, pieces: ["who", "dir", "git", "env", "jobs", "took", "code", "clock"] });
     await sleep(100);
-    expect(await cut()).toBe(0);
+    expect(await cut()).toEqual([]);
     await change(app, { style: "ribbon", path: "short", twoLines: false, frame: false, gap: false, pieces: ["dir", "git", "env"] });
     await app.click("Vivo");
     await app.click("Debajo, con guía");
@@ -208,6 +209,8 @@ describe("the prompt", () => {
   });
 });
 
+/** It may be asked before the suite says which language it speaks: then it is in the one of the machine. */
+const OFFERED = /^(Instalar|Install) Git$/;
 describe.skipIf(process.platform === "win32")("a machine without Git", () => {
   /** A package like the real one, whose `git` says it is another and then does the work. */
   const pack = () => {
@@ -240,9 +243,9 @@ describe.skipIf(process.platform === "win32")("a machine without Git", () => {
     const profile = newProfile();
     const env = { ...stock, CONSOLEFLOW_TEST_GIT: `${from.url} ${body.length} ${sum(body)}` };
     let app = await launch(profile, env);
-    await eventually("the offer", async () => (await dialog(app))?.includes("No hay Git en este equipo"));
+    await eventually("the offer", async () => /No hay Git en este equipo|no Git on this machine/.test((await dialog(app)) ?? ""));
     expect(from.asked()).toBe(0);
-    await app.click("Cancelar", { within: '[role="dialog"]' });
+    await app.click(/^(Cancelar|Cancel)$/, { within: '[role="dialog"]' });
     await sleep(500);
     await app.quit();
 
@@ -280,7 +283,7 @@ describe.skipIf(process.platform === "win32")("a machine without Git", () => {
     const from = await serve(body);
     const profile = newProfile();
     let app = await launch(profile, { ...stock, CONSOLEFLOW_TEST_GIT: `${from.url} ${body.length} ${"0".repeat(64)}` });
-    await app.click("Instalar Git", { within: '[role="dialog"]' });
+    await app.click(OFFERED, { within: '[role="dialog"]' });
     await app.until("it is said", () => document.querySelector(".toasts")?.textContent?.includes("No se pudo instalar Git"));
     expect(readdirSync(join(profile, "git"))).toEqual([]);
     await app.quit();
@@ -288,7 +291,7 @@ describe.skipIf(process.platform === "win32")("a machine without Git", () => {
     const slow = await serve(body, true);
     const other = newProfile();
     app = await launch(other, { ...stock, CONSOLEFLOW_TEST_GIT: `${slow.url} ${body.length} ${sum(body)}` });
-    await app.click("Instalar Git", { within: '[role="dialog"]' });
+    await app.click(OFFERED, { within: '[role="dialog"]' });
     await eventually("the download", async () => slow.asked() === 1);
     await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
     await app.click("Cancelar", { within: ".list" });
@@ -300,7 +303,7 @@ describe.skipIf(process.platform === "win32")("a machine without Git", () => {
   it("asks nobody for anything with «Solo local»", async () => {
     const from = await serve(body);
     const app = await launch(newProfile(), { ...stock, CONSOLEFLOW_TEST_GIT: `${from.url} ${body.length} ${sum(body)}` });
-    await app.click("Cancelar", { within: '[role="dialog"]' });
+    await app.click(/^(Cancelar|Cancel)$/, { within: '[role="dialog"]' });
     await set(app, "localOnly", true);
     await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
     await app.until("it says so", () => document.querySelector('[role="dialog"]')?.textContent?.includes("Con «Solo local» no se descarga nada."));

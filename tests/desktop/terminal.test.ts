@@ -43,8 +43,8 @@ describe("the first start", () => {
     // Which ones there are is seen by their files. Their version, which takes running them, is not asked.
     await app.until("the ones there are", () => window.__cf.workspace.getState().clis !== null, undefined, 8_000);
     expect(await app.eval(() => window.__cf.workspace.getState().clis.filter((cli: { version: string | null }) => cli.version))).toEqual([]);
-    // GTK complains by itself where there is no accessibility service, as in a container.
-    expect(app.stderr.split("\n").filter((line) => line && !line.includes("dbind-WARNING"))).toEqual([]);
+    // GTK and the graphics library complain by themselves where there is no accessibility service or graphics card.
+    expect(app.stderr.split("\n").filter((line) => line && !/dbind-WARNING|libEGL warning/.test(line))).toEqual([]);
   });
 });
 

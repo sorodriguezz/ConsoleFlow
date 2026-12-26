@@ -38,7 +38,7 @@ export class App {
     const shell = join(profile, "shell");
     mkdirSync(shell, { recursive: true });
     writeFileSync(join(shell, ".zshrc"), "PROMPT='%~ %# '\nunset HISTFILE\n");
-    const own = { CONSOLEFLOW_DATA_DIR: profile, ZDOTDIR: shell, HISTFILE: "/dev/null" };
+    const own = { CONSOLEFLOW_DATA_DIR: profile, ZDOTDIR: shell, HISTFILE: "/dev/null", ...(process.platform === "win32" ? {} : { SHELL: "/bin/zsh" }) };
     this.child = spawn(env.CONSOLEFLOW_BINARY ?? BINARY, [], { env: { ...process.env, ...own, ...env }, stdio: ["pipe", "pipe", "pipe"] });
     this.child.stderr?.on("data", (text) => (this.stderr += text));
     let up: () => void;

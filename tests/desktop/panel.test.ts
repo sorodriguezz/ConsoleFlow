@@ -10,7 +10,7 @@ import { eventually, front, panes, perform, run, set, sleep } from "./page";
 
 /** What is given to an agent, and the panel at the right: the files, and Git from a change to the server. */
 // Not in the folder of temporary files, whose pictures are copied: they may go at any time.
-const work = realpathSync(mkdtempSync(process.platform === "win32" ? join(tmpdir(), "consoleflow-panel-") : "/tmp/cf-"));
+const work = realpathSync(mkdtempSync(process.platform === "win32" ? join(tmpdir(), "consoleflow-panel-") : process.platform === "darwin" ? "/tmp/cf-" : "/var/tmp/cf-"));
 const root = join(work, "tienda");
 const server = join(work, "servidor.git");
 const claude = fileURLToPath(new URL("../services/claude.mjs", import.meta.url));
