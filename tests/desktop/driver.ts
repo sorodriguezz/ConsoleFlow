@@ -15,6 +15,9 @@ export const BINARY = fileURLToPath(
   new URL(`../../src-tauri/target/bridge/${process.env.CONSOLEFLOW_PROFILE ?? "debug"}/consoleflow${process.platform === "win32" ? ".exe" : ""}`, import.meta.url),
 );
 
+/** The machines of GitHub draw without a graphics card and share their processor: there everything waits longer. */
+export const PATIENCE = process.env.CI ? 4 : 1;
+
 type Event = { event: string; payload: unknown };
 
 export class App {
@@ -111,7 +114,7 @@ export class App {
 
   /** Waits for something in the page to be true. */
   async until<A = undefined>(what: string, fn: (arg: A) => unknown, arg?: A, ms = 6_000): Promise<void> {
-    const end = Date.now() + ms;
+    const end = Date.now() + ms * PATIENCE;
     // Asked again when the answer is slow. The page remembers what already came true, so that a click
     // whose answer was late is not a second click.
     const id = JSON.stringify(crypto.randomUUID());
@@ -210,7 +213,7 @@ export class App {
       return text.trimEnd();
     }, pane);
   async shows(text: string | RegExp, pane?: string, ms = 10_000): Promise<void> {
-    const end = Date.now() + ms;
+    const end = Date.now() + ms * PATIENCE;
     for (;;) {
       const now = await this.screen(pane);
       if (typeof text === "string" ? now.includes(text) : text.test(now)) return;

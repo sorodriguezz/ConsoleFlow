@@ -123,11 +123,15 @@ describe("the prompt", () => {
     await run(app, `cd '${long}'`);
     for (const width of [760, 1180]) {
       await app.resize(width, 700);
-      await sleep(400);
-      await app.type("clear\r");
-      await sleep(600);
-      const rows = (await app.screen()).split("\n").filter((line) => line.trim());
-      expect(rows.length, rows.join("\n")).toBe(2);
+      let rows: string[] = [];
+      // The window may still be changing its size: what was drawn before that is not drawn again.
+      await eventually(`two rows at ${width}`, async () => {
+        await sleep(400);
+        await app.type("clear\r");
+        await sleep(600);
+        rows = (await app.screen()).split("\n").filter((line) => line.trim());
+        return rows.length === 2;
+      });
       const cols = await app.eval(() => { const s = window.__cf.workspace.getState(); return window.__cf.terms.get(s.tabs.find((tab: { id: string }) => tab.id === s.active).focused).xterm.cols as number; });
       expect(rows[0].length).toBeLessThan(cols);
       expect(rows[0]).toMatch(/^╭─ .*un-pro.*funci/);

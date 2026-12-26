@@ -45,8 +45,7 @@ describe.each([
   it("knows each command, how it ended and where it is", async ({ skip }) => {
     if (!(await shells()).some((one) => one.id === shell)) return skip();
     id = await tab(shell);
-    await eventually("its first prompt", () => waiting(id), 30_000);
-    await sleep(500);
+    await app.shows(/\ue0b0/, id, 30_000);
     expect(await run(app, "echo hola-ñandú", id)).toMatchObject({ command: "echo hola-ñandú", exit: 0 });
     await app.shows(/\nhola-ñandú/, id);
     expect((await run(app, three, id)).exit).toBe(3);
