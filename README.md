@@ -93,15 +93,16 @@ Todos se cambian en Ajustes → Atajos.
 
 ConsoleFlow es para macOS y Windows, en ARM y en Intel/AMD.
 
-| | Compila | Se instala y abre | Terminal | Se ve bien | Notificaciones |
-|---|---|---|---|---|---|
-| macOS ARM64 | sí | sí, en un M4 con macOS 27.3 | probada | sí, en la pantalla real | pendiente |
-| macOS x86_64 | sí | sí, con Rosetta en ese M4; falta un Mac con Intel | pendiente | pendiente | pendiente |
-| Windows x86_64 | el código pasa la comprobación; sin paquete | pendiente | pendiente | pendiente | pendiente |
-| Windows ARM64 | pendiente | pendiente | pendiente | pendiente | pendiente |
+| | Se instala y abre | Terminal | Se ve bien | Notificaciones |
+|---|---|---|---|---|
+| macOS ARM64 | sí, en un M4 con macOS 27.3 | probada | sí, en la pantalla real | pendiente |
+| macOS x86_64 | sí, en un Mac con Intel de GitHub | pendiente | pendiente | pendiente |
+| Windows x86_64 | sí, en un Windows Server 2025 de GitHub | probada ahí, sin nadie delante | pendiente | pendiente |
+| Windows ARM64 | sí, en un Windows 11 de GitHub | probada ahí, sin nadie delante | pendiente | pendiente |
 
-Los paquetes de Windows se hacen en un Windows, o en GitHub Actions con [`build.yml`](.github/workflows/build.yml), que
-cubre las cuatro. También hay paquetes de Linux, probados solo en un contenedor con Ubuntu 22.04 en ARM64.
+Los instaladores se hacen en GitHub Actions, cada uno en su propia arquitectura, y antes de publicarse se instalan y se abren.
+En Windows se prueban PowerShell 7 y 5.1, cmd, Git Bash, el editor, Git y los permisos de un agente simulado; falta usarla en
+un equipo de verdad. También hay paquetes de Linux, que se prueban pero no se publican.
 
 Las notificaciones nativas están hechas, pero hay que pulsar una en un equipo real para darlas por probadas.
 
