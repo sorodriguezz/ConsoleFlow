@@ -1,0 +1,594 @@
+import { create } from "zustand";
+import type { AgentStatus, Attachment, Changed, Cli, GitInfo, Profile, Project, ProjectPrefs } from "../lib/contracts";
+import { t } from "../lib/i18n";
+import { errorText, ipc } from "../lib/ipc";
+import { baseName, platform } from "../lib/platform";
+import { type Block, closeTerm, terms, termOf } from "../term/term";
+import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, resize, split, type Tab } from "./layout";
+import { flushSettings, settings, useSettings } from "./settings";
+
+export interface Pane {
+  id: string;
+  profile: Pick<Profile, "name" | "program" | "args" | "env">;
+  cwd: string;
+  projectId: string;
+  agent: string | null;
+  title: string | null;
+  /** What an agent was started with. Not kept: a restored agent starts empty. */
+  task?: string;
+}
+export type InspectorTab = "files" | "changes" | "notices";
+export type Dialog =
+  | { type: "palette"; query?: string }
+  | { type: "settings"; section?: string }
+  | { type: "history" }
+  /** A file to look at, and not to edit. */
+  | { type: "view"; file: Attachment; line: number | null }
+  | { type: "agent"; root?: string }
+  | { type: "about" }
+  | { type: "usage" }
+  | { type: "layouts" }
+  | { type: "confirm"; title: string; body: string; action: string; danger?: boolean; detail?: string; /** A third way out, neither going on nor back. */ other?: string; onOther?: () => void; done: (yes: boolean) => void }
+  | { type: "ask"; title: string; label: string; value: string; action: string; done: (value: string | null) => void };
+export interface Toast {
+  id: string;
+  text: string;
+  action?: { label: string; run: () => void };
+}
+interface Closed {
+  tab: Tab;
+  panes: Pane[];
+}
+
+interface Store {
+  ready: boolean;
+  shells: Profile[];
+  projects: Project[];
+  layouts: [string, string, unknown][];
+  tabs: Tab[];
+  active: string;
+  panes: Record<string, Pane>;
+  closed: Closed[];
+  focusMode: boolean;
+  inspectorTab: InspectorTab;
+  dialog: Dialog | null;
+  toasts: Toast[];
+  clis: Cli[] | null;
+  statuses: Record<string, AgentStatus>;
+  /** The agents that say nothing by themselves, as their terminal shows them: at work since then, or not. */
+  observed: Record<string, number | null>;
+  /** What each session wrote in its turns, the newest first. Only while the app is open. */
+  turns: Record<string, AgentStatus[]>;
+  git: Record<string, { info: GitInfo; files: Changed[] } | null>;
+  finding: string | null;
+  folded: string | null;
+  windowFocused: boolean;
+}
+
+export const useWorkspace = create<Store>(() => ({
+  ready: false,
+  shells: [],
+  projects: [],
+  layouts: [],
+  tabs: [],
+  active: "",
+  panes: {},
+  closed: [],
+  focusMode: false,
+  inspectorTab: "files",
+  dialog: null,
+  toasts: [],
+  clis: null,
+  statuses: {},
+  observed: {},
+  turns: {},
+  git: {},
+  finding: null,
+  folded: null,
+  windowFocused: true,
+}));
+const get = useWorkspace.getState;
+const set = useWorkspace.setState;
+
+export const activeTab = (s = get()): Tab | undefined => s.tabs.find((tab) => tab.id === s.active);
+export const activePane = (s = get()): Pane | undefined => s.panes[activeTab(s)?.focused ?? ""];
+export const projectOf = (id: string | undefined, s = get()) => s.projects.find((project) => project.id === id);
+export const activeProject = (s = get()) => projectOf(activePane(s)?.projectId, s);
+/** The folder an agent or a search works on: the repository, or the project itself. */
+export const rootOf = (project: Project | undefined) => project?.path ?? platform.home;
+export const visiblePanes = (s = get()): string[] => {
+  const tab = activeTab(s);
+  return !tab ? [] : tab.maximized ? [tab.focused] : panesOf(tab.root);
+};
+
+export const openDialog = (dialog: Dialog | null) => set({ dialog });
+export function toast(text: string, action?: Toast["action"]) {
+  const id = crypto.randomUUID();
+  set((s) => ({ toasts: [...s.toasts.filter((one) => one.text !== text), { id, text, action }].slice(-3) }));
+  setTimeout(() => dismissToast(id), action ? 9000 : 5000);
+}
+export const dismissToast = (id: string) => set((s) => ({ toasts: s.toasts.filter((one) => one.id !== id) }));
+export const confirm = (ask: Omit<Extract<Dialog, { type: "confirm" }>, "type" | "done">) =>
+  new Promise<boolean>((done) => openDialog({ type: "confirm", ...ask, done }));
+/** The same with a third answer: `yes`, the other one, or null when it is left as it was. */
+export const choose = (ask: { title: string; body: string; action: string; other: string }) =>
+  new Promise<"yes" | "other" | null>((done) => openDialog({ type: "confirm", ...ask, onOther: () => done("other"), done: (yes) => done(yes ? "yes" : null) }));
+export const askText = (ask: Omit<Extract<Dialog, { type: "ask" }>, "type" | "done">) =>
+  new Promise<string | null>((done) => openDialog({ type: "ask", ...ask, done }));
+
+// --- Projects -------------------------------------------------------------------------------------
+
+async function learnProject(path: string): Promise<Project> {
+  const project = await ipc.projectFor(path);
+  set((s) => ({ projects: [project, ...s.projects.filter((one) => one.id !== project.id)] }));
+  return project;
+}
+export function setPrefs(id: string, prefs: Partial<ProjectPrefs>, name?: string) {
+  const project = projectOf(id);
+  if (!project) return;
+  const next = { ...project, name: name ?? project.name, prefs: { ...project.prefs, ...prefs } };
+  set((s) => ({ projects: s.projects.map((one) => (one.id === id ? next : one)) }));
+  void ipc.updateProject(id, next.name, next.prefs);
+  followAccent();
+}
+export async function forgetProject(id: string) {
+  await ipc.forgetProject(id);
+  set((s) => ({ projects: s.projects.filter((one) => one.id !== id) }));
+}
+function followAccent() {
+  const projectAccent = activeProject()?.prefs.accent ?? null;
+  if (useSettings.getState().projectAccent !== projectAccent) useSettings.setState({ projectAccent });
+}
+
+// --- Panes ----------------------------------------------------------------------------------------
+
+export function profiles(): Profile[] {
+  const { shells } = get();
+  return [...shells, ...settings().profiles];
+}
+export function defaultProfile(): Profile {
+  const all = profiles();
+  return all.find((one) => one.id === settings().shell) ?? all[0];
+}
+
+interface Opening {
+  cwd?: string;
+  profile?: Pick<Profile, "name" | "program" | "args" | "env"> & { cwd?: string };
+  agent?: string | null;
+  task?: string;
+  title?: string | null;
+}
+async function newPane({ cwd, profile, agent = null, task, title = null }: Opening): Promise<Pane> {
+  const chosen = profile ?? defaultProfile();
+  const from = activePane();
+  const where = cwd ?? (chosen.cwd || (from && terms.get(from.id)?.snapshot().cwd) || from?.cwd || platform.home);
+  const project = await learnProject(where);
+  const { name, program, args, env } = chosen;
+  return { id: crypto.randomUUID(), profile: { name, program, args, env }, cwd: where, projectId: project.id, agent, title, task };
+}
+export async function openTab(opening: Opening = {}): Promise<string> {
+  const pane = await newPane(opening);
+  const tab: Tab = { id: crypto.randomUUID(), title: null, root: { type: "pane", pane: pane.id }, focused: pane.id, maximized: false };
+  set((s) => {
+    const at = s.tabs.findIndex((one) => one.id === s.active) + 1;
+    return { panes: { ...s.panes, [pane.id]: pane }, tabs: [...s.tabs.slice(0, at), tab, ...s.tabs.slice(at)], active: tab.id };
+  });
+  launch(pane);
+  settle();
+  return pane.id;
+}
+export async function splitPane(dir: "row" | "column", opening: Opening = {}, target?: string): Promise<string> {
+  const tab = activeTab();
+  if (!tab) return openTab(opening);
+  const beside = target ?? tab.focused;
+  const pane = await newPane(opening);
+  set((s) => ({
+    panes: { ...s.panes, [pane.id]: pane },
+    tabs: s.tabs.map((one) =>
+      one.id === tab.id ? { ...one, root: keepEven(one.root, split(one.root, beside, pane.id, dir, crypto.randomUUID())), focused: pane.id, maximized: false } : one,
+    ),
+  }));
+  launch(pane);
+  settle();
+  return pane.id;
+}
+
+/** What an agent takes as its first message, for the ones known to take it. */
+const TASK: Record<string, (task: string) => string[]> = {
+  claude: (task) => ["--", task],
+  codex: (task) => ["--", task],
+  opencode: (task) => ["--prompt", task],
+};
+export const takesTask = (agent: string) => agent in TASK;
+
+/** Agents running in terminals: how many there may be is the user's to say. */
+export const busyAgents = (s = get()) => Object.values(s.panes).filter((pane) => pane.agent && ["starting", "running"].includes(terms.get(pane.id)?.snapshot().phase ?? ""));
+
+export function launch(pane: Pane, fresh = true) {
+  const term = termOf(pane.id);
+  wire(pane.id);
+  if (pane.agent && busyAgents().filter((one) => one.id !== pane.id).length >= settings().terminalAgentsAtOnce) {
+    term.hold("queued", pane.cwd);
+    return;
+  }
+  const task = pane.agent && pane.task ? (TASK[pane.agent]?.(pane.task) ?? []) : [];
+  const { program, args, env } = pane.profile;
+  void refreshGit(pane.id, pane.cwd);
+  void term.start({ program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent }, fresh);
+}
+/** One ended: the next one in line starts. */
+export function nextInLine() {
+  const waiting = Object.values(get().panes).find((pane) => terms.get(pane.id)?.snapshot().phase === "queued");
+  if (waiting) launch(waiting);
+}
+
+/** What the terminal tells, taken to where it matters. Set once by the parts that listen. */
+export const listeners = {
+  command: (_pane: Pane, _block: Block) => {},
+  finished: (_pane: Pane, _block: Block) => {},
+  notification: (_pane: Pane, _text: string) => {},
+  bell: (_pane: Pane) => {},
+  exit: (_pane: Pane) => {},
+  key: (_event: KeyboardEvent): boolean => false,
+  files: (_pane: Pane, _files: File[]) => {},
+  /** What was typed in it, as its program gets it. */
+  input: (_pane: Pane, _data: string) => {},
+  closed: (_id: string) => {},
+  open: (_pane: Pane, _text: string) => {},
+  /** False when what is not saved made somebody stay. */
+  leaving: async (): Promise<boolean> => true,
+};
+function wire(id: string) {
+  const pane = () => get().panes[id];
+  const when = <A extends unknown[]>(run: (pane: Pane, ...args: A) => void) => (...args: A) => {
+    const one = pane();
+    if (one) run(one, ...args);
+  };
+  termOf(id).on({
+    cwd: (path) => void moved(id, path),
+    command: when((one, block: Block) => listeners.command(one, block)),
+    finished: when((one, block: Block) => {
+      void refreshGit(one.id);
+      listeners.finished(one, block);
+    }),
+    notification: when((one, text: string) => listeners.notification(one, text)),
+    bell: when((one) => listeners.bell(one)),
+    working: (since) =>
+      set((s) => {
+        const { [id]: _was, ...observed } = s.observed;
+        return { observed: since === undefined ? observed : { ...observed, [id]: since } };
+      }),
+    exit: when((one) => {
+      listeners.exit(one);
+      nextInLine();
+      // `exit` at the prompt is the way to close it; what failed or was an agent stays to be read.
+      const { exit } = termOf(id).snapshot();
+      if (!one.agent && exit?.exitCode === 0 && !exit.signal) void closePane(id, true);
+    }),
+    key: (event) => listeners.key(event),
+    files: when((one, files: File[]) => listeners.files(one, files)),
+    input: when((one, data: string) => listeners.input(one, data)),
+    open: when((one, text: string) => listeners.open(one, text)),
+    confirmPaste: (text) =>
+      confirm({
+        title: t("¿Pegar varias líneas?", "Paste several lines?"),
+        body: t("Este programa ejecuta cada línea en cuanto la recibe.", "This program runs each line as soon as it gets it."),
+        detail: text.slice(0, 2000),
+        action: t("Pegar y ejecutar", "Paste and run"),
+      }),
+  });
+}
+
+async function moved(id: string, path: string) {
+  const change = (next: Partial<Pane>) => set((s) => (s.panes[id] ? { panes: { ...s.panes, [id]: { ...s.panes[id], ...next } } } : {}));
+  // The folder is saved now: Git may take long to answer, and the program may not last that long.
+  change({ cwd: path });
+  settle();
+  const root = (await refreshGit(id, path))?.info.root;
+  const pane = get().panes[id];
+  if (!root || !pane || pane.cwd !== path || projectOf(pane.projectId)?.path === root) return;
+  const { id: projectId } = await learnProject(root);
+  if (get().panes[id]?.cwd !== path) return;
+  change({ projectId });
+  settle();
+}
+const asking = new Map<string, number>();
+/** The end of `cd` asks about the folder that was left while the new one is being asked about: only the last question counts. */
+export const refreshAllGit = () => {
+  for (const id of Object.keys(get().panes)) void refreshGit(id);
+};
+export async function refreshGit(id: string, path = terms.get(id)?.snapshot().cwd ?? get().panes[id]?.cwd) {
+  if (!path) return null;
+  const turn = (asking.get(id) ?? 0) + 1;
+  asking.set(id, turn);
+  const found = await ipc.gitStatus(path).catch(() => null);
+  const next = found ? { info: found[0], files: found[1] } : null;
+  if (asking.get(id) === turn && JSON.stringify(get().git[id] ?? null) !== JSON.stringify(next)) set((s) => ({ git: { ...s.git, [id]: next } }));
+  return next;
+}
+
+/** Since when an agent is at work. The ones that say it themselves know better than their terminal. */
+export const workingSince = (s: Pick<Store, "statuses" | "observed">, id: string): number | null => {
+  const status = s.statuses[id];
+  return status ? (status.state === "working" ? status.since : null) : (s.observed[id] ?? null);
+};
+
+/** What closing this would stop, in words; nothing when it is only a shell at its prompt. */
+async function atWork(ids: string[]): Promise<string[]> {
+  const names = await Promise.all(
+    ids.map(async (id) => {
+      const term = terms.get(id);
+      const phase = term?.snapshot().phase;
+      if (!term || (phase !== "running" && phase !== "starting")) return null;
+      if (get().panes[id]?.agent) return get().panes[id].profile.name;
+      const front = await ipc.termForeground(id).catch(() => null);
+      return front && !front.isShell ? front.name : null;
+    }),
+  );
+  return names.filter((name): name is string => name !== null);
+}
+
+export async function closePane(id: string, ended = false) {
+  const tab = get().tabs.find((one) => panesOf(one.root).includes(id));
+  if (!tab) return;
+  if (!ended) {
+    const running = await atWork([id]);
+    if (running.length > 0) {
+      const yes = await confirm({
+        title: t(`¿Cerrar y detener ${running[0]}?`, `Close and stop ${running[0]}?`),
+        body: t("Se detendrá junto con todo lo que haya iniciado.", "It will stop, along with everything it started."),
+        action: t("Cerrar y detener", "Close and stop"),
+        danger: true,
+      });
+      if (!yes) return;
+    }
+  }
+  const rest = remove(tab.root, id);
+  if (!rest) return finishTab(tab);
+  const root = keepEven(tab.root, rest);
+  const focused = tab.focused === id ? focusAfter(root, id, panesOf(tab.root)) : tab.focused;
+  closeTerm(id);
+  listeners.closed(id);
+  set((s) => {
+    const { [id]: _gone, ...panes } = s.panes;
+    return { panes, tabs: s.tabs.map((one) => (one.id === tab.id ? { ...one, root, focused, maximized: false } : one)) };
+  });
+  settle();
+}
+export async function closeTab(id: string) {
+  const tab = get().tabs.find((one) => one.id === id);
+  if (!tab) return;
+  const running = await atWork(panesOf(tab.root));
+  if (running.length > 0) {
+    const yes = await confirm({
+      title: t("¿Cerrar la pestaña?", "Close the tab?"),
+      body: t(`Se detendrá: ${running.join(", ")}.`, `This will stop: ${running.join(", ")}.`),
+      action: t("Cerrar y detener", "Close and stop"),
+      danger: true,
+    });
+    if (!yes) return;
+  }
+  finishTab(tab);
+}
+function finishTab(tab: Tab) {
+  const ids = panesOf(tab.root);
+  const panes = ids.map((id) => ({ ...get().panes[id], cwd: terms.get(id)?.snapshot().cwd || get().panes[id].cwd, task: undefined }));
+  for (const id of ids) (closeTerm(id), listeners.closed(id));
+  set((s) => {
+    const at = s.tabs.findIndex((one) => one.id === tab.id);
+    const tabs = s.tabs.filter((one) => one.id !== tab.id);
+    return {
+      tabs,
+      active: s.active === tab.id ? (tabs[Math.max(0, at - 1)]?.id ?? "") : s.active,
+      panes: Object.fromEntries(Object.entries(s.panes).filter(([id]) => !ids.includes(id))),
+      closed: [...s.closed, { tab, panes }].slice(-10),
+    };
+  });
+  if (get().tabs.length === 0) void openTab({ cwd: panes[0]?.cwd });
+  else settle();
+}
+
+export function focusPane(id: string, takeKeys = true) {
+  const tab = get().tabs.find((one) => panesOf(one.root).includes(id));
+  if (!tab) return;
+  if (tab.focused !== id || get().active !== tab.id) {
+    set((s) => ({ active: tab.id, tabs: s.tabs.map((one) => (one.id === tab.id ? { ...one, focused: id } : one)) }));
+    settle();
+  }
+  if (!takeKeys) return;
+  // By the next frame somebody may have begun to write in the editor: it is not taken from them.
+  const writing = () => document.activeElement?.closest(".editor") ?? null;
+  const before = writing();
+  requestAnimationFrame(() => (before || !writing()) && terms.get(id)?.focus());
+}
+export function selectTab(id: string) {
+  const tab = get().tabs.find((one) => one.id === id);
+  if (tab) focusPane(tab.focused);
+}
+export function stepTab(by: 1 | -1) {
+  const { tabs, active } = get();
+  const at = tabs.findIndex((tab) => tab.id === active);
+  if (tabs.length > 1) selectTab(tabs[(at + by + tabs.length) % tabs.length].id);
+}
+export function stepPane(by: 1 | -1) {
+  const tab = activeTab();
+  if (!tab) return;
+  const all = panesOf(tab.root);
+  focusPane(all[(all.indexOf(tab.focused) + by + all.length) % all.length]);
+}
+export function moveTab(id: string, to: number) {
+  set((s) => {
+    const tab = s.tabs.find((one) => one.id === id);
+    if (!tab) return {};
+    const rest = s.tabs.filter((one) => one.id !== id);
+    return { tabs: [...rest.slice(0, to), tab, ...rest.slice(to)] };
+  });
+  settle();
+}
+const changeTab = (change: (tab: Tab) => Partial<Tab>, id = get().active) => {
+  set((s) => ({ tabs: s.tabs.map((tab) => (tab.id === id ? { ...tab, ...change(tab) } : tab)) }));
+  settle();
+};
+export const renameTab = (id: string, title: string | null) => changeTab(() => ({ title: title?.trim() || null }), id);
+export const toggleMaximize = () => changeTab((tab) => ({ maximized: !tab.maximized && panesOf(tab.root).length > 1 }));
+export const resizeSplit = (id: string, ratio: number) => changeTab((tab) => ({ root: resize(tab.root, id, ratio) }));
+export const equalizePanes = () => changeTab((tab) => ({ root: equalize(tab.root) }));
+
+export async function restartPane(id: string) {
+  const pane = get().panes[id];
+  if (!pane) return;
+  await ipc.termClose(id).catch(() => {});
+  launch({ ...pane, task: undefined, cwd: terms.get(id)?.snapshot().cwd || pane.cwd }, false);
+  focusPane(id);
+}
+
+// --- Keeping and bringing back the layout -----------------------------------------------------------
+
+interface Saved {
+  version: 1;
+  tabs: Tab[];
+  active: string;
+  panes: Pane[];
+}
+const snapshot = (): Saved => {
+  const { tabs, active, panes } = get();
+  return {
+    version: 1,
+    tabs,
+    active,
+    panes: Object.values(panes).map(({ task: _task, ...pane }) => ({ ...pane, cwd: terms.get(pane.id)?.snapshot().cwd || pane.cwd })),
+  };
+};
+let saving: ReturnType<typeof setTimeout> | undefined;
+function settle() {
+  followAccent();
+  clearTimeout(saving);
+  saving = setTimeout(() => void saveNow(), 400);
+}
+export function saveNow() {
+  clearTimeout(saving);
+  if (!get().ready) return Promise.resolve();
+  return ipc.layoutSave("current", "", snapshot());
+}
+
+function readSaved(raw: unknown): Saved | null {
+  const saved = raw as Partial<Saved> | null;
+  if (saved?.version !== 1 || !Array.isArray(saved.tabs) || !Array.isArray(saved.panes)) return null;
+  const panes = saved.panes.filter((pane) => typeof pane?.id === "string" && typeof pane.cwd === "string" && typeof pane.profile?.program === "string");
+  const known = new Set(panes.map((pane) => pane.id));
+  const tabs = saved.tabs.flatMap((tab): Tab[] => {
+    const root: Node | null = parseNode(tab?.root, known);
+    if (!root) return [];
+    const inside = panesOf(root);
+    return [{ id: String(tab.id), title: typeof tab.title === "string" ? tab.title : null, root, focused: inside.includes(tab.focused) ? tab.focused : inside[0], maximized: tab.maximized === true }];
+  });
+  if (tabs.length === 0) return null;
+  const used = new Set(tabs.flatMap((tab) => panesOf(tab.root)));
+  return { version: 1, tabs, panes: panes.filter((pane) => used.has(pane.id)), active: tabs.some((tab) => tab.id === saved.active) ? String(saved.active) : tabs[0].id };
+}
+
+/** Puts the panes back with new shells in their folders. Nothing that ran before is run again; an agent
+ *  is left waiting for the user to start it. */
+function bringBack(saved: Saved) {
+  set((s) => ({
+    tabs: [...s.tabs, ...saved.tabs],
+    active: saved.active,
+    panes: { ...s.panes, ...Object.fromEntries(saved.panes.map((pane) => [pane.id, pane])) },
+  }));
+  for (const pane of saved.panes) {
+    if (pane.agent) {
+      wire(pane.id);
+      termOf(pane.id).hold("restored", pane.cwd);
+    } else launch(pane);
+  }
+}
+const renamed = (saved: Saved): Saved => {
+  const ids = new Map<string, string>();
+  const fresh = (id: string) => ids.get(id) ?? (ids.set(id, crypto.randomUUID()), ids.get(id) as string);
+  const again = (node: Node): Node => (node.type === "pane" ? { type: "pane", pane: fresh(node.pane) } : { ...node, id: fresh(node.id), a: again(node.a), b: again(node.b) });
+  return {
+    version: 1,
+    active: fresh(saved.active),
+    tabs: saved.tabs.map((tab) => ({ ...tab, id: fresh(tab.id), root: again(tab.root), focused: fresh(tab.focused) })),
+    panes: saved.panes.map((pane) => ({ ...pane, id: fresh(pane.id) })),
+  };
+};
+export function openSaved(raw: unknown) {
+  const saved = readSaved(raw);
+  if (!saved) return toast(t("Esa distribución ya no se puede abrir.", "That layout can no longer be opened."));
+  bringBack(renamed(saved));
+  settle();
+}
+/** The last tab that was closed, or the list of the saved ones. */
+export function restoreLayout() {
+  const last = get().closed.at(-1);
+  if (!last) {
+    openDialog({ type: "layouts" });
+    return;
+  }
+  set((s) => ({ closed: s.closed.slice(0, -1) }));
+  bringBack(renamed({ version: 1, tabs: [last.tab], panes: last.panes, active: last.tab.id }));
+  settle();
+}
+export async function saveLayoutAs() {
+  const name = await askText({ title: t("Guardar esta distribución", "Save this layout"), label: t("Nombre", "Name"), value: "", action: t("Guardar", "Save") });
+  if (!name?.trim()) return;
+  const id = crypto.randomUUID();
+  const body = snapshot();
+  await ipc.layoutSave(id, name.trim(), body);
+  set((s) => ({ layouts: [...s.layouts, [id, name.trim(), body]] }));
+}
+
+export async function startWorkspace(layouts: [string, string, unknown][]) {
+  const saved = readSaved(layouts.find(([id]) => id === "current")?.[2] ?? null);
+  set({ layouts: layouts.filter(([id]) => id !== "current") });
+  if (saved) bringBack(saved);
+  else await openTab({ cwd: platform.home });
+  set({ ready: true });
+  followAccent();
+  for (const id of Object.keys(get().panes)) void refreshGit(id);
+}
+
+export async function requestQuit() {
+  if (!(await listeners.leaving())) return;
+  const running = await atWork(Object.keys(get().panes));
+  if (running.length > 0) {
+    const yes = await confirm({
+      title: t("¿Salir de ConsoleFlow?", "Quit ConsoleFlow?"),
+      body: t(`Se detendrá: ${[...new Set(running)].join(", ")}.`, `This will stop: ${[...new Set(running)].join(", ")}.`),
+      action: t("Salir y detener", "Quit and stop"),
+      danger: true,
+    });
+    if (!yes) return;
+  }
+  await Promise.all([saveNow(), flushSettings()]).catch(() => {});
+  await ipc.quit();
+}
+
+let looking = 0;
+/** The agents there are. Their versions take running each of them, so they are only for whoever shows them. */
+export async function detectAgents(versions = true): Promise<Cli[]> {
+  const turn = ++looking;
+  // The other side reads the paths from what is saved.
+  await flushSettings();
+  const known = get().clis ?? [];
+  const found = await ipc.agentsDetect(versions).catch((error) => void toast(errorText(error)));
+  if (!found) return known;
+  const clis = found.map((cli) => ({ ...cli, version: cli.version ?? known.find((one) => one.id === cli.id && one.path === cli.path)?.version ?? null }));
+  if (turn !== looking) return clis;
+  set({ clis });
+  const here = clis.filter((cli) => cli.path).map((cli) => cli.id);
+  const { set: keep } = useSettings.getState();
+  if (here.join("\n") !== settings().agentsHere.join("\n")) keep("agentsHere", here);
+  // What a program that is gone said is not of use to anybody.
+  if (settings().plans.some((plan) => !here.includes(plan.id))) keep("plans", settings().plans.filter((plan) => here.includes(plan.id)));
+  return clis;
+}
+
+/** What a pane is called: what the user said, what the program says, or where it is. */
+export function paneTitle(pane: Pane, title: string): string {
+  if (pane.title) return pane.title;
+  if (pane.agent) return pane.profile.name;
+  // Many shells put "user@host: folder" there, which the folder already says.
+  return title && !/^[\w.-]+@[\w.-]+:/.test(title) && !title.includes(pane.profile.program) ? title : baseName(pane.cwd);
+}

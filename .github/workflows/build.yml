@@ -1,0 +1,98 @@
+name: Paquetes por plataforma
+
+# Deja los paquetes como artefactos de la ejecución; no publica nada ni usa certificados. A mano, los de los seis
+# destinos; o desde «Publicar», que solo usa los de macOS y Windows.
+on:
+  workflow_call:
+    inputs:
+      release: { type: boolean, required: true }
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24.12.0"
+  RUST_VERSION: "1.99.1"
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: >-
+      ${{ fromJSON('{
+        "aarch64-apple-darwin": "macos-15", "x86_64-apple-darwin": "macos-15-intel",
+        "aarch64-pc-windows-msvc": "windows-11-arm", "x86_64-pc-windows-msvc": "windows-2025",
+        "aarch64-unknown-linux-gnu": "ubuntu-22.04-arm", "x86_64-unknown-linux-gnu": "ubuntu-22.04"
+      }')[matrix.target] }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # Cada destino se compila en su propia arquitectura. Los de Linux, en lo más antiguo en que tienen que abrir:
+        # la biblioteca de C que piden es la de donde se compilan.
+        target: ${{ fromJSON(inputs.release && '["aarch64-apple-darwin","x86_64-apple-darwin","aarch64-pc-windows-msvc","x86_64-pc-windows-msvc"]' || '["aarch64-apple-darwin","x86_64-apple-darwin","aarch64-pc-windows-msvc","x86_64-pc-windows-msvc","aarch64-unknown-linux-gnu","x86_64-unknown-linux-gnu"]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - name: Rust
+        run: rustup toolchain install ${{ env.RUST_VERSION }} --profile minimal --target ${{ matrix.target }} --no-self-update && rustup default ${{ env.RUST_VERSION }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          key: build-${{ matrix.target }}
+      - name: Bibliotecas de Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf xdg-utils file xvfb dbus-x11 vim-tiny zsh
+      # ring compila su ensamblador ARM64 de Windows con clang, no con MSVC.
+      - name: Clang para Windows ARM64
+        if: matrix.target == 'aarch64-pc-windows-msvc'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command clang -ErrorAction SilentlyContinue)) {
+            $bin = "$env:ProgramFiles\LLVM\bin"
+            if (-not (Test-Path "$bin\clang.exe")) { throw "Falta clang: ring no se puede compilar para ARM64" }
+            $bin | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+      - run: pnpm install --frozen-lockfile
+      - name: Empaquetar
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS) scripts/build-mac.sh ${{ matrix.target }} --bundles app,dmg ;;
+            Windows) pnpm tauri build --target ${{ matrix.target }} --bundles nsis ;;
+            Linux) pnpm tauri build --target ${{ matrix.target }} --bundles deb,appimage ;;
+          esac
+      # Lee la arquitectura del propio ejecutable y falla si no es la del destino.
+      - run: pnpm artifacts ${{ matrix.target }}
+      - name: Instalar y abrir
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          case "$RUNNER_OS" in
+            macOS)
+              mkdir -p "$RUNNER_TEMP/montado" "$RUNNER_TEMP/instalada"
+              hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/montado" artifacts/*/*.dmg
+              cp -R "$RUNNER_TEMP/montado/ConsoleFlow.app" "$RUNNER_TEMP/instalada/"
+              hdiutil detach "$RUNNER_TEMP/montado"
+              codesign --verify --deep --strict "$RUNNER_TEMP/instalada/ConsoleFlow.app"
+              pnpm smoke "$RUNNER_TEMP/instalada/ConsoleFlow.app/Contents/MacOS/consoleflow" ;;
+            Linux)
+              sudo apt-get install -y ./artifacts/*/*.deb
+              dbus-run-session -- xvfb-run -a pnpm smoke /usr/bin/consoleflow ;;
+            Windows)
+              to="$(cygpath -w "$RUNNER_TEMP")\\ConsoleFlow"
+              MSYS_NO_PATHCONV=1 ./artifacts/*/*-setup.exe /S "/D=$to"
+              pnpm smoke "$to\\consoleflow.exe" ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ConsoleFlow-${{ matrix.target }}
+          path: artifacts/*/*
+          if-no-files-found: error
+          retention-days: 14

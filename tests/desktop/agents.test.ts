@@ -1,0 +1,178 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type App, closeAll, launch, newProfile } from "./driver";
+import { eventually, front, notices, open, panes, perform, set, sleep } from "./page";
+
+const service = (name: string) => fileURLToPath(new URL(`../services/${name}`, import.meta.url));
+const work = realpathSync(mkdtempSync(join(tmpdir(), "consoleflow-agents-")));
+const project = (name: string) => {
+  const path = join(work, name);
+  mkdirSync(path);
+  execFileSync("git", ["init", "-q", "-b", "main", path]);
+  writeFileSync(join(path, "nota.txt"), "uno\n");
+  execFileSync("git", ["-C", path, "add", "."]);
+  execFileSync("git", ["-C", path, "-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "x"]);
+  return path;
+};
+let app: App;
+const at: Record<string, string> = {};
+
+/** The dialog, as a person uses it. */
+async function start(folder: string, where: "tab" | "split" = "tab") {
+  const before = (await panes(app)).map((pane) => pane.id);
+  await app.eval((root) => window.__cf.workspace.setState({ dialog: { type: "agent", root } }), folder);
+  await app.click(/^Claude Code/, { within: '[role="dialog"]' });
+  await app.click(/^Junto a la terminal|^En una pestaña/, { within: '[role="dialog"]' });
+  await app.click(where === "tab" ? "En una pestaña nueva" : /^Junto a la terminal/, { within: '[role="listbox"]' });
+  await app.click(/^(Iniciar|Poner en cola)$/, { within: '[role="dialog"]' });
+  const id = await eventually("the agent's pane", async () => (await panes(app)).find((pane) => !before.includes(pane.id))?.id);
+  return id;
+}
+
+beforeAll(async () => {
+  app = await launch();
+  await app.shows(/%/);
+  await set(app, "agentPaths", { claude: service("claude.mjs") });
+  for (const name of ["tienda", "blog", "api"]) {
+    at[name] = await start(project(name));
+    await app.shows("claude de prueba", at[name]);
+  }
+});
+afterAll(closeAll);
+
+describe("three agents in three projects", () => {
+  it("one asks, another fails and another finishes, each with its notice", async () => {
+    await app.type("permiso touch a.txt\r", at.tienda);
+    await app.type("falla\r", at.blog);
+    // In front, what ends is seen at once and leaves nothing pending.
+    await eventually("both", async () => (await open(app)).length === 2);
+    const all = await open(app);
+    expect(all.find((n) => n.sessionId === at.tienda)).toMatchObject({ kind: "permission", certainty: "structured", request: { action: "touch a.txt", tool: "Bash" } });
+    expect(all.find((n) => n.sessionId === at.blog)).toMatchObject({ kind: "failed" });
+    expect(new Set(all.map((n) => n.projectId)).size).toBe(2);
+
+    await app.eval((id) => {
+      const s = window.__cf.workspace.getState();
+      s.panes[id] && window.__cf.perform("tab.new");
+    }, at.api);
+    await sleep(300);
+    await app.type("termina\r", at.api);
+    await eventually("the third", async () => (await open(app)).some((n) => n.sessionId === at.api && n.kind === "finished"));
+  });
+
+  it("the same end told twice is one notice", async () => {
+    await app.type("repite\r", at.api);
+    await app.type("repite\r", at.api);
+    await sleep(500);
+    expect((await notices(app)).filter((n) => n.sessionId === at.api && n.kind === "finished")).toHaveLength(1);
+  });
+
+  it("the way back leads to the exact pane, even with the tabs in another order", async () => {
+    await app.eval((id) => {
+      const s = window.__cf.workspace.getState();
+      const tab = s.tabs.find((one: { focused: string }) => one.focused === id);
+      window.__cf.workspace.setState({ tabs: [...s.tabs.filter((one: unknown) => one !== tab), tab] });
+    }, at.tienda);
+    expect(await front(app)).not.toBe(at.tienda);
+    await perform(app, "attention.next");
+    await eventually("its pane", async () => (await front(app)) === at.tienda);
+    expect(await app.eval(() => document.activeElement?.classList.contains("xterm-helper-textarea"))).toBe(true);
+    // Looking at it does not answer it.
+    expect((await open(app)).some((n) => n.sessionId === at.tienda)).toBe(true);
+  });
+
+  it("answered in its terminal, its notice is over and answers nothing", async () => {
+    const [asked] = (await open(app)).filter((n) => n.sessionId === at.tienda);
+    await app.type("1\r", at.tienda);
+    await app.shows("[touch a.txt] allow (cli)", at.tienda);
+    await eventually("the notice to close", async () => (await notices(app)).find((n) => n.id === asked.id)?.state === "resolved");
+    await expect(app.invoke("notice_answer", { id: asked.id, fingerprint: asked.fingerprint, approval: { decision: "deny" } })).rejects.toThrow();
+  });
+
+  it("two requests that read the same are two, and the answer to one is not the answer to the other", async () => {
+    await app.type("doble rm b.txt\r", at.tienda);
+    const two = await eventually("two requests", async () => { const now = (await open(app)).filter((n) => n.kind === "permission"); return now.length === 2 && now; });
+    expect(two[0].request?.action).toBe(two[1].request?.action);
+    await perform(app, "attention.show");
+    await app.click("Rechazar", { within: ".notices" });
+    await app.shows("[rm b.txt] deny (app)", at.tienda);
+    await eventually("one left", async () => (await open(app)).filter((n) => n.kind === "permission").length === 1);
+    expect(await app.screen(at.tienda)).not.toContain("allow (app)");
+    await app.click("Permitir una vez", { within: ".notices" });
+    await app.shows("[rm b.txt] allow (app)", at.tienda);
+    await eventually("none left", async () => (await open(app)).filter((n) => n.kind === "permission").length === 0);
+  });
+
+  it("an answer that is for something else does nothing", async () => {
+    await app.type("permiso touch c.txt\r", at.tienda);
+    const asked = await eventually("the request", async () => (await open(app)).find((n) => n.kind === "permission"));
+    await expect(app.invoke("notice_answer", { id: asked.id, fingerprint: "0".repeat(64), approval: { decision: "allow" } })).rejects.toThrow();
+    expect((await open(app)).some((n) => n.id === asked.id)).toBe(true);
+    await app.type("2\r", at.tienda);
+    await app.shows("[touch c.txt] deny (cli)", at.tienda);
+  });
+});
+
+describe("what is not a request", () => {
+  it("text that looks like one, and silence, are not taken for one", async () => {
+    const before = (await notices(app)).filter((n) => n.kind === "permission" || n.kind === "question").length;
+    await app.type("grita\r", at.tienda);
+    await app.shows("Approve? (y/n)", at.tienda);
+    await perform(app, "tab.new");
+    const shell = await eventually("a shell", async () => { const id = await front(app); return id !== at.tienda && id; });
+    await app.shows(/%/, shell);
+    await app.type("echo 'Approve?'; printf '\\033]9;Aprueba esto\\007'; sleep 2\r", shell);
+    await perform(app, "tab.new");
+    await sleep(2_500);
+    const now = await notices(app);
+    expect(now.filter((n) => n.kind === "permission" || n.kind === "question")).toHaveLength(before);
+    // What a program says about itself is shown as that: its word, with nothing to answer.
+    for (const said of now.filter((n) => n.title === "Aprueba esto")) expect(said).toMatchObject({ kind: "info", certainty: "untrusted", request: null });
+  });
+});
+
+describe("agents at once", () => {
+  it("over the limit they wait, and start by themselves when there is room", async () => {
+    await set(app, "terminalAgentsAtOnce", 3);
+    const fourth = await start(join(work, "api"));
+    await app.until("it to be waiting", (id) => window.__cf.terms.get(id).snapshot().phase === "queued", fourth);
+    await app.eval((id) => window.__cf.terms.get(id).xterm.input("\u0004", true), at.blog);
+    await app.shows("claude de prueba", fourth);
+    await set(app, "terminalAgentsAtOnce", 8);
+  });
+
+  it("says when another one is already in the same folder, and offers a copy apart", async () => {
+    await app.eval((root) => window.__cf.workspace.setState({ dialog: { type: "agent", root } }), join(work, "api"));
+    await app.until("the warning", () => document.querySelector('[role="dialog"] .warning')?.textContent?.includes("ya trabaja en esta carpeta"));
+    await app.click(/^Trabajar en una copia aparte/, { within: '[role="dialog"]' });
+    await app.fill('[role="dialog"] input[placeholder="agente/tarea"]', "agente/prueba");
+    await app.click("Iniciar", { within: '[role="dialog"]' });
+    const made = await eventually("the copy", async () => (await panes(app)).find((pane) => pane.agent && !Object.values(at).includes(pane.id) && pane.cwd !== join(work, "api"))?.cwd);
+    expect(readFileSync(join(made, "nota.txt"), "utf8")).toBe("uno\n");
+    expect(execFileSync("git", ["-C", made, "branch", "--show-current"], { encoding: "utf8" }).trim()).toBe("agente/prueba");
+    expect(execFileSync("git", ["-C", join(work, "api"), "branch", "--show-current"], { encoding: "utf8" }).trim()).toBe("main");
+  });
+});
+
+it("an agent that was open does not start again by itself", async () => {
+  const profile = newProfile();
+  const first = await launch(profile);
+  await first.shows(/%/);
+  await set(first, "agentPaths", { claude: service("claude.mjs") });
+  const was = app;
+  app = first;
+  const id = await start(join(work, "blog"));
+  app = was;
+  await first.shows("claude de prueba", id);
+  await sleep(1_200);
+  await first.quit();
+  const second = await launch(profile);
+  await eventually("its pane", async () => (await panes(second)).some((pane) => pane.agent));
+  await second.until("it to say so", () => document.querySelector(".ended")?.textContent?.includes("no se reinicia solo"));
+  await second.click("Iniciar", { within: ".ended" });
+  await second.shows("claude de prueba", id);
+});

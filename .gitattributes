@@ -1,0 +1,2 @@
+# Fines de línea de Unix también en Windows: los scripts de zsh y bash que la aplicación lleva dentro no funcionan con otros.
+* text=auto eol=lf

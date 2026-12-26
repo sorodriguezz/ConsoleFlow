@@ -1,0 +1,532 @@
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { Bookmark, ChevronDown, ChevronRight, Columns2, Copy, GitBranch, ListTree, Maximize2, Minimize2, Paperclip, RotateCcw, Rows2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { t } from "../lib/i18n";
+import { ipc } from "../lib/ipc";
+import { clock, count, duration } from "../lib/format";
+import { shortPath } from "../lib/platform";
+import { needsAnswer, useNotices } from "../state/attention";
+import { type Node, panesOf } from "../state/layout";
+import { agentOf } from "../state/plans";
+import { useSettings } from "../state/settings";
+import { activeTab, closePane, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
+import { type Block, termOf } from "../term/term";
+import { keyFor, perform } from "./actions";
+import { Button, Divider, IconButton } from "./bits";
+import { attachPaths, canTell, openFile, showInFolder, tellAgent } from "./files";
+import { Given } from "./Given";
+import { profileEntries } from "./entries";
+import { AgentMark } from "./Marks";
+import { type Entry, menuBelow, openMenu, paste } from "./Menu";
+import { useTerm } from "./TopBar";
+import { Select } from "./Select";
+
+export function Panes() {
+  const tab = useWorkspace(activeTab);
+  if (!tab) return <main className="panes" />;
+  const many = panesOf(tab.root).length > 1;
+  return (
+    <main className="panes" aria-label={t("Terminales", "Terminals")}>
+      {tab.maximized ? <PaneView key={tab.focused} id={tab.focused} many={many} /> : <Tree node={tab.root} many={many} />}
+    </main>
+  );
+}
+
+function Tree({ node, many }: { node: Node; many: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  if (node.type === "pane") return <PaneView key={node.pane} id={node.pane} many={many} />;
+  return (
+    <div ref={box} className={`split to-${node.dir}`}>
+      <div style={{ flex: `${node.ratio} 1 0` }}>
+        <Tree node={node.a} many={many} />
+      </div>
+      <Divider
+        dir={node.dir}
+        label={t("Separación entre paneles", "Divider between panes")}
+        value={node.ratio * 100}
+        onMove={(delta, event) => {
+          const size = box.current?.getBoundingClientRect();
+          if (!size) return;
+          const [whole, at] = node.dir === "row" ? [size.width, event && event.clientX - size.left] : [size.height, event && event.clientY - size.top];
+          resizeSplit(node.id, at === null ? node.ratio + delta / whole : at / whole);
+        }}
+      />
+      <div style={{ flex: `${1 - node.ratio} 1 0` }}>
+        <Tree node={node.b} many={many} />
+      </div>
+    </div>
+  );
+}
+
+const STATES = {
+  ready: () => t("listo", "ready"),
+  working: () => t("trabajando", "working"),
+  waiting: () => t("te espera", "waiting for you"),
+  failed: () => t("falló", "failed"),
+  ended: () => t("terminó", "ended"),
+};
+
+function PaneView({ id, many }: { id: string; many: boolean }) {
+  const pane = useWorkspace((s) => s.panes[id]);
+  const focused = useWorkspace((s) => activeTab(s)?.focused === id);
+  const maximized = useWorkspace((s) => activeTab(s)?.maximized === true);
+  const status = useWorkspace((s) => s.statuses[id]);
+  const folded = useWorkspace((s) => s.folded === id);
+  const finding = useWorkspace((s) => s.finding === id);
+  const blocks = useSettings((s) => s.settings.blocks);
+  const view = useTerm(id);
+  const slot = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const term = termOf(id);
+    const parent = slot.current;
+    if (!parent) return;
+    term.attach(parent);
+    let frame = 0;
+    const watch = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => term.fit());
+    });
+    watch.observe(parent);
+    return () => {
+      watch.disconnect();
+      cancelAnimationFrame(frame);
+      term.detach();
+    };
+  }, [id]);
+  useEffect(() => {
+    if (focused && !document.activeElement?.closest(".modal, .writer, .inspector, .editor, .sidebar")) termOf(id).focus();
+  }, [focused, id]);
+  useEffect(() => {
+    if (useWorkspace.getState().windowFocused) void ipc.noticesSeen(id);
+  }, [id]);
+
+  if (!pane) return null;
+  const title = paneTitle(pane, view.title);
+  return (
+    <section
+      className={`pane ${focused ? "focused" : ""} ${many ? "many" : ""}`}
+      data-pane={id}
+      aria-label={`${title}, ${pane.agent ? t("agente", "agent") : t("terminal", "terminal")}`}
+      onFocusCapture={() => focusPane(id, false)}
+      onPointerDownCapture={() => focusPane(id, false)}
+    >
+      <header className="pane-head">
+        <Where pane={pane} title={title} />
+        {status && (
+          <span className={`state ${status.state}`}>
+            {STATES[status.state]()}
+            {status.task && status.state !== "ready" ? ` · ${status.task}` : ""}
+          </span>
+        )}
+        {!pane.agent && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
+        <span className="spacer" />
+        <span className="pane-tools">
+          <IconButton label={t("Dividir a la derecha", "Split right")} shortcut={keyFor("pane.splitRight")} onClick={() => (focusPane(id, false), void splitPane("row"))}>
+            <Columns2 size={14} />
+          </IconButton>
+          <IconButton label={t("Dividir hacia abajo", "Split down")} shortcut={keyFor("pane.splitDown")} onClick={() => (focusPane(id, false), void splitPane("column"))}>
+            <Rows2 size={14} />
+          </IconButton>
+          {many && (
+            <IconButton label={maximized ? t("Devolver a su tamaño", "Restore size") : t("Maximizar", "Maximize")} shortcut={keyFor("pane.maximize")} onClick={() => (focusPane(id, false), toggleMaximize())}>
+              {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </IconButton>
+          )}
+          {(many || pane.agent) && (
+            <IconButton label={t("Cerrar panel", "Close pane")} shortcut={keyFor("pane.close")} onClick={() => void closePane(id)}>
+              <X size={14} />
+            </IconButton>
+          )}
+        </span>
+      </header>
+      <div className="pane-body">
+        <div
+          className="term-slot"
+          ref={slot}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openMenu({ x: e.clientX, y: e.clientY }, terminalEntries(id));
+          }}
+        />
+        {blocks && view.blocks.length > 0 && !view.alternate && !folded && <BlockIndex id={id} />}
+        {folded && <Folded id={id} />}
+        {finding && <Find id={id} />}
+        {view.scrolled && !folded && (
+          <button type="button" className="to-end" onClick={() => termOf(id).xterm.scrollToBottom()}>
+            {t("Ir al final", "Jump to end")}
+          </button>
+        )}
+        {!many && !pane.agent && view.phase === "running" && view.integrated && view.blocks.length === 0 && !view.busy && !view.alternate && <Hint />}
+        <Drop id={id} />
+      </div>
+      <Given id={id} />
+      {(view.phase === "exited" || view.phase === "failed" || view.phase === "queued" || view.phase === "restored") && (
+        <div className="ended" role="status">
+          <span>
+            {view.phase === "queued"
+              ? t("En cola: empezará cuando termine otro agente.", "Queued: it will start when another agent finishes.")
+              : view.phase === "restored"
+                ? t(`${pane.profile.name} no se reinicia solo.`, `${pane.profile.name} does not start again by itself.`)
+                : view.phase === "failed"
+                  ? t("No se pudo abrir: ", "It could not be opened: ") + view.problem
+                  : view.exit?.signal
+                    ? t(`Terminó por la señal ${view.exit.signal}.`, `Ended by signal ${view.exit.signal}.`)
+                    : view.exit?.exitCode == null
+                      ? t("Terminó. El sistema no indicó cómo.", "Ended. The system did not say how.")
+                      : t(`Terminó con el código ${view.exit.exitCode}.`, `Ended with code ${view.exit.exitCode}.`)}
+          </span>
+          {view.phase === "queued" || view.phase === "restored" ? (
+            <Button onClick={() => launch(pane)}>{t("Iniciar", "Start")}</Button>
+          ) : (
+            <Button onClick={() => void restartPane(id)}>{t("Abrir de nuevo", "Open again")}</Button>
+          )}
+          <Button kind="quiet" onClick={() => void closePane(id, true)}>
+            {t("Cerrar", "Close")}
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+const SAID: Record<string, () => string> = { "⌘": () => "Cmd", "⇧": () => t("Mayús", "Shift"), "⌥": () => t("Opción", "Option"), "⌃": () => "Ctrl" };
+
+/** The one way to find all the others, said low and with the keys by their name. It goes with the first command. */
+function Hint() {
+  const key = keyFor("app.palette");
+  if (!key) return null;
+  const said = key.replace(/[⌘⇧⌥⌃]/g, (one) => `${SAID[one]()} + `);
+  return (
+    <p className="hint-start" aria-hidden="true">
+      {t(`${said} para buscar cualquier acción`, `${said} to find any action`)}
+    </p>
+  );
+}
+
+/** What is in it, in which folder and on which branch. Each part opens what it talks about. */
+function Where({ pane, title }: { pane: Pane; title: string }) {
+  const view = useTerm(pane.id);
+  const git = useWorkspace((s) => s.git[pane.id]);
+  const asks = useNotices((s) => s.all.some((n) => n.state === "open" && needsAnswer(n) && n.sessionId === pane.id));
+  const agent = agentOf(pane);
+  const path = view.cwd || pane.cwd;
+  const short = shortPath(path);
+  const at = Math.max(short.lastIndexOf("/"), short.lastIndexOf("\\")) + 1;
+  // The folder is already said by the path: the title only when it says something else.
+  const named = pane.agent !== null || pane.title !== null || (view.title !== "" && title === view.title);
+  return (
+    <>
+      <button type="button" className={`who ${agent ? "" : "shell"} ${asks ? "asks" : ""}`} aria-label={t("Abrir con otro shell", "Open with another shell")} title={`${pane.profile.name} · ${t("Abrir con otro shell", "Open with another shell")}`} onClick={(e) => menuBelow(e.currentTarget, profileEntries((profile) => void splitPane("row", { profile })))}>
+        <AgentMark agent={agent} size={15} />
+      </button>
+      {named && <strong>{title}</strong>}
+      <button
+        type="button"
+        className="path"
+        title={path}
+        onClick={(e) =>
+          menuBelow(e.currentTarget, [
+            { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(path) },
+            { label: showInFolder.name(), run: () => void showInFolder.run(path) },
+            { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: path }) },
+          ])
+        }
+      >
+        <span>{short.slice(0, at)}</span>
+        <b>{short.slice(at) || short}</b>
+      </button>
+      {git && (
+        <button type="button" className="branch" title={t("Ver los cambios", "See changes")} onClick={() => (focusPane(pane.id, false), perform("changes.show"))}>
+          <GitBranch size={12} />
+          <span>{git.info.branch}</span>
+          {git.info.ahead > 0 && <small>↑{git.info.ahead}</small>}
+          {git.info.behind > 0 && <small>↓{git.info.behind}</small>}
+          {git.info.conflicts > 0 ? <small className="problem">{count(git.info.conflicts, t("conflicto", "conflict"))}</small> : git.info.changes > 0 && <small className="changed">{count(git.info.changes, t("cambio", "change"))}</small>}
+          {git.info.worktree && <small>worktree</small>}
+        </button>
+      )}
+    </>
+  );
+}
+
+function terminalEntries(id: string): Entry[] {
+  const { xterm } = termOf(id);
+  const chosen = xterm.getSelection();
+  const pane = useWorkspace.getState().panes[id];
+  return [
+    { label: t("Copiar", "Copy"), disabled: !chosen, run: () => void navigator.clipboard.writeText(chosen) },
+    { label: t("Pegar", "Paste"), run: () => (termOf(id).focus(), void paste()) },
+    { label: t("Seleccionar todo", "Select all"), run: () => xterm.selectAll() },
+    "-",
+    ...(canTell() ? [{ label: t("Pasar la selección al agente", "Give the selection to the agent"), disabled: !chosen, run: () => tellAgent(`${chosen}\n`) }] : []),
+    { label: t("Adjuntar un archivo…", "Attach a file…"), key: keyFor("file.attach"), run: () => perform("file.attach") },
+    { label: t("Abrir el archivo", "Open the file"), key: keyFor("file.openUnderCursor"), run: () => void openFile(pane, termOf(id).underCursor()) },
+    { label: t("Buscar…", "Find…"), key: keyFor("terminal.find"), run: () => perform("terminal.find") },
+    "-",
+    { label: t("Dividir a la derecha", "Split right"), key: keyFor("pane.splitRight"), run: () => perform("pane.splitRight") },
+    { label: t("Dividir hacia abajo", "Split down"), key: keyFor("pane.splitDown"), run: () => perform("pane.splitDown") },
+    { label: t("Limpiar", "Clear"), run: () => xterm.clear() },
+  ];
+}
+
+// --- Blocks ---------------------------------------------------------------------------------------
+
+export function blockEntries(id: string, block: Block): Entry[] {
+  const term = termOf(id);
+  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast(t("Copiado.", "Copied.")));
+  return [
+    { label: t("Preparar para repetir", "Prepare to repeat"), run: () => prepare(id, block.command) },
+    ...(canTell() ? [{ label: t("Pasar al agente", "Give to the agent"), run: () => tellBlock(id, block) }] : []),
+    { label: t("Copiar el comando", "Copy command"), run: () => copy(block.command) },
+    { label: t("Copiar la salida", "Copy output"), run: () => copy(term.textOf(block)) },
+    { label: block.bookmarked ? t("Quitar la marca", "Remove bookmark") : t("Marcar", "Bookmark"), run: () => term.bookmark(block.id) },
+  ];
+}
+/** At the prompt when it can be left there without running; otherwise, in the editor. */
+export function prepare(id: string, command: string) {
+  const term = termOf(id);
+  useWorkspace.setState({ folded: null });
+  if (term.snapshot().busy || !term.draft(command)) window.dispatchEvent(new CustomEvent("cf:draft", { detail: command }));
+}
+/** The command, what it printed and how it ended, for an agent to see it. */
+export function tellBlock(id: string, block: Block) {
+  const exit = block.exit === null ? "" : `\n[${t("código de salida", "exit code")} ${block.exit}]`;
+  tellAgent(`$ ${block.command}\n${termOf(id).textOf(block, 2000)}${exit}\n`);
+}
+const mark = (block: Block) => (block.endedAt === null ? "running" : block.exit ? "failed" : "ok");
+const outcome = (block: Block) =>
+  block.endedAt === null ? t("en curso", "running") : block.exit === null ? t("terminó", "ended") : block.exit === 0 ? t("correcto", "succeeded") : t(`error ${block.exit}`, `error ${block.exit}`);
+
+/** The commands of the session on one side, as anchors: seen by opening it, out of the way otherwise. */
+function BlockIndex({ id }: { id: string }) {
+  const { blocks } = useTerm(id);
+  const [open, setOpen] = useState(false);
+  const [only, setOnly] = useState<"all" | "failed" | "kept">("all");
+  const shown = blocks.filter((block) => only === "all" || (only === "failed" ? !!block.exit : block.bookmarked));
+  if (!open)
+    return (
+      <button type="button" className="rail" aria-label={t(`Índice de bloques, ${blocks.length}`, `Block index, ${blocks.length}`)} title={t("Índice de bloques", "Block index")} onClick={() => setOpen(true)}>
+        {blocks.slice(-60).map((block) => (
+          <i key={block.id} className={`${mark(block)} ${block.bookmarked ? "kept" : ""}`} />
+        ))}
+      </button>
+    );
+  return (
+    <aside className="block-index" aria-label={t("Índice de bloques", "Block index")} onKeyDown={(e) => e.key === "Escape" && (setOpen(false), termOf(id).focus())}>
+      <header>
+        <Select
+          label={t("Mostrar", "Show")}
+          value={only}
+          options={[
+            { value: "all", label: t("Todos", "All") },
+            { value: "failed", label: t("Con error", "Failed") },
+            { value: "kept", label: t("Marcados", "Bookmarked") },
+          ]}
+          onChange={setOnly}
+        />
+        <IconButton label={t("Vista plegable", "Folded view")} shortcut={keyFor("view.folded")} onClick={() => useWorkspace.setState({ folded: id })}>
+          <ListTree size={13} />
+        </IconButton>
+        <IconButton label={t("Cerrar el índice", "Close index")} onClick={() => setOpen(false)}>
+          <X size={13} />
+        </IconButton>
+      </header>
+      <ol>
+        {shown.length === 0 && <li className="dim">{t("Ninguno.", "None.")}</li>}
+        {shown.map((block) => (
+          <li key={block.id}>
+            <button
+              type="button"
+              onClick={() => termOf(id).goTo(block.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                openMenu({ x: e.clientX, y: e.clientY }, blockEntries(id, block));
+              }}
+            >
+              <i className={mark(block)} />
+              <code>{block.command.split("\n")[0]}</code>
+              <small>
+                {block.exit ? outcome(block) : block.endedAt ? duration(block.endedAt - block.startedAt) : outcome(block)}
+                {block.bookmarked && " ★"}
+              </small>
+            </button>
+          </li>
+        ))}
+      </ol>
+    </aside>
+  );
+}
+
+/** The same session, read by commands. It is a copy of what the terminal remembers: the process and its
+ *  screen stay as they were underneath. */
+function Folded({ id }: { id: string }) {
+  const { blocks } = useTerm(id);
+  const [open, setOpen] = useState<Set<string>>(() => new Set(blocks.slice(-1).map((block) => block.id)));
+  const [query, setQuery] = useState("");
+  const [failed, setFailed] = useState(false);
+  const close = () => {
+    useWorkspace.setState({ folded: null });
+    termOf(id).focus();
+  };
+  const shown = useMemo(() => {
+    const wanted = query.toLowerCase();
+    return blocks.filter((block) => (!failed || block.exit) && (!wanted || block.command.toLowerCase().includes(wanted) || termOf(id).textOf(block, 5000).toLowerCase().includes(wanted)));
+  }, [blocks, query, failed, id]);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    box.current?.querySelector("input")?.focus();
+    const list = box.current?.querySelector(".folded-list");
+    if (list) list.scrollTop = list.scrollHeight;
+  }, []);
+  return (
+    <div className="folded" ref={box} role="region" aria-label={t("Vista plegable de bloques", "Folded block view")} onKeyDown={(e) => e.key === "Escape" && close()}>
+      <header>
+        <input type="search" placeholder={t("Buscar en comandos y salidas", "Search commands and output")} aria-label={t("Buscar en los bloques", "Search blocks")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <label>
+          <input type="checkbox" checked={failed} onChange={(e) => setFailed(e.target.checked)} /> {t("Solo errores", "Only errors")}
+        </label>
+        <Button onClick={close}>{t("Volver a la terminal", "Back to the terminal")}</Button>
+      </header>
+      <div className="folded-list">
+        {shown.length === 0 && (
+          <p className="empty">
+            {blocks.length > 0
+              ? t("Ningún bloque coincide.", "No block matches.")
+              : t("Todavía no hay bloques. Aparecen al ejecutar comandos en zsh, bash 4.4 o superior, fish y PowerShell 7.", "There are no blocks yet. They appear as you run commands in zsh, bash 4.4 or later, fish and PowerShell 7.")}
+          </p>
+        )}
+        {shown.map((block) => {
+          const isOpen = open.has(block.id) || query !== "";
+          return (
+            <article key={block.id} className={mark(block)}>
+              <header>
+                <button type="button" className="fold" aria-expanded={isOpen} onClick={() => setOpen((was) => (was.has(block.id) ? new Set([...was].filter((one) => one !== block.id)) : new Set([...was, block.id])))}>
+                  {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <code>{block.command}</code>
+                </button>
+                <small>
+                  {[clock(block.startedAt), block.endedAt && duration(block.endedAt - block.startedAt), outcome(block)].filter(Boolean).join(" · ")}
+                </small>
+                <span className="tools">
+                  <IconButton label={t("Preparar para repetir", "Prepare to repeat")} onClick={() => prepare(id, block.command)}>
+                    <RotateCcw size={13} />
+                  </IconButton>
+                  <IconButton label={t("Copiar la salida", "Copy output")} onClick={() => void navigator.clipboard.writeText(termOf(id).textOf(block))}>
+                    <Copy size={13} />
+                  </IconButton>
+                  {canTell() && (
+                    <IconButton label={t("Pasar al agente", "Give to the agent")} onClick={() => tellBlock(id, block)}>
+                      <Paperclip size={13} />
+                    </IconButton>
+                  )}
+                  <IconButton label={t("Marcar", "Bookmark")} active={block.bookmarked} onClick={() => termOf(id).bookmark(block.id)}>
+                    <Bookmark size={13} />
+                  </IconButton>
+                </span>
+              </header>
+              {isOpen && <Output id={id} block={block} />}
+            </article>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+function Output({ id, block }: { id: string; block: Block }) {
+  const [all, setAll] = useState(false);
+  const lines = useMemo(() => termOf(id).textOf(block).split("\n"), [id, block]);
+  const cut = !all && lines.length > 60;
+  if (lines.length === 1 && !lines[0]) return <p className="dim nothing">{t("Sin salida.", "No output.")}</p>;
+  return (
+    <>
+      {cut && (
+        <button type="button" className="link" onClick={() => setAll(true)}>
+          {t(`Ver las ${lines.length} líneas`, `Show all ${lines.length} lines`)}
+        </button>
+      )}
+      <pre>{(cut ? lines.slice(-60) : lines).join("\n")}</pre>
+    </>
+  );
+}
+
+// --- Find -----------------------------------------------------------------------------------------
+
+function Find({ id }: { id: string }) {
+  const [text, setText] = useState("");
+  const [found, setFound] = useState<{ at: number; of: number } | null>(null);
+  const { search } = termOf(id);
+  const input = useRef<HTMLInputElement>(null);
+  const look = (query: string, back = false) => {
+    const style = getComputedStyle(document.documentElement);
+    const color = (name: string) => style.getPropertyValue(name).trim();
+    const options = { decorations: { matchBackground: color("--accent-soft"), activeMatchBackground: color("--accent-fill"), matchOverviewRuler: color("--accent"), activeMatchColorOverviewRuler: color("--accent") }, incremental: !back };
+    if (!query) search.clearDecorations();
+    else if (back) search.findPrevious(query, options);
+    else search.findNext(query, options);
+  };
+  useEffect(() => {
+    input.current?.focus();
+    const watching = search.onDidChangeResults(({ resultIndex, resultCount }) => setFound({ at: resultIndex + 1, of: resultCount }));
+    return () => {
+      watching.dispose();
+      search.clearDecorations();
+    };
+  }, [search]);
+  const close = () => {
+    useWorkspace.setState({ finding: null });
+    termOf(id).focus();
+  };
+  return (
+    <div className="find" role="search">
+      <input
+        ref={input}
+        value={text}
+        aria-label={t("Buscar en la terminal", "Find in terminal")}
+        placeholder={t("Buscar", "Find")}
+        onChange={(e) => (setText(e.target.value), look(e.target.value))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") look(text, e.shiftKey);
+          if (e.key === "Escape") close();
+        }}
+      />
+      <span className="dim" aria-live="polite">
+        {text && found ? (found.of ? `${found.at}/${found.of}` : t("Nada", "None")) : ""}
+      </span>
+      <IconButton label={t("Cerrar", "Close")} onClick={close}>
+        <X size={13} />
+      </IconButton>
+    </div>
+  );
+}
+
+// --- Files dropped on it --------------------------------------------------------------------------
+
+/** What is dropped goes in what is being written there, as it would in the program's own terminal. */
+function Drop({ id }: { id: string }) {
+  const [over, setOver] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const agent = useWorkspace((s) => agentOf(s.panes[id]));
+  useEffect(() => {
+    const inside = (position: { x: number; y: number }) => {
+      const area = box.current?.closest(".pane")?.getBoundingClientRect();
+      // The page is drawn at its own zoom and the system does not know.
+      const [x, y] = [position.x / window.devicePixelRatio, position.y / window.devicePixelRatio];
+      return area !== undefined && x >= area.left && y >= area.top && x < area.right && y < area.bottom;
+    };
+    const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      if (payload.type === "leave") return setOver(false);
+      const here = inside(payload.position);
+      if (payload.type !== "drop") return setOver(here);
+      setOver(false);
+      const pane = useWorkspace.getState().panes[id];
+      if (here && pane && payload.paths.length > 0) void attachPaths(pane, payload.paths);
+    });
+    return () => void listening.then((stop) => stop());
+  }, [id]);
+  return (
+    <div ref={box} className={`drop ${over ? "on" : ""}`} aria-hidden={!over}>
+      {over && <div>{agent ? t("Suelta para adjuntar", "Drop to attach") : t("Suelta para escribir la ruta", "Drop to type the path")}</div>}
+    </div>
+  );
+}

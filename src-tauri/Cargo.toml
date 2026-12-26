@@ -1,0 +1,92 @@
+[package]
+name = "consoleflow"
+version = "0.1.0"
+description = "ConsoleFlow — a terminal for people who work with agents"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+name = "consoleflow_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "consoleflow"
+path = "src/main.rs"
+
+[features]
+# Drives the real window from `tests/desktop`, over stdin and stdout. Never part of a release.
+test-bridge = ["tauri/custom-protocol", "dep:objc2-web-kit", "dep:objc2-app-kit"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = "symbols"
+
+# Decoding a picture without optimizing takes seconds, and the desktop suites use this profile.
+[profile.dev.package]
+image = { opt-level = 3 }
+png = { opt-level = 3 }
+fdeflate = { opt-level = 3 }
+miniz_oxide = { opt-level = 3 }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2.4.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.43", features = ["bundled"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "fs", "process"] }
+tokio-util = "0.7"
+futures-util = "0.3.33"
+# One crypto provider, *ring*: `lib.rs` installs it before anything connects.
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider", "stream"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+base64 = "0.23"
+dirs = "7"
+url = "2"
+regex = "1"
+sha2 = "0.10"
+hex = "0.4"
+# Folder walks: honours .gitignore, no Git needed.
+ignore = "0.4"
+portable-pty = "0.9"
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
+# Dimensions and thumbnails, with limits on what is decoded.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
+quick-xml = "0.41"
+similar = "2"
+memchr = "2"
+sys-locale = "0.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSBundle", "NSSet", "NSArray"] }
+objc2-user-notifications = { version = "0.3", features = ["block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger"] }
+block2 = "0.6"
+objc2-web-kit = { version = "0.3", optional = true, features = ["WKWebView", "WKSnapshotConfiguration", "block2"] }
+objc2-app-kit = { version = "0.3", optional = true, features = ["NSImage", "NSBitmapImageRep", "NSImageRep", "NSView", "NSResponder"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+notify-rust = "4"
+webkit2gtk = "3.1"
+
+[target.'cfg(windows)'.dependencies]
+tauri-winrt-notification = "0.7"
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[lints.clippy]
+type_complexity = "allow"
+too_many_arguments = "allow"

@@ -1,0 +1,159 @@
+# Decisiones de arquitectura
+
+Qué se eligió, por qué, y qué se deja a cambio. Lo que cambia con el tiempo (versiones, medidas) está en
+[CAPACIDADES.md](CAPACIDADES.md) y [RENDIMIENTO.md](RENDIMIENTO.md).
+
+## 1. Un proceso Rust, una página, y ningún servidor propio
+
+Rust tiene las terminales, los procesos, la red, los permisos, los archivos y la base de datos. La página
+(React y TypeScript estricto) solo muestra y pregunta. La ventana puede llamar únicamente a los comandos de la
+aplicación, uno por uno (`src-tauri/capabilities/main.json`); no hay complemento de archivos ni de shell. Una prueba
+comprueba que esa lista, los comandos de Rust y los que usa la página sean los mismos.
+
+El único servidor que existe es el que recibe los avisos de Claude Code: escucha en `127.0.0.1`, vive mientras haya
+una sesión suya y exige un código distinto para cada una.
+
+## 2. xterm.js con WebGL, fuera de React
+
+Cada terminal es un objeto (`src/term/term.ts`) con un solo dueño de su estado. React dibuja el marco. Mover, ocultar
+o cambiar de pestaña no toca el proceso. Si WebGL falla o se pierde, sigue el dibujo normal. Tras 15 segundos sin teclas
+el cursor deja de parpadear: dibujarlo era entre un cuarto y un tercio de lo que gasta la aplicación en reposo con el teclado en ella.
+
+## 3. Bytes crudos con freno
+
+La salida viaja por un canal de Tauri en bytes, sin pasar por texto ni JSON. La página confirma lo que el emulador ya
+procesó. Con más de 1 MiB sin confirmar, se deja de leer, y el programa que imprime espera, como en cualquier
+terminal. No se descarta nada. Las teclas, el tamaño y el cierre van por otro camino.
+
+## 4. Los bloques se saben, no se adivinan
+
+La integración con el shell emite OSC 133 y 633 desde un archivo de arranque propio que primero carga el de la persona.
+No se modifica ningún perfil. Sin integración (SSH, un shell desconocido) la terminal es la de siempre, sin bloques. Una
+línea que termina en `$` no significa nada.
+
+## 5. Un permiso solo nace de una solicitud real
+
+Rust es el dueño de los avisos. Un aviso se identifica por sesión, ejecución, solicitud y tipo, nunca por su texto. Solo
+un adaptador que recibió una solicitud con identificador puede crear una de permiso; la página no puede. La respuesta va
+a esa solicitud y sirve una vez. Nunca se escribe «y» en una terminal.
+
+## 6. Los agentes, en su terminal
+
+Cada uno conserva su interfaz y su sesión. Claude Code recibe además avisos por `--settings`, solo para las sesiones
+abiertas aquí. Hubo también un asistente propio, con proveedores y modelos locales; se quitó (véase 18).
+
+## 7. Adjuntar es escribir una ruta
+
+Lo que se pega o se suelta entra en el mensaje del agente como la ruta de un archivo, que es lo que su propia terminal le
+daría: Claude Code la convierte en `[Image #1]`. Una captura pegada no tiene ruta, así que se guarda en la carpeta temporal
+de la aplicación, que se vacía al abrir y al salir. Lo que venía de una carpeta temporal del sistema se copia ahí, porque
+puede desaparecer.
+
+- La miniatura es un recordatorio, no un envío. Se va al pulsar Intro o `Ctrl+C`.
+- La ruta se escribe entre comillas como la leen los agentes, no como la leería el shell: con `'\''` Claude Code no la reconoce.
+- Nunca se pulsa Intro por la persona.
+
+## 8. Una sola puerta a la red
+
+Todo lo que pide la aplicación pasa por `net.rs`. Con «Solo local» no sale nada de este equipo, y el
+panel de Git no sube ni baja. No alcanza a los comandos ni a los agentes de una terminal, y la
+aplicación lo dice.
+
+## 9. No guarda claves
+
+Sin proveedores propios no hay ninguna que guardar. Los agentes y Git usan su propia sesión.
+
+## 10. Consumo de las suscripciones sin leer credenciales
+
+Hay maneras más cómodas que leen la clave que guardó el otro programa. Aquí no se hace: se le pregunta al propio
+programa (`claude`, `codex app-server`, `agy usage`), que responde con su sesión y sin gastar tokens. Se pregunta solo
+al abrir «Consumo» o mientras hay un agente suyo en uso.
+
+La actividad se suma de los registros que esos programas dejan en el equipo, solo si se activa. Se guardan fecha, modelo
+y cantidades por hora. No se guarda texto. El tiempo es aproximado.
+
+## 11. Git, con los comandos de Git
+
+El panel llama al `git` del equipo: preparar, confirmar, descartar, cambiar de rama, subir y bajar. Los nombres de archivo
+se tratan como texto y no como patrones. Bajar solo avanza (`--ff-only`) y nunca se fuerza una subida. No se piden
+contraseñas: si hace falta una, falla y lo dice. Los hooks del repositorio se ejecutan, como en la terminal. Descartar
+pregunta antes, y no se ofrece para archivos nuevos, porque Git no podría devolverlos.
+
+## 12. Reabrir no repite
+
+Se restauran carpetas, perfiles, pestañas y divisiones con shells nuevos. Los comandos y los agentes no vuelven a
+ejecutarse. Reconectar con procesos vivos necesitaría un supervisor aparte; no está hecho.
+
+## 13. Lo que se dejó fuera
+
+- Actualizaciones automáticas: esta versión no busca ni descarga nada.
+- Navegador incorporado, micrófono y monitor de CPU o GPU: vistos en otras terminales, no pedidos.
+
+## 14. Un fondo con tarjetas, y nada repetido
+
+La primera versión separaba todo con franjas y líneas de un píxel: barra superior, barra lateral, barra de escritura y
+barra de estado. Se rehízo. Ahora hay un solo fondo, y cada terminal y el panel derecho son tarjetas sobre él.
+
+- No hay barra de estado. La carpeta y la rama están en la cabecera de su terminal, que es donde sirven cuando hay
+  varias. El consumo son unos anillos junto a «Ajustes», uno por
+  suscripción: por fuera el límite que se acabará antes, por dentro el siguiente; al pasar por encima salen todos.
+- Dividir, maximizar y cerrar aparecen al pasar por la cabecera de cada terminal, y en la paleta y los atajos.
+- Una línea fina separa un comando del siguiente. A la derecha queda su duración, si pasó de un segundo, o su error.
+- Los grises son neutros. El color de acento marca lo elegido, lo que está al frente, los interruptores y los medidores.
+- Las listas para elegir son de la aplicación, no del sistema. Quedan del sistema el selector de «Otro color» y las horas.
+
+## 15. El prompt lo dibuja el shell, con lo que la aplicación le deja escrito
+
+ConsoleFlow no instala oh-my-posh ni nada parecido. Los guiones de integración, que ya marcaban los comandos, dibujan
+también el prompt en zsh, bash, fish y PowerShell. Leen un archivo que la aplicación escribe en su propia carpeta con los
+colores y las formas ya resueltos; por eso un cambio en Ajustes se ve en la línea siguiente, sin reabrir nada.
+
+- Por defecto solo aparece donde el shell conserva el prompt con el que vino. No se toca ningún archivo del usuario.
+- El nombre de una rama o de una carpeta es texto y nunca se evalúa: hay una prueba con ramas llamadas `$(…)`.
+- Si no cabe en el ancho, se acorta: primero salen la hora y el usuario, luego se recortan la rama y la carpeta. Una línea
+  partida rompía el dibujo.
+- Git se consulta sin tomar su bloqueo. Donde tarda dos segundos o más, no se vuelve a preguntar.
+- Los símbolos vienen en una fuente propia de menos de 2 KB (`scripts/symbols.py`): no hace falta una Nerd Font.
+
+## 16. Git, el del equipo; y si no hay, uno propio
+
+Si hay un Git, se usa ese. Si no, se ofrece una vez descargar el paquete portátil del proyecto dugite, que mantiene
+GitHub Desktop, para el sistema y procesador exactos. Se compara su suma con la que trae la aplicación y se guarda en
+la carpeta de esta, sin permisos de administrador ni cambios en el sistema. Git es GPLv2: no va dentro de ConsoleFlow, se
+descarga a petición. Con «Solo local» no se descarga nada.
+
+## 17. Un editor para el proyecto, no un IDE
+
+CodeMirror 6, que carga cada lenguaje solo cuando hace falta. La aplicación solo lee y escribe dentro de un proyecto
+abierto, sin salir por enlaces simbólicos y sin entrar en `.git`. Guardar reemplaza el archivo entero de una vez y
+conserva sus fines de línea; si otro programa lo cambió mientras tanto, se pregunta antes de pisarlo. No borra archivos.
+
+## 18. Una terminal, no un chat
+
+La aplicación tenía un asistente con chat, proveedores con clave, Ollama y llama.cpp, y una barra para escribirle bajo las
+terminales. Se quitó entero: los agentes ya tienen su interfaz, y la barra ocupaba sitio para algo que se usaba poco. A
+la derecha quedan los archivos, Git y los avisos. Escribir en varias líneas sigue ahí, pero solo aparece al pedirlo (`⌘E`).
+
+Las tablas de la base de datos que usaba no se borran de los perfiles que ya las tuvieran.
+
+## 19. Lo que no está instalado no se muestra
+
+Agentes, consumo y Git dependen de programas ajenos. Si faltan, no se ven sus botones, menús, atajos ni ajustes, y su tecla
+llega a la terminal (`installed.ts`). Al abrir solo se buscan los archivos: no se ejecuta ningún agente; su versión se
+pregunta al ir a iniciar uno o en Ajustes. Se vuelve a mirar al regresar a la ventana. Lo último visto se guarda, para
+arrancar ya con los botones que tocan.
+
+- Para traerlos queda un sitio: Ajustes › Terminal, con Git y con los agentes que estén en otra carpeta.
+- Una ruta escrita a mano que ya no tiene nada sigue a la vista, para corregirla. No se usa otro programa en su lugar.
+- La pieza de Git del prompt se puede elegir aunque no haya Git: la rama se lee sin él.
+
+## 20. Saber que un agente trabaja sin que lo diga
+
+Claude abierto desde la aplicación lo cuenta por sus hooks, y eso manda. Los demás, y Claude escrito a mano, no cuentan
+nada: se mira lo mismo que vería una persona, sin escribirles ni tocar su configuración (`working.ts`). Cuenta como
+trabajo un indicador que gira en el título o en las últimas líneas, o la oferta de interrumpir junto a texto nuevo. Un
+signo quieto no basta, porque también son viñetas; a los 1,6 segundos sin señales se da por terminado.
+
+- Solo se mira mientras hay un agente en esa terminal y llega texto. No se guarda ni sale de ahí nada de lo leído.
+- Depende de cómo se dibuje cada programa: si uno cambia su indicador, se deja de ver que trabaja, y nada más se rompe.
+- De esta forma no se sabe si pide permiso ni qué cambió; eso sigue siendo solo de los hooks.

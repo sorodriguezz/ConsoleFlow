@@ -1,0 +1,219 @@
+/** What this side and the Rust one say to each other. Mirrors `src-tauri/src/contracts.rs` and friends. */
+
+export interface Hunk {
+  oldStart: number;
+  newStart: number;
+  lines: string[];
+}
+export interface ToolRequest {
+  tool: string;
+  action: string;
+  arguments: unknown;
+  cwd: string;
+  reason: string | null;
+  diff: Hunk[] | null;
+  canRemember: boolean;
+}
+export type Approval = { decision: "allow" } | { decision: "allowSession" } | { decision: "deny"; message?: string };
+export type NoticeKind = "permission" | "question" | "maybeWaiting" | "finished" | "failed" | "longCommand" | "info";
+export type Certainty = "structured" | "observed" | "untrusted";
+export interface Source {
+  projectId: string;
+  sessionId: string;
+  runId: string;
+  requestId: string | null;
+  origin: string;
+}
+export interface Notice extends Source {
+  id: string;
+  kind: NoticeKind;
+  certainty: Certainty;
+  title: string;
+  createdAt: number;
+  state: "open" | "resolved";
+  how: string | null;
+  seen: boolean;
+  request: ToolRequest | null;
+  fingerprint: string | null;
+  blockId: string | null;
+}
+
+export interface Profile {
+  id: string;
+  name: string;
+  program: string;
+  args: string[];
+  cwd: string;
+  env: [string, string][];
+  custom: boolean;
+}
+export interface Project {
+  id: string;
+  path: string;
+  name: string;
+  prefs: ProjectPrefs;
+  lastUsed: number;
+}
+export interface ProjectPrefs {
+  accent?: string;
+  history?: boolean;
+  inspectorWidth?: number;
+}
+export interface Suggestion {
+  command: string;
+  uses: number;
+  lastUsed: number;
+  lastExit: number | null;
+}
+export interface Snippet {
+  id: string;
+  projectId: string | null;
+  name: string;
+  command: string;
+}
+export interface GitInfo {
+  root: string;
+  branch: string;
+  detached: boolean;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  changes: number;
+  conflicts: number;
+  worktree: boolean;
+}
+export interface Changed {
+  path: string;
+  from: string | null;
+  state: "added" | "modified" | "deleted" | "renamed" | "untracked" | "conflict";
+  staged: boolean;
+  /** Changed again after it was staged. */
+  partly: boolean;
+}
+export interface FileDiff {
+  path: string;
+  binary: boolean;
+  tooBig: boolean;
+  hunks: Hunk[];
+}
+
+export type FileKind = "image" | "svg" | "pdf" | "markdown" | "docx" | "csv" | "json" | "text" | "other";
+export interface Attachment {
+  id: string;
+  name: string;
+  path: string | null;
+  kind: FileKind;
+  mime: string | null;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  origin: string;
+  sensitive: boolean;
+  problem: string | null;
+}
+export type DocBlock =
+  | { type: "heading"; level: number; text: string }
+  | { type: "paragraph"; text: string; list: boolean }
+  | { type: "table"; rows: string[][] };
+
+export interface Cli {
+  id: string;
+  name: string;
+  path: string | null;
+  version: string | null;
+  terminal: "hooks" | "terminal";
+  custom: boolean;
+}
+export interface AgentStatus {
+  sessionId: string;
+  runId: string;
+  state: "ready" | "working" | "waiting" | "failed" | "ended";
+  task: string;
+  since: number;
+  lastActivity: number;
+  doing: [tool: string, target: string] | null;
+  edits: Edited[];
+}
+export interface Edited {
+  path: string;
+  added: number;
+  removed: number;
+}
+export interface PlanLimit {
+  kind: "session" | "weekly" | "monthly" | "other";
+  scope: string | null;
+  used: number;
+  resetsAt: number | null;
+  minutes: number | null;
+}
+export interface Plan {
+  id: string;
+  name: string;
+  plan: string | null;
+  limits: PlanLimit[];
+  problem: "signedOut" | "none" | "failed" | null;
+  detail: string | null;
+  readAt: number;
+}
+export interface UsageRow {
+  hour: number;
+  agent: string;
+  model: string;
+  input: number;
+  cached: number;
+  output: number;
+  prompts: number;
+  ms: number;
+}
+export interface Failure {
+  code: string;
+  message: string;
+}
+export interface Boot {
+  settings: Record<string, unknown>;
+  projects: Project[];
+  shells: Profile[];
+  layouts: [string, string, unknown][];
+  home: string;
+  version: string;
+  os: "macos" | "linux" | "windows" | string;
+  arch: string;
+  locale: string | null;
+  startedMs: number;
+  test: boolean;
+}
+/** `prompt.rs` */
+export interface Paint {
+  ground: string;
+  ink: string;
+  /** The colour of what is written without a ground. */
+  plain: string;
+}
+export interface PromptColors {
+  pieces: Record<string, Paint>;
+  dim: string;
+  dirty: string;
+  sign: string;
+  failed: string;
+}
+/** `git_tool.rs` */
+/** A file or folder of a project's tree. */
+export interface Entry {
+  name: string;
+  isDir: boolean;
+  ignored: boolean;
+}
+export interface FileText {
+  text: string;
+  stamp: string;
+  readOnly: boolean;
+}
+export interface GitTool {
+  found: boolean;
+  path: string | null;
+  version: string | null;
+  /** The one this app brought. */
+  own: boolean;
+  downloadBytes: number | null;
+  offered: string;
+}

@@ -1,0 +1,211 @@
+import { create } from "zustand";
+import type { Plan, Profile } from "../lib/contracts";
+import { lang, setLanguage } from "../lib/i18n";
+import { ipc } from "../lib/ipc";
+import type { Action } from "../lib/keys";
+import { PROMPT, type PromptChoice, promptColors } from "../lib/prompt";
+import { DARK, LIGHT, palette, type Theme } from "../lib/theme";
+
+export interface Settings {
+  language: "auto" | "es" | "en";
+  /** `system`, `dark`, `light` or the id of an own theme. */
+  theme: string;
+  accent: string;
+  highContrast: boolean;
+  motion: "system" | "less" | "full";
+  zoom: number;
+  themes: Theme[];
+  fontFamily: string;
+  fontSize: number;
+  lineHeight: number;
+  cursorStyle: "bar" | "block" | "underline";
+  cursorBlink: boolean;
+  scrollback: number;
+  copyOnSelect: boolean;
+  optionIsMeta: boolean;
+  screenReader: boolean;
+  blocks: boolean;
+  prompt: PromptChoice;
+  /** It was already said that there is no Git here. */
+  gitOffered: boolean;
+  shell: string;
+  profiles: Profile[];
+  localOnly: boolean;
+  keys: Partial<Record<Action, string>>;
+  longCommandSeconds: number;
+  notify: boolean;
+  notifyDetail: boolean;
+  sound: boolean;
+  quiet: { on: boolean; from: string; to: string };
+  mutedUntil: number;
+  historyDefault: boolean;
+  historyDays: number;
+  historyExclude: string[];
+  agentPaths: Record<string, string>;
+  customAgents: [string, string][];
+  /** The agents this computer had the last time it was looked at, to start with the right buttons. */
+  agentsHere: string[];
+  terminalAgentsAtOnce: number;
+  /** Asks each subscription how much is used, while its agent is being used. */
+  planMeter: boolean;
+  /** The last answer of each, to show something before asking again. */
+  plans: Plan[];
+  /** Reads the counts in the agents' own records. */
+  usageLogs: boolean;
+  sidebar: boolean;
+  sidebarWidth: number;
+  /** The files each project had open in the editor, by its folder. */
+  editing: Record<string, { open: string[]; active: string | null }>;
+  /** How much of the room beside the terminals is the editor's. */
+  editorShare: number;
+  inspector: boolean;
+  inspectorWidth: number;
+}
+
+export const DEFAULTS: Settings = {
+  language: "auto",
+  theme: "system",
+  accent: "blue",
+  highContrast: false,
+  motion: "system",
+  zoom: 1,
+  themes: [],
+  fontFamily: "",
+  fontSize: 14,
+  lineHeight: 1.2,
+  cursorStyle: "bar",
+  cursorBlink: true,
+  scrollback: 10_000,
+  copyOnSelect: false,
+  optionIsMeta: false,
+  screenReader: false,
+  blocks: true,
+  prompt: PROMPT,
+  gitOffered: false,
+  shell: "",
+  profiles: [],
+  localOnly: false,
+  keys: {},
+  longCommandSeconds: 15,
+  notify: true,
+  notifyDetail: false,
+  sound: false,
+  quiet: { on: false, from: "22:00", to: "08:00" },
+  mutedUntil: 0,
+  historyDefault: false,
+  historyDays: 90,
+  historyExclude: [],
+  agentPaths: {},
+  customAgents: [],
+  agentsHere: [],
+  terminalAgentsAtOnce: 4,
+  planMeter: true,
+  plans: [],
+  usageLogs: false,
+  sidebar: true,
+  sidebarWidth: 232,
+  editing: {},
+  editorShare: 0.56,
+  inspector: false,
+  inspectorWidth: 340,
+};
+
+interface Store {
+  settings: Settings;
+  systemDark: boolean;
+  /** Of the project in front, over the general one. */
+  projectAccent: string | null;
+  set: <K extends keyof Settings>(key: K, value: Settings[K]) => void;
+  reset: (keys: (keyof Settings)[]) => void;
+}
+
+const saving = new Map<string, ReturnType<typeof setTimeout>>();
+/** A slider moves a hundred times a second; the database hears where it stopped. */
+function save(key: keyof Settings, value: unknown) {
+  clearTimeout(saving.get(key));
+  // What decides about the network is told at once.
+  const wait = key === "localOnly" ? 0 : 250;
+  if (wait === 0) return void ipc.setSetting(key, value);
+  saving.set(key, setTimeout(() => (saving.delete(key), void ipc.setSetting(key, value)), wait));
+}
+/** Before leaving: whatever was still waiting to be saved. */
+export async function flushSettings() {
+  const { settings } = useSettings.getState();
+  const keys = [...saving.keys()] as (keyof Settings)[];
+  for (const timer of saving.values()) clearTimeout(timer);
+  saving.clear();
+  await Promise.all(keys.map((key) => ipc.setSetting(key, settings[key])));
+}
+
+export const useSettings = create<Store>((set) => ({
+  settings: DEFAULTS,
+  systemDark: true,
+  projectAccent: null,
+  set: (key, value) => {
+    // First the turn to be saved: who hears of the change may want it saved at once.
+    save(key, value);
+    set((s) => ({ settings: { ...s.settings, [key]: value } }));
+  },
+  reset: (keys) => {
+    for (const key of keys) save(key, DEFAULTS[key]);
+    set((s) => ({ settings: { ...s.settings, ...Object.fromEntries(keys.map((key) => [key, DEFAULTS[key]])) } }));
+  },
+}));
+
+export const settings = () => useSettings.getState().settings;
+
+export function loadSettings(stored: Record<string, unknown>, locale: string | null) {
+  const known = Object.fromEntries(
+    Object.entries(stored).filter(([key, value]) => {
+      if (!(key in DEFAULTS)) return false;
+      const like = DEFAULTS[key as keyof Settings];
+      return typeof like === typeof value && Array.isArray(like) === Array.isArray(value) && value !== null;
+    }),
+  ) as Partial<Settings>;
+  const merged = { ...DEFAULTS, ...known };
+  merged.prompt = { ...DEFAULTS.prompt, ...merged.prompt };
+  merged.quiet = { ...DEFAULTS.quiet, ...merged.quiet };
+  setLanguage(merged.language, locale);
+  useSettings.setState({ settings: merged });
+}
+
+export function themeOf({ settings, systemDark }: Pick<Store, "settings" | "systemDark">): Theme {
+  if (settings.theme === "dark") return DARK;
+  if (settings.theme === "light") return LIGHT;
+  return settings.themes.find((theme) => theme.id === settings.theme) ?? (systemDark ? DARK : LIGHT);
+}
+export const accentIn = (s: Pick<Store, "settings" | "projectAccent">) => s.projectAccent ?? s.settings.accent;
+
+/** What looks different while it is being tried out in the settings, without being saved. */
+let trying: Theme | null = null;
+export function tryTheme(theme: Theme | null) {
+  trying = theme;
+  useSettings.setState((s) => ({ ...s }));
+}
+export const shownTheme = () => trying ?? themeOf(useSettings.getState());
+
+export function paint() {
+  const state = useSettings.getState();
+  const theme = shownTheme();
+  const root = document.documentElement;
+  for (const [name, value] of Object.entries(palette(theme, accentIn(state), state.settings.highContrast))) root.style.setProperty(name, value);
+  root.style.colorScheme = theme.dark ? "dark" : "light";
+  root.dataset.theme = theme.dark ? "dark" : "light";
+  root.dataset.contrast = state.settings.highContrast ? "high" : "normal";
+  root.dataset.motion = state.settings.motion;
+}
+
+let told = "";
+/** Tells the shells how the prompt looks, when that is not what they already know. */
+export async function paintPrompt() {
+  const state = useSettings.getState();
+  const chosen = state.settings.prompt;
+  const colors = promptColors(shownTheme(), accentIn(state), state.settings.highContrast, chosen);
+  const prompt = { ...chosen, colors, english: lang() === "en" };
+  const text = JSON.stringify(prompt);
+  if (text === told) return;
+  told = text;
+  await ipc.promptSet(prompt).catch(() => {
+    told = "";
+  });
+}

@@ -1,0 +1,226 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { type App, closeAll, launch } from "./driver";
+import { eventually, front, panes, perform, sleep } from "./page";
+
+/** The files of a project beside its terminals: to be seen, changed and saved without stepping on anybody. */
+const mac = process.platform === "darwin";
+const root = join(realpathSync(mkdtempSync(join(tmpdir(), "consoleflow-editor-"))), "tienda");
+const file = (path: string) => join(root, path);
+const read = (path: string) => readFileSync(file(path), "utf8");
+let app: App;
+
+beforeAll(async () => {
+  mkdirSync(file("src/ui"), { recursive: true });
+  mkdirSync(file("node_modules/x"), { recursive: true });
+  writeFileSync(file(".gitignore"), "node_modules\n");
+  writeFileSync(file("src/a.ts"), "const uno = 1;\nconst dos = 2;\nconst tres = 3;\n");
+  writeFileSync(file("src/ui/a.ts"), "export {};\n");
+  writeFileSync(file("windows.txt"), "uno\r\ndos\r\n");
+  writeFileSync(file("mixed.txt"), "uno\r\ndos\ntres");
+  writeFileSync(file("mark.txt"), "\uFEFFuno\n");
+  writeFileSync(file("dato.bin"), Buffer.from([1, 0, 2, 0]));
+  const git = (...args: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=a", "-c", "user.email=a@example.com", ...args]);
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "uno");
+  app = await launch();
+  await app.shows(/%|\$|>/);
+  await app.choose(root);
+  await perform(app, "project.open");
+  await eventually("the project", async () => (await panes(app)).some((pane) => pane.cwd === root));
+  await app.shows(/tienda/);
+});
+afterAll(closeAll);
+
+const tree = () => app.eval(() => [...document.querySelectorAll('.tree [role="treeitem"]')].map((one) => (one as HTMLElement).title));
+const names = () => app.eval(() => [...document.querySelectorAll(".file-tab .name:first-child")].map((one) => one.textContent));
+const shown = () => app.eval(() => [...document.querySelectorAll(".cm-line")].map((one) => one.textContent).join("\n"));
+const open = async (path: string) => {
+  await app.click(new RegExp(`^${path.split("/").pop()!.replace(".", "\\.")}`), { within: `.tree .entry:has([title="${path}"])` });
+  await eventually(`${path} in front`, () => app.eval((path) => document.querySelector(".editor-where .name")?.textContent === path && document.querySelector(".cm-content")?.getAttribute("aria-label") === path, path));
+};
+const write = (text: string) => app.eval((text) => { document.querySelector<HTMLElement>(".cm-content")!.focus(); document.execCommand("insertText", false, text); }, text);
+const save = () => app.press("s", { code: "KeyS", metaKey: mac, ctrlKey: !mac });
+const dirty = () => app.eval(() => document.querySelector(".file-tab.active")?.classList.contains("dirty") ?? null);
+const trouble = () => app.eval(() => document.querySelector(".editor-trouble")?.textContent ?? "");
+const dialog = () => app.eval(() => document.querySelector('[role="dialog"]')?.getAttribute("aria-label") ?? null);
+
+it("the tree shows the project, tells what Git says of each file, and follows the disk", async () => {
+  await perform(app, "view.files");
+  await eventually("the files", async () => (await tree()).includes("src"));
+  expect((await tree()).filter((one) => !one.includes("."))).toEqual(["node_modules", "src"]);
+  expect(await app.eval(() => document.querySelector('.tree [title="node_modules"]')!.classList.contains("ignored"))).toBe(true);
+  await app.click("src", { within: ".tree" });
+  await eventually("what is inside", async () => (await tree()).includes("src/a.ts"));
+  writeFileSync(file("src/nuevo.ts"), "1\n");
+  await eventually("the new one, marked", () => app.eval(() => document.querySelector('.tree [title="src/nuevo.ts"]')?.classList.contains("untracked") === true));
+  expect(await app.eval(() => document.querySelector('.tree [title="src"]')!.classList.contains("touched"))).toBe(true);
+});
+it("with the arrows it is gone through, folded and opened", async () => {
+  const at = () => app.eval(() => (document.activeElement as HTMLElement).title);
+  await app.eval(() => document.querySelector<HTMLElement>('.tree [title="src"]')!.focus());
+  await app.press("ArrowRight");
+  await eventually("the first one inside", async () => (await at()) === "src/ui");
+  await app.press("ArrowLeft");
+  await eventually("back to its folder", async () => (await at()) === "src");
+  await app.press("ArrowLeft");
+  await eventually("it folded", async () => !(await tree()).includes("src/a.ts"));
+  await app.press("ArrowRight");
+  await eventually("it unfolded", async () => (await tree()).includes("src/a.ts"));
+});
+it("a file is changed and saved, and the terminal beside it stays as it was", async () => {
+  const before = await app.screen();
+  await open("src/a.ts");
+  expect(await app.eval(() => document.activeElement?.classList.contains("cm-content"))).toBe(true);
+  expect(await shown()).toContain("const dos = 2;");
+  await app.until("its colours", () => document.querySelector(".cm-line span") !== null);
+  await write("// nota\n");
+  await eventually("the dot", async () => (await dirty()) === true);
+  expect(read("src/a.ts")).not.toContain("nota");
+  await save();
+  await eventually("it saved", async () => (await dirty()) === false);
+  expect(read("src/a.ts")).toBe("// nota\nconst uno = 1;\nconst dos = 2;\nconst tres = 3;\n");
+  expect(await app.screen()).toBe(before);
+});
+it("undoing down to what is on the disk leaves nothing to save", async () => {
+  await write("x");
+  await eventually("the dot", async () => (await dirty()) === true);
+  await app.press("z", { code: "KeyZ", metaKey: mac, ctrlKey: !mac });
+  await eventually("no dot", async () => (await dirty()) === false);
+});
+it("what an agent writes shows up by itself, and never over what is not saved", async () => {
+  writeFileSync(file("src/a.ts"), read("src/a.ts").replace("tres = 3", "tres = 33"));
+  await eventually("what the agent wrote", async () => (await shown()).includes("tres = 33"), 8_000);
+  expect(await dirty()).toBe(false);
+
+  await write("// mío\n");
+  writeFileSync(file("src/a.ts"), "// del agente\n");
+  await eventually("the warning", async () => (await trouble()).includes("Alguien más"), 8_000);
+  await save();
+  await sleep(200);
+  expect(read("src/a.ts")).toBe("// del agente\n");
+  await app.click("Conservar los míos");
+  await save();
+  await eventually("mine on the disk", async () => read("src/a.ts").includes("// mío"));
+
+  await write("// otra\n");
+  writeFileSync(file("src/a.ts"), "// del agente otra vez\n");
+  await eventually("the warning again", async () => (await trouble()).includes("Alguien más"), 8_000);
+  await app.click("Descartar los míos");
+  await eventually("theirs", async () => (await shown()).startsWith("// del agente otra vez"));
+  expect(await dirty()).toBe(false);
+});
+it("a file that is taken away says so, and can be made again", async () => {
+  renameSync(file("src/a.ts"), file("fuera.txt"));
+  await eventually("the warning", async () => (await trouble()).includes("ya no está"), 8_000);
+  await app.click("Crearlo de nuevo");
+  await eventually("it is back", async () => existsSync(file("src/a.ts")));
+  expect(read("src/a.ts")).toBe("// del agente otra vez\n");
+  rmSync(file("fuera.txt"));
+});
+it("saving changes what was changed and nothing else: how lines end, and the mark at the start", async () => {
+  for (const [path, text] of [["windows.txt", "0\r\nuno\r\ndos\r\n"], ["mixed.txt", "0\nuno\r\ndos\ntres"], ["mark.txt", "\uFEFF0\nuno\n"]]) {
+    await eventually("the tree", async () => (await tree()).includes(path));
+    await open(path);
+    await write("0\n");
+    await eventually("the dot", async () => (await dirty()) === true);
+    await save();
+    await eventually("it saved", async () => (await dirty()) === false);
+    expect(read(path)).toBe(text);
+  }
+});
+it("closing with changes asks, and going back loses nothing", async () => {
+  await open("src/a.ts");
+  await write("// sin guardar\n");
+  await eventually("the dot", async () => (await dirty()) === true);
+  const terminals = (await panes(app)).length;
+  // The key that closes a pane is about the file while the keyboard is on it.
+  await perform(app, "pane.close");
+  await eventually("the question", async () => (await dialog()) === "¿Guardar los cambios de a.ts?");
+  await app.click("Cancelar", { within: '[role="dialog"]' });
+  expect(await dirty()).toBe(true);
+  await perform(app, "app.quit");
+  await eventually("the question on leaving", async () => (await dialog()) === "¿Guardar los cambios de a.ts?");
+  await app.click("Cancelar", { within: '[role="dialog"]' });
+  await app.eval(() => document.querySelector<HTMLElement>(".cm-content")!.focus());
+  await perform(app, "pane.close");
+  await app.click("No guardar", { within: '[role="dialog"]' });
+  await eventually("it closed", async () => !(await names()).includes("a.ts"));
+  expect(read("src/a.ts")).not.toContain("sin guardar");
+  expect((await panes(app)).length).toBe(terminals);
+});
+it("what a command prints opens at its line, and what is not text is only looked at", async () => {
+  writeFileSync(file("src/a.ts"), Array.from({ length: 200 }, (_, at) => `linea ${at + 1}`).join("\n"));
+  const go = (text: string) => app.eval(({ text }) => { const s = window.__cf.workspace.getState(); window.__cf.openFile(s.panes[s.tabs.find((tab: { id: string }) => tab.id === s.active).focused], text); }, { text });
+  await go("src/a.ts:150:3");
+  await eventually("the line", async () => (await shown()).includes("linea 150"));
+  expect(await app.eval(() => document.querySelector(".cm-activeLine")?.textContent)).toBe("linea 150");
+  const before = await names();
+  await go("dato.bin");
+  await eventually("the viewer", async () => (await dialog()) === "dato.bin");
+  expect(await names()).toEqual(before);
+  await app.press("Escape");
+  await eventually("it closed", async () => (await dialog()) === null);
+});
+it("a new file, a new name, and never over one that is there", async () => {
+  await app.click("Nuevo archivo");
+  await app.fill('[role="dialog"] input', "docs/guia.md");
+  await app.click("Crear", { within: '[role="dialog"]' });
+  await eventually("it is open", async () => (await names()).includes("guia.md"));
+  expect(read("docs/guia.md")).toBe("");
+  const rename = async (to: string) => {
+    await app.eval(() => { const one = document.querySelector<HTMLElement>('.tree [title^="docs/"]')!; const box = one.getBoundingClientRect(); one.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.x + 9, clientY: box.y + 9 })); });
+    await app.click("Cambiar nombre…", { within: '[role="menu"]' });
+    await app.fill('[role="dialog"] input', to);
+    await app.click("Guardar", { within: '[role="dialog"]' });
+  };
+  await rename("manual.md");
+  await eventually("its tab follows", async () => (await names()).includes("manual.md"));
+  writeFileSync(file("docs/otro.md"), "no me pises");
+  await rename("otro.md");
+  await eventually("why not", async () => (await app.text()).includes("Ya existe «otro.md»."));
+  expect(read("docs/otro.md")).toBe("no me pises");
+});
+it("a file is found by part of its name", async () => {
+  await perform(app, "file.find");
+  await eventually("the field", () => app.eval(() => document.activeElement?.classList.contains("find-file") === true));
+  await app.fill(".find-file", "uia");
+  await eventually("the one", async () => (await tree()).join() === "src/ui/a.ts");
+  await app.press("Enter");
+  await eventually("it opened", () => app.eval(() => document.querySelector(".editor-where .name")?.textContent === "src/ui/a.ts"));
+  await app.click("Borrar la búsqueda");
+});
+it("the page cannot name what is outside a project, nor inside its .git", async () => {
+  const outside = (command: string, args: object) => app.invoke(command, args).then(() => "done", (error: Error) => error.message);
+  expect(await outside("file_read", { root: "/etc", path: "hosts", unless: null })).toContain("OUTSIDE");
+  expect(await outside("file_read", { root, path: "../../x", unless: null })).toContain("OUTSIDE");
+  expect(await outside("file_save", { root, path: ".git/hooks/pre-commit", text: "x", stamp: null })).toContain("OUTSIDE");
+  expect(await outside("list_folder", { root, path: ".git" })).toContain("OUTSIDE");
+});
+it("opening files does not start the terminals again, large or small", async () => {
+  const id = await front(app);
+  const pid = () => app.eval(async (id) => (await window.__cf.ipc.termStats()).find((one: { id: string }) => one.id === id)?.pid, id);
+  const before = await pid();
+  await app.click("Ampliar el editor");
+  await app.until("only the editor", () => document.querySelector(".panes") === null);
+  await app.click("Devolver a su tamaño");
+  await app.until("both", () => document.querySelector(".panes") !== null && document.querySelector(".editor") !== null);
+  expect(await pid()).toBe(before);
+  await app.resize(760, 620);
+  await app.until("one over the other", () => document.querySelector(".desk")!.classList.contains("to-column"));
+  await app.resize(1180, 760);
+});
+it("the next time the same files are open", async () => {
+  const before = await names();
+  expect(before.length).toBeGreaterThan(2);
+  await sleep(400);
+  const { profile } = app;
+  await app.quit();
+  app = await launch(profile);
+  await eventually("the same ones", async () => JSON.stringify(await names()) === JSON.stringify(before), 12_000);
+  await app.until("their text", () => document.querySelector(".cm-line") !== null);
+});

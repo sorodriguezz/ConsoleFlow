@@ -1,0 +1,190 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pdf, png } from "../services/files";
+import { type App, closeAll, launch } from "./driver";
+import { eventually, front, panes, perform, run, set, sleep } from "./page";
+
+/** What is given to an agent, and the panel at the right: the files, and Git from a change to the server. */
+// Not in the folder of temporary files, whose pictures are copied: they may go at any time.
+const work = realpathSync(mkdtempSync(process.platform === "win32" ? join(tmpdir(), "consoleflow-panel-") : "/tmp/cf-"));
+const root = join(work, "tienda");
+const server = join(work, "servidor.git");
+const claude = fileURLToPath(new URL("../services/claude.mjs", import.meta.url));
+const git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8" }).trim();
+let app: App;
+let agent: string;
+
+beforeAll(async () => {
+  mkdirSync(join(root, "src"), { recursive: true });
+  execFileSync("git", ["init", "-q", "-b", "main", root]);
+  execFileSync("git", ["init", "-q", "--bare", "-b", "main", server]);
+  for (const [key, value] of [["user.name", "Ana"], ["user.email", "ana@example.com"], ["commit.gpgsign", "false"], ["core.hooksPath", "/nada"]]) git("config", key, value);
+  writeFileSync(join(root, "src", "pago.ts"), "uno\ndos\n");
+  writeFileSync(join(root, "LEEME.md"), "# Tienda\n");
+  git("add", ".");
+  git("commit", "-qm", "uno");
+  git("remote", "add", "origin", server);
+  writeFileSync(join(work, "la captura.png"), png(900, 400, (x) => [x % 256, 40, 90]));
+  writeFileSync(join(work, "manual.pdf"), pdf(12));
+  app = await launch();
+  await app.shows(/%/);
+  await set(app, "agentPaths", { claude, codex: "/nada", agy: "/nada" });
+  await app.eval((root) => window.__cf.workspace.setState({ dialog: { type: "agent", root } }), root);
+  await app.click(/^Claude Code/, { within: '[role="dialog"]' });
+  await app.click("Iniciar", { within: '[role="dialog"]' });
+  agent = await eventually("the agent", async () => (await panes(app)).find((pane) => pane.agent)?.id);
+  await app.shows("claude de prueba", agent);
+});
+afterAll(closeAll);
+
+const given = () => app.eval((id) => (window.__cf.given.getState().by[id] ?? []).map((one: { name: string; path: string }) => ({ name: one.name, path: one.path })) as { name: string; path: string }[], agent);
+const thumbs = () => app.eval(() => document.querySelectorAll(".given li img").length);
+/** As the system says it: over the middle of the pane in front. */
+const drop = (paths: string[]) =>
+  app.eval(async (paths) => {
+    const area = document.querySelector(".pane.focused")!.getBoundingClientRect();
+    const position = { x: (area.left + area.width / 2) * devicePixelRatio, y: (area.top + area.height / 2) * devicePixelRatio };
+    const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    for (const event of ["tauri://drag-enter", "tauri://drag-drop"]) await invoke("plugin:event|emit_to", { target: { kind: "Webview", label: "main" }, event, payload: { paths, position } });
+  }, paths);
+
+describe("what is given to an agent", () => {
+  it("a pasted picture goes in the message as a file, is seen under it, and nothing is sent", async () => {
+    await app.type("mira ", agent);
+    await app.eval(
+      async ({ id, bytes }) => {
+        const data = new DataTransfer();
+        data.items.add(new File([Uint8Array.from(bytes)], "image.png", { type: "image/png" }));
+        document.querySelector(`[data-pane="${id}"] .xterm-helper-textarea, .pane.focused .xterm-helper-textarea`)!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      },
+      { id: agent, bytes: [...png(300, 200, (_, y) => [y, 90, 150])] },
+    );
+    await eventually("its thumbnail", async () => (await thumbs()) === 1);
+    const [one] = await given();
+    expect(one.path).toMatch(/captura-[0-9a-f]+\.png$/);
+    expect((await app.screen(agent)).replace(/\n/g, "")).toContain(`mira ${one.path}`);
+    expect(readFileSync(one.path).subarray(1, 4).toString()).toBe("PNG");
+    expect(await app.eval(() => document.querySelector(".inspector .preview"))).toBeNull();
+  });
+
+  it("what is dropped goes with it, written as the program reads it, and each is looked at in large", async () => {
+    await drop([join(work, "la captura.png"), join(work, "manual.pdf")]);
+    await eventually("the three", async () => (await given()).length === 3);
+    expect((await app.screen(agent)).replace(/\n/g, "")).toContain(`'${join(work, "la captura.png")}'`);
+    await eventually("the two pictures", async () => (await thumbs()) === 2);
+    await app.eval(() => document.querySelector('.given [aria-label="Ver la captura.png"]')!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    await app.until("it, larger", () => document.querySelector(".given-peek")?.textContent?.includes("900×400"));
+    await app.click("Ver la captura.png");
+    await app.until("the picture", () => document.querySelector('[role="dialog"] .canvas img') !== null);
+    expect(await app.eval(() => document.querySelector(".given-peek"))).toBeNull();
+    await app.press("Escape");
+    await app.click("Ver manual.pdf");
+    await app.until("its pages", () => document.querySelector('[role="dialog"] .pages')?.textContent === "1/12", undefined, 15_000);
+    await app.press("Escape");
+    await app.until("it closed", () => document.querySelector('[role="dialog"]') === null);
+  });
+
+  it("the previews leave when the message is sent or thrown away", async () => {
+    await app.type("\r", agent);
+    await eventually("none", async () => (await given()).length === 0);
+    expect(await app.eval(() => document.querySelector(".given"))).toBeNull();
+    await drop([join(work, "manual.pdf")]);
+    await eventually("one", async () => (await given()).length === 1);
+    await app.click(/^Quitar la vista previa/);
+    await eventually("none again", async () => (await given()).length === 0);
+    await app.type("\r", agent);
+  });
+
+  it("the last error of a terminal goes in its message, and waits there", async () => {
+    await app.type("pegar\r", agent);
+    await app.shows("listo", agent);
+    await perform(app, "pane.splitRight");
+    const shell = await eventually("a terminal", async () => { const id = await front(app); return id !== agent && id; });
+    await app.shows(/%/, shell);
+    await run(app, "ls tampoco-existe", shell);
+    await perform(app, "block.attachError");
+    await eventually("it", async () => /\$ ls tampoco-existe[\s\S]*No such file/.test(await app.screen(agent)));
+    expect(await front(app)).toBe(agent);
+    await app.type("\r", agent);
+  });
+});
+
+describe("Git, at the right", () => {
+  const rows = (which: string) => app.eval((which) => [...document.querySelectorAll(".git section")].filter((one) => one.querySelector("h3")?.textContent?.startsWith(which)).flatMap((one) => [...one.querySelectorAll(".changes .name")].map((name) => name.textContent!.trim())), which);
+  const said = () => app.eval(() => document.querySelector(".git [role=alert]")?.textContent ?? "");
+  it("what changed is staged and unstaged by file, and only what is staged is committed", async () => {
+    writeFileSync(join(root, "src", "pago.ts"), "uno\ndos\ntres\n");
+    writeFileSync(join(root, "nuevo.txt"), "1\n");
+    await perform(app, "changes.show");
+    await eventually("both", async () => (await rows("Cambios")).length === 2);
+    await app.click("Preparar nuevo.txt");
+    await eventually("it staged", async () => String(await rows("Preparados")) === "nuevo.txt");
+    await app.click("Quitar nuevo.txt de lo preparado");
+    await eventually("it back", async () => (await rows("Cambios")).length === 2);
+    await app.click("Preparar src/pago.ts");
+    await eventually("the other", async () => (await rows("Preparados")).length === 1);
+    expect(await app.eval(() => [...document.querySelectorAll<HTMLButtonElement>(".git-commit button")].map((one) => one.disabled))).toEqual([true]);
+    await app.fill(".git-commit textarea", "Cobra tres\n\nPorque sí.");
+    await app.click("Confirmar 1");
+    await eventually("the commit", async () => git("log", "-1", "--format=%B").trim() === "Cobra tres\n\nPorque sí.");
+    expect(git("status", "--porcelain")).toBe("?? nuevo.txt");
+    await eventually("the field empty", () => app.eval(() => document.querySelector<HTMLTextAreaElement>(".git-commit textarea")?.value === ""));
+  });
+
+  it("a branch without a place on the server is published, and later pushed and pulled", async () => {
+    await app.click("Publicar");
+    await eventually("it there", async () => execFileSync("git", ["-C", server, "log", "-1", "--format=%s", "--all"], { encoding: "utf8" }).trim() === "Cobra tres");
+    await app.until("the usual button", () => document.querySelector(".git-branch")?.textContent?.includes("Subir"));
+    await app.fill(".git-commit textarea", "Todo");
+    await app.click("Confirmar todo");
+    await app.until("one to push", () => /Subir\s*1/.test(document.querySelector(".git-branch")?.textContent ?? ""));
+    await app.click(/^Subir/, { within: ".git-branch" });
+    await eventually("it pushed", async () => git("rev-parse", "origin/main") === git("rev-parse", "main"));
+    const other = join(work, "otra copia");
+    execFileSync("git", ["clone", "-q", server, other]);
+    writeFileSync(join(other, "de-otra.txt"), "x");
+    for (const args of [["add", "."], ["-c", "user.name=B", "-c", "user.email=b@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "De otra persona"], ["push", "-q"]]) execFileSync("git", ["-C", other, ...args]);
+    await app.click("Bajar");
+    await eventually("what somebody else did", async () => git("log", "-1", "--format=%s") === "De otra persona");
+  });
+
+  it("branches are made and changed, and why not is said in its place", async () => {
+    await sleep(300);
+    await app.click("main", { within: ".git-branch" });
+    await app.click("Nueva rama…", { within: '[role="menu"]' });
+    await app.fill('[role="dialog"] input', "probando");
+    await app.click("Crear", { within: '[role="dialog"]' });
+    await eventually("the new one", async () => git("branch", "--show-current") === "probando");
+    writeFileSync(join(root, "src", "pago.ts"), "otra cosa\n");
+    git("commit", "-qam", "En la rama");
+    writeFileSync(join(root, "src", "pago.ts"), "sin guardar\n");
+    await app.until("the change", () => document.querySelector(".git .changes") !== null);
+    await app.click("probando", { within: ".git-branch" });
+    await app.click("main", { within: '[role="menu"]' });
+    await eventually("why not", async () => (await said()) !== "");
+    expect(git("branch", "--show-current")).toBe("probando");
+    expect(readFileSync(join(root, "src", "pago.ts"), "utf8")).toBe("sin guardar\n");
+  });
+
+  it("throws a change away only when told yes", async () => {
+    await app.click("Descartar los cambios de src/pago.ts");
+    await app.click("Cancelar", { within: '[role="dialog"]' });
+    await sleep(200);
+    expect(readFileSync(join(root, "src", "pago.ts"), "utf8")).toBe("sin guardar\n");
+    await app.click("Descartar los cambios de src/pago.ts");
+    await app.click("Descartar los cambios", { within: '[role="dialog"]' });
+    await eventually("as it was", async () => readFileSync(join(root, "src", "pago.ts"), "utf8") === "otra cosa\n");
+  });
+
+  it("with «Solo local» nothing is asked to a server", async () => {
+    await set(app, "localOnly", true);
+    await app.click(/^Publicar|^Subir/, { within: ".git-branch" });
+    await eventually("why", async () => /Solo local/.test(await said()));
+    expect(execFileSync("git", ["-C", server, "branch", "--list"], { encoding: "utf8" })).not.toContain("probando");
+    await set(app, "localOnly", false);
+  });
+});

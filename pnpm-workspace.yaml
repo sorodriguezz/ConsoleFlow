@@ -1,0 +1,4 @@
+allowBuilds:
+  esbuild: true
+  # Optional native canvas of pdfjs-dist, for Node only: the app draws on the web view's own canvas.
+  "@napi-rs/canvas": false

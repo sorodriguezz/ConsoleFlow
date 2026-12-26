@@ -1,0 +1,230 @@
+//! ConsoleFlow: a terminal, and what an agent needs around it.
+//!
+//! The window (`src/`) draws and decides how things look. This side owns what must not depend on it:
+//! processes, files, the network and what an agent is allowed to do.
+
+mod agents;
+mod attach;
+mod attention;
+mod commands;
+mod contracts;
+mod db;
+mod files;
+mod git;
+mod git_tool;
+mod ledger;
+mod menu;
+mod net;
+mod notify;
+mod patch;
+mod paths;
+mod plans;
+mod procs;
+mod prompt;
+mod secret_scan;
+mod shell_integration;
+mod shells;
+mod term;
+#[cfg(feature = "test-bridge")]
+mod test_bridge;
+mod web_chrome;
+
+use std::sync::Arc;
+
+use serde_json::json;
+use tauri::{Emitter, Manager};
+
+/// The window shows the app and nothing else: a link that tries to replace it is not followed.
+fn is_app_page(url: &tauri::Url) -> bool {
+    match url.scheme() {
+        "tauri" | "about" | "blob" | "data" => true,
+        "http" | "https" => {
+            url.host_str() == Some("tauri.localhost")
+                || (cfg!(dev) && url.host_str() == Some("127.0.0.1") && url.port() == Some(1440))
+        }
+        _ => false,
+    }
+}
+
+/// Deprecated upstream for having no post-quantum key exchange. The alternative, aws-lc-rs, needs cmake
+/// and NASM on every target (docs/DECISIONES.md).
+#[allow(deprecated)]
+pub(crate) fn install_tls() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    commands::started();
+    install_tls();
+
+    let builder = tauri::Builder::default();
+    // First: a second launch raises this window instead of opening the same database twice. A
+    // disposable profile is meant to run beside the real one, so it does not take part.
+    let builder = if paths::profile_dir().is_none() {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+    } else {
+        builder
+    };
+
+    let app = builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            attach::clean();
+            let db = db::Db::open(&paths::database()).inspect_err(|error| {
+                use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+                app.dialog()
+                    .message(format!("{error}\n\n{}", paths::database().display()))
+                    .title("ConsoleFlow")
+                    .kind(MessageDialogKind::Error)
+                    .blocking_show();
+            })?;
+            let network = Arc::new(net::Net::default());
+            network.set_local_only(db.setting("localOnly").and_then(|v| v.as_bool()).unwrap_or(false));
+            let english = match db.setting("language").as_ref().and_then(|v| v.as_str()) {
+                Some("es") => false,
+                Some("en") => true,
+                _ => !sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("es")),
+            };
+            let attention = Arc::new(attention::Attention::default());
+            let handle = app.handle().clone();
+            attention.listen(Box::new(move |all, added| {
+                let _ = handle.emit("attention", json!({ "all": all, "added": added.map(|n| &n.id) }));
+            }));
+            let hooks = agents::Hooks::new(attention.clone());
+            let handle = app.handle().clone();
+            hooks.listen(Box::new(move |status| {
+                let _ = handle.emit("agent:status", status);
+            }));
+            let attachments = Arc::new(attach::Attachments::default());
+            app.manage(Arc::new(term::Terminals::default()));
+            app.manage(commands::Fetching::default());
+            app.manage(commands::ShownPrompt::default());
+            app.manage(network);
+            app.manage(attention);
+            app.manage(hooks);
+            app.manage(attachments);
+            app.manage(db);
+            menu::install(app.handle(), english)?;
+            notify::start(app.handle());
+
+            let window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                .on_navigation(is_app_page)
+                // A hidden window keeps reading its terminals: a command does not wait to be looked at.
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+            let window = web_chrome::before(window);
+            // Windows of the desktop suite run side by side and would share what a page keeps for itself.
+            #[cfg(feature = "test-bridge")]
+            let window = window.incognito(true);
+            // The page draws its own top bar, 44 points tall, with the traffic lights centred on it.
+            #[cfg(target_os = "macos")]
+            let window = window
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(16.0, 22.0));
+            let window = window.build()?;
+            web_chrome::remove(&window);
+            #[cfg(feature = "test-bridge")]
+            test_bridge::start(app, &window);
+            #[cfg(not(feature = "test-bridge"))]
+            window.show()?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // The window decides: with something running it asks first, and then says `app_quit`.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.emit("menu:action", "app.quit");
+            }
+        })
+        .on_menu_event(|app, event| {
+            let _ = app.emit("menu:action", event.id().0.as_str());
+        })
+        .invoke_handler(tauri::generate_handler![
+            menu::set_menu_language,
+            web_chrome::paste_into_page,
+            notify::notify_native,
+            commands::boot,
+            commands::set_setting,
+            commands::app_quit,
+            commands::open_external,
+            commands::reveal_path,
+            commands::diagnostics,
+            commands::save_text,
+            commands::open_text,
+            commands::pick_folder,
+            commands::pick_file,
+            commands::term_open,
+            commands::term_write,
+            commands::term_ack,
+            commands::term_resize,
+            commands::term_close,
+            commands::term_foreground,
+            commands::term_stats,
+            commands::quote_paths,
+            commands::project_for,
+            commands::projects,
+            commands::update_project,
+            commands::forget_project,
+            commands::history_add,
+            commands::history_suggest,
+            commands::history_search,
+            commands::history_clear,
+            commands::snippets,
+            commands::snippet_save,
+            commands::snippet_delete,
+            commands::layout_save,
+            commands::layout_delete,
+            commands::prompt_set,
+            commands::git_tool_status,
+            commands::git_tool_install,
+            commands::git_tool_cancel,
+            commands::git_tool_remove,
+            commands::git_status,
+            commands::git_diff,
+            commands::git_stage,
+            commands::git_discard,
+            commands::git_commit,
+            commands::git_sync,
+            commands::git_branches,
+            commands::git_switch,
+            commands::git_worktrees,
+            commands::git_worktree_add,
+            commands::resolve_path,
+            commands::find_files,
+            commands::list_folder,
+            commands::file_read,
+            commands::file_save,
+            commands::file_create,
+            commands::file_rename,
+            commands::attach_path,
+            commands::attach_bytes,
+            commands::attach_remove,
+            commands::attach_read,
+            commands::attach_thumbnail,
+            commands::attach_docx,
+            commands::notices,
+            commands::notice_answer,
+            commands::notice_report,
+            commands::notice_dismiss,
+            commands::notices_seen,
+            commands::agents_detect,
+            commands::plans_read,
+            commands::usage_rows,
+            commands::usage_forget,
+        ])
+        .build(tauri::generate_context!())
+        .expect("ConsoleFlow could not start");
+
+    app.run(|app, event| {
+        if let tauri::RunEvent::Exit = event {
+            commands::end_all(app);
+        }
+    });
+}

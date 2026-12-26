@@ -1,0 +1,251 @@
+import { t } from "../lib/i18n";
+import { ipc } from "../lib/ipc";
+import { type Action, ACTIONS, defaultKey, keymap, keyOf, showKey } from "../lib/keys";
+import { isMac } from "../lib/platform";
+import { goToNext } from "../state/attention";
+import { closeInFront, fileInFront, useEditor } from "../state/editor";
+import { isPossible } from "../state/installed";
+import { settings, useSettings } from "../state/settings";
+import {
+  activePane, activeTab, closePane, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, restartPane, restoreLayout, saveLayoutAs,
+  selectTab, splitPane, stepPane, stepTab, toast, toggleMaximize, useWorkspace, listeners,
+} from "../state/workspace";
+import { terms } from "../term/term";
+import { attachPaths, openFile, tellAgent } from "./files";
+
+export const actionName = (action: Action): string =>
+  ({
+    "app.palette": t("Paleta de comandos", "Command palette"),
+    "app.settings": t("Ajustes", "Settings"),
+    "app.quit": t("Salir", "Quit"),
+    "app.about": t("Acerca de ConsoleFlow", "About ConsoleFlow"),
+    "tab.new": t("Nueva pestaña", "New tab"),
+    "tab.next": t("Pestaña siguiente", "Next tab"),
+    "tab.previous": t("Pestaña anterior", "Previous tab"),
+    "pane.splitRight": t("Dividir a la derecha", "Split right"),
+    "pane.splitDown": t("Dividir hacia abajo", "Split down"),
+    "pane.close": t("Cerrar el panel", "Close pane"),
+    "pane.maximize": t("Maximizar o devolver el panel", "Maximize or restore pane"),
+    "pane.next": t("Panel siguiente", "Next pane"),
+    "pane.previous": t("Panel anterior", "Previous pane"),
+    "pane.equalize": t("Igualar el tamaño de los paneles", "Even out the panes"),
+    "pane.restart": t("Reiniciar la sesión del panel", "Restart the pane's session"),
+    "layout.restore": t("Restaurar distribución", "Restore layout"),
+    "layout.save": t("Guardar distribución…", "Save layout…"),
+    "view.sidebar": t("Mostrar u ocultar el panel lateral", "Toggle sidebar"),
+    "view.inspector": t("Mostrar u ocultar el panel derecho", "Toggle right panel"),
+    "view.focus": t("Modo enfoque", "Focus mode"),
+    "view.blocks": t("Índice de bloques", "Block index"),
+    "view.folded": t("Vista plegable de bloques", "Folded block view"),
+    "view.theme": t("Cambiar entre claro y oscuro", "Switch light and dark"),
+    "zoom.in": t("Aumentar la interfaz", "Zoom in"),
+    "zoom.out": t("Reducir la interfaz", "Zoom out"),
+    "zoom.reset": t("Tamaño normal", "Actual size"),
+    "terminal.find": t("Buscar en la terminal", "Find in terminal"),
+    "terminal.clear": t("Limpiar la terminal", "Clear terminal"),
+    "block.previous": t("Bloque anterior", "Previous block"),
+    "block.next": t("Bloque siguiente", "Next block"),
+    "block.previousFailed": t("Error anterior", "Previous error"),
+    "block.attachError": t("Pasar el último error al agente", "Give the last error to the agent"),
+    "file.openUnderCursor": t("Abrir archivo bajo el cursor", "Open file under cursor"),
+    "file.attach": t("Adjuntar un archivo…", "Attach a file…"),
+    "file.find": t("Buscar un archivo del proyecto", "Find a file of the project"),
+    "view.files": t("Archivos del proyecto", "Project files"),
+    "history.search": t("Historial y favoritos", "History and favourites"),
+    "draft.edit": t("Redactar en varias líneas", "Write in several lines"),
+    "agent.launch": t("Iniciar un agente…", "Start an agent…"),
+    "attention.next": t("Ir a la siguiente solicitud", "Go to the next request"),
+    "attention.show": t("Avisos", "Notices"),
+    "usage.show": t("Consumo de las suscripciones", "Subscription usage"),
+    "changes.show": t("Cambios y Git", "Changes and Git"),
+    "project.open": t("Abrir una carpeta…", "Open a folder…"),
+  })[action];
+
+export const keyFor = (action: Action) => showKey(settings().keys[action] ?? defaultKey(action));
+
+function show(tab: InspectorTab) {
+  const { inspectorTab } = useWorkspace.getState();
+  const open = settings().inspector;
+  useWorkspace.setState({ inspectorTab: tab });
+  useSettings.getState().set("inspector", !(open && inspectorTab === tab));
+}
+const zoom = (to: number) => useSettings.getState().set("zoom", Math.min(2, Math.max(0.7, Math.round(to * 10) / 10)));
+/** Where the keyboard is: over a file, ⌘W and ⌘F are about the file. */
+const inEditor = () => document.activeElement?.closest(".editor") !== null && document.activeElement !== null && fileInFront() !== undefined;
+const term = () => terms.get(activePane()?.id ?? "");
+
+export function tellLastError() {
+  const one = term();
+  if (!one) return;
+  const block = one.lastFailed();
+  if (!block) return toast(t("No hay ningún comando con error en este panel.", "No command failed in this pane."));
+  tellAgent(`$ ${block.command}\n${one.textOf(block, 2000)}\n[${t("código de salida", "exit code")} ${block.exit}]\n`);
+}
+
+export function perform(action: Action) {
+  if (!isPossible(action)) return;
+  const { set, settings: s } = useSettings.getState();
+  switch (action) {
+    case "app.palette":
+      return openDialog(useWorkspace.getState().dialog?.type === "palette" ? null : { type: "palette" });
+    case "app.settings":
+      return openDialog({ type: "settings" });
+    case "app.about":
+      return openDialog({ type: "about" });
+    case "app.quit":
+      return void requestQuit();
+    case "tab.new":
+      return void openTab();
+    case "tab.next":
+      return stepTab(1);
+    case "tab.previous":
+      return stepTab(-1);
+    case "pane.splitRight":
+      return void splitPane("row");
+    case "pane.splitDown":
+      return void splitPane("column");
+    case "pane.close": {
+      if (inEditor() && closeInFront()) return;
+      const tab = activeTab();
+      return void (tab && closePane(tab.focused));
+    }
+    case "pane.maximize":
+      if (inEditor()) return useEditor.setState((e) => ({ large: !e.large }));
+      return toggleMaximize();
+    case "pane.next":
+      return stepPane(1);
+    case "pane.previous":
+      return stepPane(-1);
+    case "pane.equalize":
+      return equalizePanes();
+    case "pane.restart": {
+      const pane = activePane();
+      return void (pane && restartPane(pane.id));
+    }
+    case "layout.restore":
+      return restoreLayout();
+    case "layout.save":
+      return void saveLayoutAs();
+    case "view.sidebar":
+      return set("sidebar", !s.sidebar);
+    case "view.inspector":
+      return set("inspector", !s.inspector);
+    case "view.focus":
+      return useWorkspace.setState((w) => ({ focusMode: !w.focusMode }));
+    case "view.blocks":
+      return set("blocks", !s.blocks);
+    case "view.folded": {
+      const pane = activePane();
+      return useWorkspace.setState((w) => ({ folded: w.folded === pane?.id ? null : (pane?.id ?? null) }));
+    }
+    case "view.theme":
+      return set("theme", document.documentElement.style.colorScheme === "dark" ? "light" : "dark");
+    case "zoom.in":
+      return zoom(s.zoom + 0.1);
+    case "zoom.out":
+      return zoom(s.zoom - 0.1);
+    case "zoom.reset":
+      return zoom(1);
+    case "terminal.find":
+      if (inEditor()) return void window.dispatchEvent(new Event("cf:find-in-file"));
+      return useWorkspace.setState({ finding: activePane()?.id ?? null });
+    case "terminal.clear":
+      return term()?.xterm.clear();
+    case "block.previous":
+      return void term()?.step(-1);
+    case "block.next":
+      return void term()?.step(1);
+    case "block.previousFailed":
+      return void term()?.step(-1, true);
+    case "block.attachError":
+      return tellLastError();
+    case "file.openUnderCursor": {
+      const pane = activePane();
+      return void (pane && openFile(pane, term()?.underCursor() ?? ""));
+    }
+    case "file.attach":
+      return void ipc.pickFile().then((path) => {
+        const pane = activePane();
+        if (path && pane) void attachPaths(pane, [path]);
+      });
+    case "file.find":
+      useWorkspace.setState({ inspectorTab: "files" });
+      s.inspector || set("inspector", true);
+      return void requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".find-file")?.select()));
+    case "view.files":
+      return show("files");
+    case "history.search":
+      return openDialog({ type: "history" });
+    case "draft.edit":
+      window.dispatchEvent(new CustomEvent("cf:draft", { detail: null }));
+      return;
+    case "agent.launch":
+      return openDialog({ type: "agent" });
+    case "attention.next":
+      return goToNext();
+    case "attention.show":
+      return show("notices");
+    case "usage.show":
+      return openDialog({ type: "usage" });
+    case "changes.show":
+      return show("changes");
+    case "project.open":
+      return void ipc.pickFolder().then((path) => path && openTab({ cwd: path }));
+  }
+}
+
+let keys = keymap({});
+let from: unknown = null;
+/** The action of a key press, if it has one. The terminal asks before giving the key to its program. */
+function actionOf(event: KeyboardEvent): Action | undefined {
+  if (settings().keys !== from) {
+    from = settings().keys;
+    keys = keymap(settings().keys);
+  }
+  const action = keys.get(keyOf(event));
+  // The key of what is not here is the terminal's.
+  return action && isPossible(action) ? action : undefined;
+}
+/** ⌘1 to ⌘9, or Alt where Ctrl is the shell's: to that tab, and with 9 to the last one. */
+function tabOf(event: KeyboardEvent): (() => void) | undefined {
+  const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
+  // A key somebody gave to an action is that action's.
+  if (!digit || actionOf(event) || event.type !== "keydown" || event.ctrlKey || event.shiftKey || (isMac() ? !event.metaKey || event.altKey : !event.altKey || event.metaKey)) return;
+  const { tabs } = useWorkspace.getState();
+  const tab = digit === "9" ? tabs.at(-1) : tabs[Number(digit) - 1];
+  return tab && (() => selectTab(tab.id));
+}
+export function installKeys() {
+  listeners.key = (event) => {
+    const go = tabOf(event);
+    if (go) {
+      event.stopPropagation();
+      go();
+      return true;
+    }
+    const action = actionOf(event);
+    if (!action) return false;
+    event.stopPropagation();
+    perform(action);
+    return true;
+  };
+  window.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.isComposing) return;
+    const go = tabOf(event);
+    if (go && !useWorkspace.getState().dialog) {
+      event.preventDefault();
+      return go();
+    }
+    const action = actionOf(event);
+    if (!action) return;
+    const { dialog } = useWorkspace.getState();
+    // With a window open, only what opens and closes windows, and what leaves.
+    if (dialog && !["app.palette", "app.quit", "zoom.in", "zoom.out", "zoom.reset"].includes(action)) return;
+    event.preventDefault();
+    perform(action);
+  });
+}
+export const inPalette = () => (Object.keys(ACTIONS) as Action[])
+  .filter((action) => action !== "app.palette" && isPossible(action))
+  // The ones about the app itself, after the ones about the work.
+  .sort((a, b) => Number(a.startsWith("app.")) - Number(b.startsWith("app.")));

@@ -1,0 +1,109 @@
+import { Channel, invoke } from "@tauri-apps/api/core";
+import type * as C from "./contracts";
+import type { PromptChoice } from "./prompt";
+
+/** Every call to the Rust side, with its types. Nothing else in the page says `invoke`. */
+export const ipc = {
+  boot: () => invoke<C.Boot>("boot"),
+  setSetting: (key: string, value: unknown) => invoke<void>("set_setting", { key, value }),
+  setMenuLanguage: (language: string) => invoke<void>("set_menu_language", { language }),
+  quit: () => invoke<void>("app_quit"),
+  openExternal: (url: string) => invoke<void>("open_external", { url }),
+  revealPath: (path: string) => invoke<void>("reveal_path", { path }),
+  diagnostics: () => invoke<unknown>("diagnostics"),
+  saveText: (name: string, text: string) => invoke<string | null>("save_text", { name, text }),
+  openText: () => invoke<string | null>("open_text"),
+  pickFolder: () => invoke<string | null>("pick_folder"),
+  pickFile: () => invoke<string | null>("pick_file"),
+  pasteIntoPage: () => invoke<boolean>("paste_into_page"),
+  notifyNative: (id: string, title: string, body: string, sound: boolean) => invoke<boolean>("notify_native", { id, title, body, sound }),
+
+  termOpen: (
+    spec: { id: string; program: string; args: string[]; cwd: string; env: [string, string][]; cols: number; rows: number; projectId: string; agent: string | null },
+    onData: (data: ArrayBuffer | { exitCode: number | null; signal: string | null }) => void,
+  ) => {
+    const output = new Channel<ArrayBuffer | { exitCode: number | null; signal: string | null }>();
+    output.onmessage = onData;
+    return invoke<{ pid: number | null; cwd: string; integrated: boolean; hooked: boolean }>("term_open", { spec, output });
+  },
+  termWrite: (id: string, data: string) => invoke<void>("term_write", { id, data }),
+  termAck: (id: string, bytes: number) => invoke<void>("term_ack", { id, bytes }),
+  termResize: (id: string, cols: number, rows: number) => invoke<void>("term_resize", { id, cols, rows }),
+  termClose: (id: string) => invoke<void>("term_close", { id }),
+  termForeground: (id: string) => invoke<{ name: string; isShell: boolean } | null>("term_foreground", { id }),
+  termStats: () => invoke<{ id: string; pid: number | null; pending: number; unacked: number; read: number }[]>("term_stats"),
+  quotePaths: (program: string, paths: string[]) => invoke<string>("quote_paths", { program, paths }),
+
+  projectFor: (path: string) => invoke<C.Project>("project_for", { path }),
+  projects: () => invoke<C.Project[]>("projects"),
+  updateProject: (id: string, name: string, prefs: C.ProjectPrefs) => invoke<void>("update_project", { id, name, prefs }),
+  forgetProject: (id: string) => invoke<void>("forget_project", { id }),
+  historyAdd: (projectId: string, entry: { command: string; cwd: string; exitCode: number | null; startedAt: number; durationMs: number | null }, keepDays: number) =>
+    invoke<void>("history_add", { projectId, entry, keepDays }),
+  historySuggest: (projectId: string, prefix: string, limit = 6) => invoke<C.Suggestion[]>("history_suggest", { projectId, prefix, limit }),
+  historySearch: (projectId: string, needle: string, limit = 80) => invoke<C.Suggestion[]>("history_search", { projectId, needle, limit }),
+  historyClear: (projectId: string) => invoke<number>("history_clear", { projectId }),
+  snippets: (projectId: string) => invoke<C.Snippet[]>("snippets", { projectId }),
+  snippetSave: (snippet: C.Snippet) => invoke<void>("snippet_save", { snippet }),
+  snippetDelete: (id: string) => invoke<void>("snippet_delete", { id }),
+  layoutSave: (id: string, name: string, body: unknown) => invoke<void>("layout_save", { id, name, body }),
+  layoutDelete: (id: string) => invoke<void>("layout_delete", { id }),
+
+  promptSet: (prompt: PromptChoice & { colors: C.PromptColors; english: boolean }) => invoke<void>("prompt_set", { prompt }),
+  gitToolStatus: () => invoke<C.GitTool>("git_tool_status"),
+  gitToolInstall: (onProgress: (progress: [number, number]) => void) => {
+    const progress = new Channel<[number, number]>();
+    progress.onmessage = onProgress;
+    return invoke<boolean>("git_tool_install", { progress });
+  },
+  gitToolCancel: () => invoke<void>("git_tool_cancel"),
+  gitToolRemove: () => invoke<void>("git_tool_remove"),
+  gitStatus: (path: string) => invoke<[C.GitInfo, C.Changed[]] | null>("git_status", { path }),
+  gitDiff: (root: string, path: string, from: string | null) => invoke<C.FileDiff>("git_diff", { root, path, from }),
+  gitStage: (root: string, paths: string[], on: boolean) => invoke<void>("git_stage", { root, paths, on }),
+  gitDiscard: (root: string, path: string) => invoke<void>("git_discard", { root, path }),
+  gitCommit: (root: string, message: string, all: boolean) => invoke<void>("git_commit", { root, message, all }),
+  gitSync: (root: string, what: "push" | "pull" | "fetch") => invoke<void>("git_sync", { root, what }),
+  gitBranches: (root: string) => invoke<string[]>("git_branches", { root }),
+  gitSwitch: (root: string, branch: string, create: boolean) => invoke<void>("git_switch", { root, branch, create }),
+  gitWorktrees: (path: string) => invoke<{ path: string; branch: string }[]>("git_worktrees", { path }),
+  gitWorktreeAdd: (path: string, branch: string) => invoke<{ path: string; branch: string }>("git_worktree_add", { path, branch }),
+  resolvePath: (cwd: string, text: string) => invoke<{ path: string; isDir: boolean; line: number | null } | null>("resolve_path", { cwd, text }),
+  findFiles: (root: string, query: string, limit = 12) => invoke<string[]>("find_files", { root, query, limit }),
+
+  listFolder: (root: string, path: string) => invoke<C.Entry[]>("list_folder", { root, path }),
+  /** Null when it is still what it was at `unless`. */
+  fileRead: (root: string, path: string, unless: string | null) => invoke<C.FileText | null>("file_read", { root, path, unless }),
+  fileSave: (root: string, path: string, text: string, stamp: string | null) => invoke<string>("file_save", { root, path, text, stamp }),
+  fileCreate: (root: string, path: string, folder: boolean) => invoke<void>("file_create", { root, path, folder }),
+  fileRename: (root: string, from: string, to: string) => invoke<void>("file_rename", { root, from, to }),
+
+  /** With `keep`, for a program that may read it later. */
+  attachPath: (path: string, keep = false) => invoke<C.Attachment>("attach_path", { path, keep }),
+  attachBytes: (name: string, bytes: ArrayBuffer | Uint8Array, origin: string) =>
+    invoke<C.Attachment>("attach_bytes", bytes, { headers: { "x-name": encodeURIComponent(name), "x-origin": encodeURIComponent(origin) } }),
+  attachRemove: (id: string) => invoke<void>("attach_remove", { id }),
+  attachRead: (id: string, from = 0, count = 128 * 1024 * 1024) => invoke<ArrayBuffer>("attach_read", { id, from, count }),
+  attachThumbnail: (id: string, side: number) => invoke<ArrayBuffer>("attach_thumbnail", { id, side }),
+  attachDocx: (id: string) => invoke<C.DocBlock[]>("attach_docx", { id }),
+
+  notices: () => invoke<C.Notice[]>("notices"),
+  noticeAnswer: (id: string, fingerprint: string, approval: C.Approval) => invoke<void>("notice_answer", { id, fingerprint, approval }),
+  noticeReport: (source: C.Source, kind: C.NoticeKind, certainty: C.Certainty, title: string, blockId: string | null) =>
+    invoke<C.Notice | null>("notice_report", { source, kind, certainty, title, blockId }),
+  noticeDismiss: (id: string) => invoke<void>("notice_dismiss", { id }),
+  noticesSeen: (sessionId: string) => invoke<void>("notices_seen", { sessionId }),
+
+  plansRead: (ids: string[] | null) => invoke<C.Plan[]>("plans_read", { ids }),
+  usageRows: (read: boolean, onProgress: (progress: [done: number, all: number]) => void) => {
+    const progress = new Channel<[number, number]>();
+    progress.onmessage = onProgress;
+    return invoke<C.UsageRow[]>("usage_rows", { read, progress });
+  },
+  usageForget: () => invoke<void>("usage_forget"),
+  agentsDetect: (versions: boolean) => invoke<C.Cli[]>("agents_detect", { versions }),
+};
+
+/** The words of an error, whether it came as text or as a `Failure`. */
+export const errorText = (error: unknown): string =>
+  typeof error === "string" ? error : ((error as { message?: string })?.message ?? String(error));

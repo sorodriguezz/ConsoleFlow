@@ -1,0 +1,376 @@
+import { Ellipsis, FolderOpen, Gauge, Play, Plus, Settings2, X } from "lucide-react";
+import { useEffect, useMemo, useReducer, useState } from "react";
+import { createPortal } from "react-dom";
+import type { Plan, Project } from "../lib/contracts";
+import { brief, until } from "../lib/format";
+import { t } from "../lib/i18n";
+import { shortPath } from "../lib/platform";
+import { ACCENTS } from "../lib/theme";
+import { byUse, levelOf, limitName, tightest } from "../lib/usage";
+import { needsAnswer, useNotices } from "../state/attention";
+import { hasAgents, hasGit, hasMeter } from "../state/installed";
+import { agentOf } from "../state/plans";
+import { useSettings } from "../state/settings";
+import { activeProject, askText, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
+import { keyFor, perform } from "./actions";
+import { Divider, IconButton, Segmented } from "./bits";
+import { Lines } from "./Diff";
+import { AgentMark } from "./Marks";
+import { type Entry, menuBelow, openMenu } from "./Menu";
+import { useTerm } from "./TopBar";
+import { PlanCard } from "./Usage";
+
+export function Sidebar() {
+  const width = useSettings((s) => s.settings.sidebarWidth);
+  const projects = useWorkspace((s) => s.projects);
+  const panes = useWorkspace((s) => s.panes);
+  const here = useWorkspace((s) => activeProject(s)?.id);
+  const { open, recent } = useMemo(() => {
+    const used = new Set(Object.values(panes).map((pane) => pane.projectId));
+    // In a fixed order: jumping around with each click would lose whoever is looking.
+    const open = projects.filter((one) => used.has(one.id)).sort((a, b) => a.name.localeCompare(b.name));
+    return { open, recent: projects.filter((one) => !used.has(one.id)).slice(0, 8) };
+  }, [projects, panes]);
+  const statuses = useWorkspace((s) => s.statuses);
+  const observed = useWorkspace((s) => s.observed);
+  const asking = useNotices((s) => s.all.filter((n) => n.state === "open" && needsAnswer(n)).map((n) => n.sessionId).join(" "));
+  // Without any agent to start, the button is the terminal's.
+  const main = useSettings(hasAgents) ? ("agent.launch" as const) : ("tab.new" as const);
+  const metered = useSettings(hasMeter);
+  const [only, setOnly] = useState<"all" | "waiting" | "working">("all");
+  const agents = Object.values(panes).filter((pane) => pane.agent || pane.id in observed);
+  const waiting = agents.filter((pane) => asking.includes(pane.id));
+  const working = agents.filter((pane) => workingSince({ statuses, observed }, pane.id) !== null && !waiting.includes(pane));
+  // With one agent there is nothing to choose from.
+  const filtered = agents.length < 2 || only === "all" ? null : only === "waiting" ? waiting : working;
+  return (
+    <>
+      <nav className="sidebar" style={{ width }} aria-label={t("Proyectos y sesiones", "Projects and sessions")}>
+        <header>
+          <button type="button" className="new-agent" title={keyFor(main)} onClick={() => perform(main)}>
+            <Plus size={15} />
+            <span>{main === "tab.new" ? t("Nueva terminal", "New terminal") : t("Nuevo agente", "New agent")}</span>
+            <kbd>{keyFor(main)}</kbd>
+          </button>
+          <IconButton label={t("Abrir una carpeta", "Open a folder")} shortcut={keyFor("project.open")} onClick={() => perform("project.open")}>
+            <FolderOpen size={15} />
+          </IconButton>
+        </header>
+        {agents.length > 1 && (
+          <Segmented
+            label={t("Qué agentes mostrar", "Which agents to show")}
+            value={only}
+            options={[
+              { value: "all", text: t("Todos", "All") },
+              { value: "waiting", text: `${t("Esperan", "Waiting")} ${waiting.length || ""}` },
+              { value: "working", text: `${t("Trabajan", "Working")} ${working.length || ""}` },
+            ]}
+            onChange={setOnly}
+          />
+        )}
+        <div className="sidebar-list">
+          {filtered?.length === 0 && <p className="empty">{only === "waiting" ? t("Ninguno te espera.", "None is waiting for you.") : t("Ninguno está trabajando.", "None is working.")}</p>}
+          {open.filter((project) => !filtered || filtered.some((pane) => pane.projectId === project.id)).map((project) => (
+            <section key={project.id} aria-label={project.name}>
+              <ProjectRow project={project} active={project.id === here} />
+              <ul>
+                {Object.values(panes)
+                  .filter((pane) => pane.projectId === project.id && (!filtered || filtered.includes(pane)))
+                  .map((pane) => (
+                    <SessionRow key={pane.id} pane={pane} />
+                  ))}
+              </ul>
+            </section>
+          ))}
+          {!filtered && recent.length > 0 && (
+            <section aria-label={t("Recientes", "Recent")}>
+              <h3>{t("Recientes", "Recent")}</h3>
+              {recent.map((project) => (
+                <ProjectRow key={project.id} project={project} active={false} recent />
+              ))}
+            </section>
+          )}
+        </div>
+        <footer>
+          <button type="button" className="new-agent" title={`${t("Ajustes", "Settings")}  ${keyFor("app.settings")}`} aria-label={t("Ajustes", "Settings")} onClick={() => perform("app.settings")}>
+            <Settings2 size={15} />
+            <span>{t("Ajustes", "Settings")}</span>
+          </button>
+          {metered && <Plans />}
+        </footer>
+      </nav>
+      <Divider
+        dir="row"
+        label={t("Ancho del panel lateral", "Sidebar width")}
+        value={width}
+        onMove={(delta) => useSettings.getState().set("sidebarWidth", Math.min(420, Math.max(160, useSettings.getState().settings.sidebarWidth + delta)))}
+      />
+    </>
+  );
+}
+
+function ProjectRow({ project, active, recent = false }: { project: Project; active: boolean; recent?: boolean }) {
+  const waiting = useNotices((s) => s.all.filter((n) => n.state === "open" && n.projectId === project.id && needsAnswer(n)).length);
+  const open = () => {
+    const pane = Object.values(useWorkspace.getState().panes).find((one) => one.projectId === project.id);
+    if (pane) focusPane(pane.id);
+    else void openTab({ cwd: project.path });
+  };
+  const accent = (value: string | undefined) => setPrefs(project.id, { accent: value });
+  const names: Record<string, string> = { blue: t("Azul", "Blue"), violet: t("Violeta", "Violet"), turquoise: t("Turquesa", "Turquoise"), amber: t("Ámbar", "Amber"), pink: t("Rosa", "Pink") };
+  const entries = (): Entry[] => [
+    { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: project.path }) },
+    { label: t("Ver los archivos", "See the files"), run: () => (open(), useWorkspace.setState({ inspectorTab: "files" }), useSettings.getState().set("inspector", true)) },
+    ...(hasAgents() ? [{ label: t("Iniciar un agente aquí…", "Start an agent here…"), run: () => openDialog({ type: "agent", root: project.path }) }] : []),
+    {
+      label: t("Cambiar nombre…", "Rename…"),
+      run: () =>
+        void askText({ title: t("Nombre del proyecto", "Project name"), label: t("Nombre", "Name"), value: project.name, action: t("Guardar", "Save") }).then((name) => name?.trim() && setPrefs(project.id, {}, name.trim())),
+    },
+    "-",
+    { label: t("Acento general", "General accent"), checked: !project.prefs.accent, run: () => accent(undefined) },
+    ...ACCENTS.map((one) => ({ label: names[one.id], checked: project.prefs.accent === one.id, run: () => accent(one.id) })),
+    "-",
+    {
+      label: t("Olvidar el proyecto", "Forget project"),
+      danger: true,
+      disabled: Object.values(useWorkspace.getState().panes).some((one) => one.projectId === project.id),
+      run: () => void forgetProject(project.id),
+    },
+  ];
+  return (
+    <div className={`entry ${active ? "active" : ""}`}>
+      <button
+        type="button"
+        className={`project ${active ? "active" : ""} ${recent ? "recent" : ""}`}
+        title={shortPath(project.path)}
+        onClick={open}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu({ x: e.clientX, y: e.clientY }, entries());
+        }}
+      >
+        <span className="name">{project.name}</span>
+        {waiting > 0 && (
+          <span className="badge" aria-label={t(`${waiting} por responder`, `${waiting} to answer`)}>
+            {waiting}
+          </span>
+        )}
+      </button>
+      <span className="entry-tools">
+        <IconButton label={t(`Nueva terminal en ${project.name}`, `New terminal in ${project.name}`)} onClick={() => void openTab({ cwd: project.path })}>
+          <Plus size={14} />
+        </IconButton>
+        <IconButton label={t(`Más acciones de ${project.name}`, `More actions for ${project.name}`)} onClick={(e) => menuBelow(e.currentTarget, entries())}>
+          <Ellipsis size={14} />
+        </IconButton>
+      </span>
+    </div>
+  );
+}
+
+/** What a tool is doing, as a person would say it. */
+function doingText([tool, target]: [string, string]): string {
+  const what = target ? ` ${target}` : "";
+  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return t(`Escribe${what}`, `Writing${what}`);
+  if (tool === "Read") return t(`Lee${what}`, `Reading${what}`);
+  if (/^(Grep|Glob|LS|ToolSearch)$/.test(tool)) return t(`Busca${what}`, `Searching${what}`);
+  if (/^Web/.test(tool)) return t(`Consulta${what}`, `Looking up${what}`);
+  if (/^(Task|Agent)$/.test(tool)) return t(`Delega: ${target}`, `Delegating: ${target}`);
+  return target || tool.replace(/^mcp__/, "").replace(/__/g, ": ");
+}
+
+type Doing = "asks" | "failed" | "working" | "done" | "idle";
+/** An agent takes two lines: who it is and for how long, and what it is doing. A shell, one. */
+function SessionRow({ pane }: { pane: Pane }) {
+  const view = useTerm(pane.id);
+  const status = useWorkspace((s) => s.statuses[pane.id]);
+  const working = useWorkspace((s) => workingSince(s, pane.id));
+  const front = useWorkspace((s) => s.tabs.find((tab) => tab.id === s.active)?.focused === pane.id);
+  const notice = useNotices((s) => {
+    const mine = s.all.filter((n) => n.state === "open" && n.sessionId === pane.id);
+    return mine.some(needsAnswer) ? "asks" : mine.some((n) => n.kind === "failed") ? "failed" : mine.some((n) => n.kind === "finished") ? "done" : null;
+  });
+  const asked = useNotices((s) => s.all.find((n) => n.state === "open" && n.sessionId === pane.id && needsAnswer(n)));
+  const agent = agentOf(pane);
+  const [, tick] = useReducer((n: number) => n + 1, 0);
+  const over = view.phase === "exited" || view.phase === "failed";
+  const state: Doing = notice ?? (working !== null && !over ? "working" : status?.state === "failed" ? "failed" : "idle");
+  useEffect(() => {
+    if (!agent) return;
+    const timer = setInterval(tick, state === "working" ? 1000 : 30_000);
+    return () => clearInterval(timer);
+  }, [agent, state]);
+  const project = useWorkspace((s) => s.projects.find((one) => one.id === pane.projectId)?.name);
+  // Under its project, a shell sitting in the project's folder is told by which shell it is.
+  const title = paneTitle(pane, view.title);
+  const last = (view.busy ?? view.blocks.at(-1))?.command.split("\n")[0];
+  const name = title === project ? (!agent && last) || pane.profile.name : title;
+  const phase = view.phase === "queued" ? t("En cola", "Queued") : view.phase === "restored" ? t("Sin iniciar", "Not started") : over ? t("Terminó", "Ended") : "";
+  const wrote = status?.edits.reduce((sum, one) => [sum[0] + one.added, sum[1] + one.removed], [0, 0]);
+  const says =
+    phase ||
+    (state === "asks"
+      ? asked?.request ? t(`Pide: ${asked.request.action}`, `Asks: ${asked.request.action}`) : asked?.title || t("Te espera", "Waiting for you")
+      : state === "working"
+        ? status?.doing ? doingText(status.doing) : status ? status.task || t("Pensando", "Thinking") : t("Trabajando", "Working")
+        : state === "failed"
+          ? t("Algo falló", "Something failed")
+          : state === "done"
+            ? t("Listo", "Done")
+            : status?.runId
+              ? t("A la espera de un mensaje", "Waiting for a message")
+              : t("En uso", "In use"));
+  const label = agent && !pane.agent && !pane.title ? view.busy?.command.split("\n")[0] : name;
+  const start = view.phase === "restored" || view.phase === "queued" ? () => launch(pane) : over ? () => void restartPane(pane.id) : null;
+  const beside = (dir: "row" | "column") => {
+    focusPane(pane.id, false);
+    void splitPane(dir, {}, pane.id);
+  };
+  const rename = async () => {
+    const said = await askText({ title: t("Nombre de la sesión", "Session name"), label: t("Nombre", "Name"), value: pane.title ?? label ?? "", action: t("Guardar", "Save") });
+    if (said === null || (!pane.title && said === label)) return;
+    // Empty gives it back the name it had. It may have been closed meanwhile.
+    useWorkspace.setState((s) => (s.panes[pane.id] ? { panes: { ...s.panes, [pane.id]: { ...s.panes[pane.id], title: said.trim() || null } } } : {}));
+    void saveNow();
+  };
+  const entries = (): Entry[] => [
+    { label: t("Cambiar nombre…", "Rename…"), run: () => void rename() },
+    ...(start ? [{ label: over ? t("Abrir de nuevo", "Open again") : t("Iniciar", "Start"), run: start }] : []),
+    "-",
+    { label: t("Dividir a la derecha", "Split right"), run: () => beside("row") },
+    { label: t("Dividir hacia abajo", "Split down"), run: () => beside("column") },
+    { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: view.cwd || pane.cwd }) },
+    "-",
+    ...(hasGit() ? [{ label: t("Ver los cambios", "See changes"), run: () => (focusPane(pane.id, false), perform("changes.show")) }] : []),
+    { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(view.cwd || pane.cwd) },
+    "-",
+    { label: agent ? t("Cerrar el agente", "Close agent") : t("Cerrar", "Close"), danger: true, run: () => void closePane(pane.id) },
+  ];
+  const since = working ?? (status ? status.lastActivity : (view.busy?.startedAt ?? null));
+  return (
+    <li className={`entry ${front ? "active" : ""}`}>
+      <button
+        type="button"
+        className={`session ${front ? "active" : ""} ${agent ? "agent" : ""}`}
+        aria-current={front}
+        title={status?.task || undefined}
+        onClick={() => focusPane(pane.id)}
+        onDoubleClick={() => void rename()}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu({ x: e.clientX, y: e.clientY }, entries());
+        }}
+      >
+        <span className={`who ${agent ? state : ""}`}>
+          <AgentMark agent={agent} size={agent ? 16 : 14} />
+        </span>
+        <span className="name">{label}</span>
+        {agent ? (
+          <>
+            <small className={`says ${state}`}>{says}</small>
+            <small className="since">
+              {wrote && wrote[0] + wrote[1] > 0 && <Lines added={wrote[0]} removed={wrote[1]} />}
+              {since && !phase ? brief(Date.now() - since) : ""}
+            </small>
+          </>
+        ) : (
+          <small>{phase || (view.busy && t("en curso", "running"))}</small>
+        )}
+      </button>
+      <span className="entry-tools">
+        {start && (
+          <IconButton label={over ? t(`Abrir de nuevo ${label}`, `Open ${label} again`) : t(`Iniciar ${label}`, `Start ${label}`)} onClick={start}>
+            <Play size={13} />
+          </IconButton>
+        )}
+        <IconButton label={t(`Más acciones de ${label}`, `More actions for ${label}`)} onClick={(e) => menuBelow(e.currentTarget, entries())}>
+          <Ellipsis size={14} />
+        </IconButton>
+        <IconButton label={t(`Cerrar ${label}`, `Close ${label}`)} onClick={() => void closePane(pane.id)}>
+          <X size={14} />
+        </IconButton>
+      </span>
+    </li>
+  );
+}
+
+/** Two rings around whose they are: outside the window that will run out first, inside the next one of another length. */
+function Rings({ plan }: { plan: Plan }) {
+  const [first, ...rest] = byUse(plan);
+  const next = rest.find((limit) => limit.kind !== first.kind);
+  const ring = (used: number, r: number, wide: number, inner = false) => {
+    const around = 2 * Math.PI * r;
+    // What is nearly nothing is still seen.
+    const long = used <= 0 ? 0 : Math.max(0.5, (Math.min(100, used) / 100) * around - (used >= 100 ? 0 : wide / 2));
+    return (
+      <g className={`${levelOf(used)}${inner ? " inner" : ""}`} strokeWidth={wide} fill="none">
+        <circle cx={22} cy={22} r={r} className="track" />
+        {long > 0 && <circle cx={22} cy={22} r={r} strokeDasharray={`${long} ${around}`} strokeLinecap="round" transform="rotate(-90 22 22)" />}
+      </g>
+    );
+  };
+  return (
+    <span className="rings">
+      <svg viewBox="0 0 44 44" aria-hidden="true">
+        {ring(first.used, 20, 4)}
+        {next && ring(next.used, 14, 3, true)}
+      </svg>
+      <AgentMark agent={plan.id} size={12} />
+    </span>
+  );
+}
+/** How full each subscription is, always in sight. Pointing at one says whose it is and all its limits, and
+ *  the whole view is one click away. */
+function Plans() {
+  const plans = useSettings((s) => s.settings.plans);
+  const [seen, setSeen] = useState<{ id: string; left: number; bottom: number } | null>(null);
+  const known = plans.filter((plan) => plan.limits.length > 0);
+  const show = () => {
+    setSeen(null);
+    perform("usage.show");
+  };
+  // Over the row, so that the others stay in sight.
+  const look = (plan: Plan, tile: HTMLElement) => {
+    const box = tile.closest("footer")!.getBoundingClientRect();
+    setSeen({ id: plan.id, left: box.left, bottom: window.innerHeight - box.top + 8 });
+  };
+  if (known.length === 0)
+    return (
+      <IconButton label={t("Consumo", "Usage")} onClick={show}>
+        <Gauge size={15} />
+      </IconButton>
+    );
+  const peek = known.find((plan) => plan.id === seen?.id);
+  return (
+    <div className="plan-box" role="group" aria-label={t("Consumo", "Usage")}>
+      {known.map((plan) => {
+        const limit = tightest(plan)!;
+        const again = limit.resetsAt ? t(` · se renueva en ${until(limit.resetsAt - Date.now())}`, ` · renews in ${until(limit.resetsAt - Date.now())}`) : "";
+        return (
+          <button
+            key={plan.id}
+            type="button"
+            className="plan-ring"
+            aria-label={`${plan.name}, ${limitName(limit)}: ${Math.round(limit.used)} %${again}`}
+            onPointerEnter={(e) => look(plan, e.currentTarget)}
+            onPointerLeave={() => setSeen(null)}
+            onFocus={(e) => e.currentTarget.matches(":focus-visible") && look(plan, e.currentTarget)}
+            onBlur={() => setSeen(null)}
+            onClick={show}
+          >
+            <Rings plan={plan} />
+          </button>
+        );
+      })}
+      {seen &&
+        peek &&
+        createPortal(
+          <div className="plan-peek" aria-hidden="true" style={{ left: seen.left, bottom: seen.bottom }}>
+            <PlanCard plan={peek} />
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
