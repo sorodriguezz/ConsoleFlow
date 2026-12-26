@@ -26,7 +26,7 @@ beforeAll(async () => {
   execFileSync("git", ["init", "-q", "-b", "develop", shop]);
   writeFileSync(join(shop, "nota.txt"), "uno\r\n");
   app = await launch(profile);
-  await app.shows(/>|\$|❯/, undefined, 30_000);
+  await app.shows(/>|\$|❯|\ue0b0/, undefined, 30_000);
 });
 afterAll(closeAll);
 

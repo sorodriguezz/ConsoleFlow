@@ -28,7 +28,7 @@ beforeAll(async () => {
   git("add", ".");
   git("commit", "-qm", "uno");
   app = await launch();
-  await app.shows(/%|\$|>/);
+  await app.shows(/%|\$|>|\ue0b0/);
   await app.choose(root);
   await perform(app, "project.open");
   await eventually("the project", async () => (await panes(app)).some((pane) => pane.cwd === root));
