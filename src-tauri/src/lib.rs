@@ -19,6 +19,7 @@ mod notify;
 mod patch;
 mod paths;
 mod plans;
+mod ports;
 mod procs;
 mod prompt;
 mod secret_scan;
@@ -27,6 +28,7 @@ mod shells;
 mod term;
 #[cfg(feature = "test-bridge")]
 mod test_bridge;
+mod versions;
 mod web_chrome;
 
 use std::sync::Arc;
@@ -57,6 +59,8 @@ pub(crate) fn install_tls() {
 pub fn run() {
     commands::started();
     install_tls();
+    #[cfg(target_os = "macos")]
+    web_chrome::repeat_keys();
 
     let builder = tauri::Builder::default();
     // First: a second launch raises this window instead of opening the same database twice. A
@@ -89,8 +93,8 @@ pub fn run() {
             network.set_local_only(db.setting("localOnly").and_then(|v| v.as_bool()).unwrap_or(false));
             let english = match db.setting("language").as_ref().and_then(|v| v.as_str()) {
                 Some("es") => false,
-                Some("en") => true,
-                _ => !sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("es")),
+                Some("auto") => !sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("es")),
+                _ => true,
             };
             let attention = Arc::new(attention::Attention::default());
             let handle = app.handle().clone();
@@ -167,6 +171,7 @@ pub fn run() {
             commands::term_close,
             commands::term_foreground,
             commands::term_stats,
+            commands::term_ports,
             commands::quote_paths,
             commands::project_for,
             commands::projects,
@@ -196,6 +201,9 @@ pub fn run() {
             commands::git_switch,
             commands::git_worktrees,
             commands::git_worktree_add,
+            commands::git_work,
+            commands::git_merge,
+            commands::git_worktree_remove,
             commands::resolve_path,
             commands::find_files,
             commands::list_folder,
@@ -214,7 +222,9 @@ pub fn run() {
             commands::notice_report,
             commands::notice_dismiss,
             commands::notices_seen,
+            commands::notices_clear,
             commands::agents_detect,
+            commands::versions_latest,
             commands::plans_read,
             commands::usage_rows,
             commands::usage_forget,

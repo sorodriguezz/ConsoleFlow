@@ -38,6 +38,23 @@ enum Ask {
         x: f64,
         y: f64,
     },
+    /// Keys for real, through AppKit and the input methods of the machine: the code of each and its letters.
+    Keys {
+        id: u64,
+        keys: Vec<(u16, String)>,
+    },
+    /// What the system does when it completes or corrects: `length` letters from `from` become `text`.
+    Replace {
+        id: u64,
+        text: String,
+        from: usize,
+        length: usize,
+    },
+    Mark {
+        id: u64,
+        text: String,
+        offered: bool,
+    },
     Resize {
         id: u64,
         width: f64,
@@ -143,8 +160,102 @@ fn answer(app: &tauri::AppHandle, window: &WebviewWindow, ask: Ask) {
         }
         Ask::Snapshot { id, path } => snapshot(window, id, path),
         Ask::RightClick { id, x, y } => right_click(app, window, id, x, y),
+        Ask::Keys { id, keys } => type_keys(window, id, keys),
+        Ask::Replace { id, text, from, length } => replace(window, id, text, from, length),
+        Ask::Mark { id, text, offered } => mark(window, id, text, offered),
         Ask::Quit => app.exit(0),
     }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn type_keys(_window: &WebviewWindow, id: u64, _keys: Vec<(u16, String)>) {
+    say(json!({ "id": id, "ok": false, "value": "keys are only pressed on macOS" }));
+}
+
+#[cfg(target_os = "macos")]
+fn type_keys(window: &WebviewWindow, id: u64, keys: Vec<(u16, String)>) {
+    use objc2::{class, msg_send, runtime::AnyObject};
+    use objc2_foundation::{NSPoint, NSString};
+    let _ = window.with_webview(move |webview| {
+        // SAFETY: tauri's live objects, on the main thread, and the documented NSEvent constructor.
+        unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let window = &*webview.ns_window().cast::<AnyObject>();
+            let _: bool = msg_send![window, makeFirstResponder: view];
+            let number: isize = msg_send![window, windowNumber];
+            for (code, letters) in &keys {
+                let shift = letters.chars().any(char::is_uppercase);
+                let letters = NSString::from_str(letters);
+                for down in [true, false] {
+                    let event: *mut AnyObject = msg_send![class!(NSEvent),
+                        keyEventWithType: if down { 10usize } else { 11usize }, location: NSPoint::new(0.0, 0.0),
+                        modifierFlags: if shift { 1usize << 17 } else { 0usize }, timestamp: 0f64,
+                        windowNumber: number, context: std::ptr::null::<AnyObject>(),
+                        characters: &*letters, charactersIgnoringModifiers: &*letters,
+                        isARepeat: false, keyCode: *code];
+                    if down {
+                        let () = msg_send![view, keyDown: event];
+                    } else {
+                        let () = msg_send![view, keyUp: event];
+                    }
+                }
+            }
+        }
+        say(json!({ "id": id, "ok": true, "value": null }));
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn replace(_window: &WebviewWindow, id: u64, _text: String, _from: usize, _length: usize) {
+    say(json!({ "id": id, "ok": false, "value": "the system only completes on macOS" }));
+}
+
+#[cfg(target_os = "macos")]
+fn replace(window: &WebviewWindow, id: u64, text: String, from: usize, length: usize) {
+    use objc2::{msg_send, runtime::AnyObject};
+    use objc2_foundation::{NSRange, NSString};
+    let _ = window.with_webview(move |webview| {
+        // SAFETY: tauri's live WKWebView, on the main thread; it is an NSTextInputClient.
+        unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let text = NSString::from_str(&text);
+            let () = msg_send![view, insertText: &*text, replacementRange: NSRange::new(from, length)];
+        }
+        say(json!({ "id": id, "ok": true, "value": null }));
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mark(_window: &WebviewWindow, id: u64, _text: String, _offered: bool) {
+    say(json!({ "id": id, "ok": false, "value": "the system only offers on macOS" }));
+}
+
+/// Text that is not decided yet, as an input method leaves it: grey after the cursor when the system offers
+/// to go on with the word (`offered`), underlined when it is a letter being made. Empty takes it away.
+#[cfg(target_os = "macos")]
+fn mark(window: &WebviewWindow, id: u64, text: String, offered: bool) {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_foundation::{NSRange, NSString};
+    let _ = window.with_webview(move |webview| {
+        // SAFETY: tauri's live WKWebView, on the main thread; it is an NSTextInputClient. The name of the
+        // attribute is AppKit's (`NSTextCompletionAttributeName`, macOS 14).
+        unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let long = text.encode_utf16().count();
+            let text = NSString::from_str(&text);
+            let made: *mut AnyObject = msg_send![class!(NSMutableAttributedString), alloc];
+            let made: Retained<AnyObject> = Retained::from_raw(msg_send![made, initWithString: &*text]).unwrap();
+            if offered {
+                let yes: Retained<AnyObject> = msg_send![class!(NSNumber), numberWithBool: true];
+                let name = NSString::from_str("NSTextCompletion");
+                let () = msg_send![&*made, addAttribute: &*name, value: &*yes, range: NSRange::new(0, long)];
+            }
+            let at = NSRange::new(if offered { 0 } else { long }, 0);
+            let none = NSRange::new(isize::MAX as usize, 0);
+            let () = msg_send![view, setMarkedText: &*made, selectedRange: at, replacementRange: none];
+        }
+        say(json!({ "id": id, "ok": true, "value": null }));
+    });
 }
 
 #[cfg(not(target_os = "macos"))]

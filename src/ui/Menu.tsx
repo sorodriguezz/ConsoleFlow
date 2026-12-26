@@ -12,11 +12,13 @@ let closing: HTMLElement | null = null;
 export function openMenu(at: { x: number; y: number }, entries: Entry[], owner: HTMLElement | null = null) {
   useMenu.setState({ at, entries, owner });
 }
-/** Below a button, for the ones that open a list. Pressing it again puts it away. */
-export const menuBelow = (button: HTMLElement, entries: Entry[]) => {
+/** Below a button, for the ones that open a list. Pressing it again puts it away: that is known at the press, and
+ *  not when a list that has to be asked for arrives. */
+export const menuBelow = async (button: HTMLElement, entries: Entry[] | (() => Promise<Entry[]>)) => {
   if (closing === button) return;
+  const all = typeof entries === "function" ? await entries() : entries;
   const box = button.getBoundingClientRect();
-  openMenu({ x: box.left, y: box.bottom + 4 }, entries, button);
+  openMenu({ x: box.left, y: box.bottom + 4 }, all, button);
 };
 
 /** Over a field: the four things that are done with text. */

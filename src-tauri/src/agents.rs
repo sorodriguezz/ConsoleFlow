@@ -198,6 +198,8 @@ const EVENTS: &[&str] = &[
 pub struct AgentStatus {
     pub session_id: String,
     pub run_id: String,
+    /// Its own name for the conversation, the one that brings it back.
+    pub conversation: String,
     /// `ready`, `working`, `waiting`, `failed`, `ended`.
     pub state: &'static str,
     pub task: String,
@@ -334,6 +336,7 @@ impl Hooks {
         let status = AgentStatus {
             session_id: session.into(),
             run_id: String::new(),
+            conversation: String::new(),
             state: "ready",
             task: String::new(),
             since: now,
@@ -409,6 +412,13 @@ impl Hooks {
     async fn event(&self, token: &str, body: &Value, stream: &mut TcpStream) -> Option<Value> {
         let text = |key: &str| body[key].as_str().unwrap_or_default().to_string();
         let run = text("prompt_id");
+        // It changes when the agent clears its screen or goes back to another one.
+        let conversation = text("session_id");
+        if !conversation.is_empty() {
+            if let Some(watched) = self.sessions().get_mut(token) {
+                watched.status.conversation = conversation;
+            }
+        }
         match body["hook_event_name"].as_str()? {
             "UserPromptSubmit" => {
                 self.clear(token, "cli", |_| true);

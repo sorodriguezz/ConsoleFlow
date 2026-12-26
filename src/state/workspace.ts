@@ -14,6 +14,8 @@ export interface Pane {
   projectId: string;
   agent: string | null;
   title: string | null;
+  /** The one its agent had, to go on with it another day: its name, or `LAST` for the ones that do not say it. */
+  conversation?: string;
   /** What an agent was started with. Not kept: a restored agent starts empty. */
   task?: string;
 }
@@ -60,6 +62,8 @@ interface Store {
   /** What each session wrote in its turns, the newest first. Only while the app is open. */
   turns: Record<string, AgentStatus[]>;
   git: Record<string, { info: GitInfo; files: Changed[] } | null>;
+  /** What each session listens on. */
+  ports: Record<string, number[]>;
   finding: string | null;
   folded: string | null;
   windowFocused: boolean;
@@ -83,6 +87,7 @@ export const useWorkspace = create<Store>(() => ({
   observed: {},
   turns: {},
   git: {},
+  ports: {},
   finding: null,
   folded: null,
   windowFocused: true,
@@ -201,17 +206,41 @@ const TASK: Record<string, (task: string) => string[]> = {
 };
 export const takesTask = (agent: string) => agent in TASK;
 
+const LAST = "last";
+/** How each one goes on with a conversation. Claude Code says which one it had; of the others only the last
+ *  one can be asked for. */
+const RESUME: Record<string, (pane: Pane) => string[]> = {
+  claude: ({ conversation }) => ["--resume", conversation as string],
+  // With two in the same folder, the last one is of only one of them: it asks which.
+  codex: (pane) => (Object.values(get().panes).filter((one) => one.agent === "codex" && one.cwd === pane.cwd).length > 1 ? ["resume"] : ["resume", "--last"]),
+  opencode: () => ["--continue"],
+  agy: () => ["--continue"],
+  gemini: () => ["--resume", "latest"],
+};
+export const canResume = (pane: Pane) => pane.agent !== null && pane.agent in RESUME && !!pane.conversation;
+/** The ones in line that will go on with what they had. */
+const resuming = new Set<string>();
+export function noteConversation(id: string, conversation: string | undefined) {
+  if (!get().panes[id] || get().panes[id].conversation === conversation) return;
+  set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], conversation } } }));
+  settle();
+}
+
 /** Agents running in terminals: how many there may be is the user's to say. */
 export const busyAgents = (s = get()) => Object.values(s.panes).filter((pane) => pane.agent && ["starting", "running"].includes(terms.get(pane.id)?.snapshot().phase ?? ""));
 
-export function launch(pane: Pane, fresh = true) {
+export function launch(pane: Pane, fresh = true, resume = false) {
   const term = termOf(pane.id);
   wire(pane.id);
   if (pane.agent && busyAgents().filter((one) => one.id !== pane.id).length >= settings().terminalAgentsAtOnce) {
+    if (resume) resuming.add(pane.id);
     term.hold("queued", pane.cwd);
     return;
   }
-  const task = pane.agent && pane.task ? (TASK[pane.agent]?.(pane.task) ?? []) : [];
+  const again = (resuming.delete(pane.id) || resume) && canResume(pane);
+  const task = again ? RESUME[pane.agent as string](pane) : pane.agent && pane.task ? (TASK[pane.agent]?.(pane.task) ?? []) : [];
+  // Claude Code will say its name with the first message; the others have one from now on.
+  if (pane.agent && !again) noteConversation(pane.id, pane.agent in RESUME && pane.agent !== "claude" ? LAST : undefined);
   const { program, args, env } = pane.profile;
   void refreshGit(pane.id, pane.cwd);
   void term.start({ program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent }, fresh);
@@ -435,11 +464,11 @@ export const toggleMaximize = () => changeTab((tab) => ({ maximized: !tab.maximi
 export const resizeSplit = (id: string, ratio: number) => changeTab((tab) => ({ root: resize(tab.root, id, ratio) }));
 export const equalizePanes = () => changeTab((tab) => ({ root: equalize(tab.root) }));
 
-export async function restartPane(id: string) {
+export async function restartPane(id: string, resume = false) {
   const pane = get().panes[id];
   if (!pane) return;
   await ipc.termClose(id).catch(() => {});
-  launch({ ...pane, task: undefined, cwd: terms.get(id)?.snapshot().cwd || pane.cwd }, false);
+  launch({ ...pane, task: undefined, cwd: terms.get(id)?.snapshot().cwd || pane.cwd }, false, resume);
   focusPane(id);
 }
 
@@ -535,7 +564,9 @@ export async function saveLayoutAs() {
   const name = await askText({ title: t("Guardar esta distribución", "Save this layout"), label: t("Nombre", "Name"), value: "", action: t("Guardar", "Save") });
   if (!name?.trim()) return;
   const id = crypto.randomUUID();
-  const body = snapshot();
+  const now = snapshot();
+  // A layout is where things go; what was being talked about is of today.
+  const body = { ...now, panes: now.panes.map(({ conversation: _was, ...pane }) => pane) };
   await ipc.layoutSave(id, name.trim(), body);
   set((s) => ({ layouts: [...s.layouts, [id, name.trim(), body]] }));
 }

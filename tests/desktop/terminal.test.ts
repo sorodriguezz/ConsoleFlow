@@ -94,6 +94,96 @@ describe("what a program prints", () => {
   });
 });
 
+describe("what is typed", () => {
+  /** A key that the input method of the system took for itself: its code is 229, and its letter arrives apart. */
+  const byMethod = (text: string, pause: number) =>
+    app.eval(async ({ text, pause }) => {
+      const field = document.querySelector<HTMLTextAreaElement>(".pane.focused .xterm-helper-textarea")!;
+      field.focus();
+      for (const key of text) {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key, keyCode: 229, bubbles: true, cancelable: true, composed: true } as KeyboardEventInit));
+        document.execCommand("insertText", false, key);
+        field.dispatchEvent(new KeyboardEvent("keyup", { key, keyCode: 229, bubbles: true, composed: true } as KeyboardEventInit));
+        if (pause >= 0) await new Promise((done) => setTimeout(done, pause));
+      }
+    }, { text, pause });
+  const line = async () => (await app.screen()).split("\n").at(-1)!.replace(/^.*?% ?/, "");
+  const clear = async () => {
+    await app.type("\u0015");
+    await eventually("an empty line", async () => (await line()) === "");
+  };
+
+  it("arrives once, whoever hands the letters over and however fast", async () => {
+    for (const pause of [5, 0, -1]) {
+      await byMethod("Que mas falla, allá", pause);
+      await sleep(150);
+      expect(await line()).toBe("Que mas falla, allá");
+      await clear();
+    }
+  });
+
+  it.runIf(process.platform === "darwin")("is not written again when the system completes or corrects a word", async () => {
+    await byMethod("Que mas podria", 5);
+    // It believes the text is still in the field, and changes a word of it for another as long.
+    await app.replace("más", 4, 3);
+    await byMethod(" mejorar", 5);
+    await app.replace("Qué", 0, 3);
+    await sleep(150);
+    expect(await line()).toBe("Que mas podria mejorar");
+    await clear();
+  });
+
+  it.runIf(process.platform === "darwin")("is not mixed with what the system offers to go on with", async () => {
+    await app.eval(() => {
+      (window as unknown as { __own: boolean }).__own = true;
+      document.querySelector<HTMLTextAreaElement>(".pane.focused .xterm-helper-textarea")!.focus();
+    });
+    // The rest of the word in grey after each letter, and the next letter typed over it.
+    for (const [code, letter, rest] of [[12, "q", "ue"], [32, "u", "e mas"], [14, "e", " mas falla"], [49, " ", "mas"], [46, "m", "as"], [0, "a", "s"], [1, "s", ""]] as [number, string, string][]) {
+      await app.keys([[code, letter]]);
+      if (rest) await app.mark(rest);
+    }
+    await sleep(200);
+    expect(await line()).toBe("que mas");
+    // Offered and left there: nobody took it.
+    await app.mark(" falla");
+    await sleep(100);
+    await app.mark("");
+    await sleep(200);
+    expect(await line()).toBe("que mas");
+    await app.eval(() => ((window as unknown as { __own: boolean }).__own = false));
+    await clear();
+  });
+
+  it.runIf(process.platform === "darwin")("leaves nothing behind for the system to complete", async () => {
+    await app.eval(() => ((window as unknown as { __own: boolean }).__own = true));
+    await app.keys([[12, "Q"], [32, "u"], [14, "e"], [49, " "], [46, "M"], [0, "a"], [1, "s"]]);
+    await eventually("the letters", async () => (await line()) === "Que Mas");
+    expect(await app.eval(() => document.querySelector<HTMLTextAreaElement>(".pane.focused .xterm-helper-textarea")!.value)).toBe("");
+    await app.eval(() => ((window as unknown as { __own: boolean }).__own = false));
+    await clear();
+  });
+
+  it("a letter made of two keys arrives once", async () => {
+    await app.eval(async () => {
+      const field = document.querySelector<HTMLTextAreaElement>(".pane.focused .xterm-helper-textarea")!;
+      const say = (type: string, data: string) => field.dispatchEvent(new CompositionEvent(type, { data, bubbles: true, composed: true }));
+      for (const [mark, whole] of [["´", "á"], ["´", "é"]]) {
+        say("compositionstart", "");
+        say("compositionupdate", mark);
+        field.setRangeText(whole, field.value.length, field.value.length, "end");
+        say("compositionend", whole);
+        await new Promise((done) => setTimeout(done, 20));
+      }
+      // One that ends without having begun: WebKit does it with what it offers to complete.
+      say("compositionend", "nada");
+    });
+    await sleep(150);
+    expect(await line()).toBe("áé");
+    await clear();
+  });
+});
+
 describe("two at once", () => {
   it("Ctrl+C reaches only the one it is typed in", async () => {
     const left = await front(app);

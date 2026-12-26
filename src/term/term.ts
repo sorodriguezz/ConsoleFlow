@@ -12,6 +12,7 @@ import { agentIn } from "../lib/usage";
 import { canInterrupt, plainTitle, spinner, titleSpins } from "../lib/working";
 import { accentIn, settings, shownTheme, useSettings } from "../state/settings";
 import { readCommand, readCwd, readNotification } from "./osc";
+import { Typing } from "./typing";
 
 /** One command and what it printed, as the shell marked it. */
 export interface Block {
@@ -97,6 +98,7 @@ export class Term {
   private view: TermView;
   private readonly watchers = new Set<() => void>();
   private events: Partial<TermEvents> = {};
+  private typing: Typing | null = null;
   private unacked = 0;
   private outbox = "";
   private sending = false;
@@ -376,7 +378,11 @@ export class Term {
     if (!this.xterm.element) {
       this.xterm.open(this.host);
       this.host.addEventListener("paste", (event) => this.pasted(event), true);
-      this.xterm.textarea?.setAttribute("aria-label", "Terminal");
+      const field = this.xterm.textarea;
+      if (field) {
+        field.setAttribute("aria-label", "Terminal");
+        this.typing = new Typing(this.host, field, (data) => this.xterm.input(data), () => settings().screenReader);
+      }
     }
     this.accelerate();
     this.fit();
@@ -435,7 +441,7 @@ export class Term {
   private key(event: KeyboardEvent): boolean {
     if (event.type !== "keydown") return true;
     // While a letter is being composed every key belongs to the input method.
-    if (event.isComposing || event.keyCode === 229) return true;
+    if (event.isComposing || event.keyCode === 229) return this.typing?.key(event) ?? true;
     if (this.events.key?.(event)) {
       event.preventDefault();
       return false;

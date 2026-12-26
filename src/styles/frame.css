@@ -70,20 +70,26 @@
 .entry .entry-tools .icon { width: 24px; height: 24px; border-radius: 6px; }
 .entry-tools .icon:hover:not(:disabled) { background: var(--line-strong); }
 .project + .entry-tools { top: 2px; }
-.entry > :is(.project, .session:not(.agent)) { padding-right: calc(10px + var(--room)); }
-.session.agent .name { margin-right: var(--room); }
+.entry > :is(.project, .session:not(.tall)) { padding-right: calc(10px + var(--room)); }
+.session.tall .name { margin-right: var(--room); }
 .project .name, .session .name { flex: 1; min-width: 0; }
 .entry:hover > :is(.project, .session) { background: var(--hover); }
 .entry.active > .session { background: var(--chosen); }
 .entry.active { --dim: var(--chosen-dim); }
 .session small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .session:not(.agent):not(.active) .name { color: color-mix(in srgb, var(--text) 82%, var(--panel)); }
-.session.agent { display: grid; grid-template: 18px 18px / 30px minmax(0, 1fr) auto; gap: 0 10px; height: 50px; padding: 0 10px 0 8px; align-content: center; line-height: 18px; }
-.session.agent .name { font-weight: 500; }
-.session.agent .who { grid-row: 1 / 3; align-self: center; width: 30px; height: 30px; border-radius: 9px; background: var(--hover); }
-.session.agent.active .who { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
-.session.agent .name { grid-column: 2 / 4; }
+.session.tall { display: grid; grid-template: 18px 18px / 30px minmax(0, 1fr) auto; gap: 0 10px; height: 50px; padding: 0 10px 0 8px; align-content: center; line-height: 18px; }
+.session.tall .name { font-weight: 500; }
+.session.tall .who { grid-row: 1 / 3; align-self: center; width: 30px; height: 30px; border-radius: 9px; background: var(--hover); }
+.session.tall.active .who { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); }
+.session.tall .name { grid-column: 2 / 4; }
 .session .since { display: flex; gap: 8px; }
+.ports { color: var(--accent); }
+.project .on { display: flex; align-items: center; gap: 4px; flex: 0 1 auto; min-width: 0; max-width: 55%; color: inherit; font-weight: 400; opacity: .8; }
+.project .on svg { flex: none; }
+.project .on span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project .on i { flex: none; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
+.news { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .session .says { grid-column: 2; }
 .says.asks { color: var(--warn); }
 .says.failed { color: var(--bad); }
@@ -93,7 +99,7 @@
 .session.active:not(.agent) .who { color: var(--accent); }
 /* What it is up to, over its mark. Each state has its own shape too. */
 .who:is(.asks, .failed, .done, .working)::after { content: ""; position: absolute; top: -3px; right: -4px; width: 9px; height: 9px; border: 2px solid var(--panel); border-radius: 50%; background: var(--warn); }
-.session.agent .who:is(.asks, .failed, .done, .working)::after { top: -2px; right: -2px; width: 11px; height: 11px; }
+.session.tall .who:is(.asks, .failed, .done, .working)::after { top: -2px; right: -2px; width: 11px; height: 11px; }
 .who.done::after { background: var(--ok) !important; }
 .who.failed::after { border-radius: 3px; background: var(--bad) !important; }
 .who.working::after { border: 2px solid var(--accent) !important; border-right-color: transparent !important; background: var(--panel) !important; animation: turn 1.1s linear infinite; }

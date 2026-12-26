@@ -78,6 +78,9 @@ pub struct Notice {
     pub fingerprint: Option<String>,
     /// A block of the terminal to go to.
     pub block_id: Option<String>,
+    /// The user took it off the list. It stays here to recognise a late copy of it.
+    #[serde(skip)]
+    cleared: bool,
 }
 
 type Key = (String, String, Option<String>, Kind);
@@ -114,7 +117,7 @@ impl Attention {
     }
 
     fn tell(&self, inner: MutexGuard<'_, Inner>, added: Option<&str>) {
-        let all: Vec<Notice> = inner.notices.iter().cloned().collect();
+        let all: Vec<Notice> = inner.notices.iter().filter(|n| !n.cleared).cloned().collect();
         drop(inner);
         if let Some(listener) = self.listener.get() {
             listener(&all, added.and_then(|id| all.iter().find(|n| n.id == id)));
@@ -122,7 +125,7 @@ impl Attention {
     }
 
     pub fn list(&self) -> Vec<Notice> {
-        self.lock().notices.iter().cloned().collect()
+        self.lock().notices.iter().filter(|n| !n.cleared).cloned().collect()
     }
 
     fn add(
@@ -153,6 +156,7 @@ impl Attention {
             seen: false,
             request,
             block_id,
+            cleared: false,
         };
         inner.keys.insert(key, notice.id.clone());
         if let Some(waiting) = waiting {
@@ -258,6 +262,30 @@ impl Attention {
         Ok(())
     }
 
+    /// Off the list: that one, if it is over, or all that are over and the news. What asks for something stays until
+    /// it is answered. Says which ones went.
+    pub fn clear(&self, id: Option<&str>) -> Vec<String> {
+        let mut inner = self.lock();
+        let mut gone = vec![];
+        for notice in inner.notices.iter_mut().filter(|n| !n.cleared && id.is_none_or(|id| n.id == id)) {
+            let asks = matches!(notice.kind, Kind::Permission | Kind::Question);
+            if notice.state == State::Open && (asks || id.is_some()) {
+                continue;
+            }
+            if notice.state == State::Open {
+                notice.state = State::Resolved;
+                notice.how = Some("dismissed".into());
+            }
+            notice.seen = true;
+            notice.cleared = true;
+            gone.push(notice.id.clone());
+        }
+        if !gone.is_empty() {
+            self.tell(inner, None);
+        }
+        gone
+    }
+
     /// The user looked at it. News is over by being seen; a request is not.
     pub fn seen(&self, session: &str) {
         let mut inner = self.lock();
@@ -321,6 +349,21 @@ mod tests {
         assert!(tray.ask(from("s", "r", Some("1")), "x".into(), action("ls")).is_none());
         let (_, _b) = tray.ask(from("s", "r", Some("2")), "x".into(), action("ls")).unwrap();
         assert_eq!(tray.list().len(), 2);
+    }
+
+    #[test]
+    fn what_is_over_and_the_news_are_cleared_and_requests_stay() {
+        let tray = Attention::default();
+        let news =
+            |run: &str| tray.report(from("s", run, None), Kind::LongCommand, Certainty::Observed, "x".into(), None);
+        let (first, second) = (news("1").unwrap().unwrap(), news("2").unwrap().unwrap());
+        let (asked, _answer) = tray.ask(from("s", "3", Some("1")), "x".into(), action("ls")).unwrap();
+        assert!(tray.clear(Some(&first.id)).is_empty(), "it is not over yet");
+        tray.resolve(&first.id, "seen");
+        assert_eq!(tray.clear(Some(&first.id)), [first.id]);
+        assert_eq!(tray.clear(None), [second.id]);
+        assert_eq!(tray.list().into_iter().map(|n| n.id).collect::<Vec<_>>(), [asked.id]);
+        assert!(news("1").unwrap().is_none(), "a late copy does not bring it back");
     }
 
     #[test]

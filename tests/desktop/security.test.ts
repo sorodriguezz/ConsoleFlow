@@ -108,10 +108,10 @@ describe("two projects", () => {
     await run(app, `echo una-vez >> '${join(work, "veces")}'`);
     const accent = () => app.eval(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
     const general = await accent();
-    await app.click("tienda", { within: ".sidebar" });
+    await app.click(/^tienda/, { within: ".sidebar" });
     await eventually("its colour", async () => (await accent()) !== general);
     const own = await accent();
-    await app.click("blog", { within: ".sidebar" });
+    await app.click(/^blog/, { within: ".sidebar" });
     await eventually("the general one", async () => (await accent()) === general);
     await sleep(700);
     await app.quit();
@@ -121,7 +121,7 @@ describe("two projects", () => {
     const back = await app.eval(() => window.__cf.workspace.getState().projects as { id: string; prefs: { accent?: string } }[]);
     expect(back.find((one) => one.id === shop)?.prefs.accent).toBe("turquoise");
     expect(back.find((one) => one.id === blog)?.prefs.accent).toBeUndefined();
-    await app.click("tienda", { within: ".sidebar" });
+    await app.click(/^tienda/, { within: ".sidebar" });
     await eventually("its colour again", async () => (await accent()) === own);
     await sleep(500);
     expect(readFileSync(join(work, "veces"), "utf8")).toBe("una-vez\n");

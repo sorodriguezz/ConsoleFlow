@@ -52,6 +52,8 @@ async function ask(command) {
 }
 
 console.log("claude de prueba");
+const again = process.argv.indexOf("--resume");
+if (again > 0) console.log(`retoma ${process.argv[again + 1]}`);
 createInterface({ input: process.stdin }).on("line", async (line) => {
   const [word, ...rest] = line.replace(/\x1b\[20[01]~/g, "").trim().split(" ");
   const text = rest.join(" ");

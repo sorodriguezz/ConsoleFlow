@@ -11,11 +11,13 @@ Lo que las suites no pueden dar por probado, porque necesita tus cuentas, otro e
 4. Pega una captura en Claude Code (`⌘V`) y arrastra otra. Debe aparecer `[Image #1]`, `[Image #2]` y sus miniaturas. Al
    enviar, las miniaturas se van y el agente las describe.
 5. Lo mismo con Codex, OpenCode y Antigravity: anota cuáles leen la ruta como imagen.
+6. Escribe algo a cada uno, cierra la aplicación, ábrela y pulsa «Continuar la conversación»: debe volver la misma.
+7. Comenta dos líneas en «Cambios» y pásalas: deben quedar en su mensaje, en varias líneas y sin enviarse.
 
 ## Con tu servidor de Git
 
 En un repositorio de prueba: cambia algo, `⌘⇧G`, prepáralo, confirma y sube. Después cambia otra cosa desde la web y baja.
-Pruébalo con HTTPS y con SSH. Sin una sesión guardada debe explicar qué falta, no quedarse esperando.
+En una rama, «Abrir un PR» debe abrir la página con las dos ramas puestas. Pruébalo con HTTPS y con SSH. Sin una sesión guardada debe explicar qué falta, no quedarse esperando.
 
 ## En la terminal
 

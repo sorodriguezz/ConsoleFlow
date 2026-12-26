@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -113,6 +113,41 @@ describe("what is given to an agent", () => {
   });
 });
 
+describe("the files, at the right", () => {
+  const found = () => app.eval(() => [...document.querySelectorAll(".file-list .file")].map((one) => (one as HTMLElement).title));
+  it("a search finds what the tree shows: hidden, ignored and folders too", async () => {
+    mkdirSync(join(root, "docker", "base"), { recursive: true });
+    mkdirSync(join(root, "node_modules", "docker"), { recursive: true });
+    for (const name of [".dockerignore", ".env.docker", "docker/base/Dockerfile", "node_modules/docker/index.js"]) writeFileSync(join(root, name), "");
+    writeFileSync(join(root, ".gitignore"), "node_modules\n.env*\n");
+    await perform(app, "file.find");
+    await app.fill(".find-file", "docker");
+    await eventually("all of them", async () => (await found()).length === 5);
+    expect((await found()).sort()).toEqual([".dockerignore", ".env.docker", "docker", "docker/base", "docker/base/Dockerfile"]);
+    await app.click(/^base/, { within: ".file-list" });
+    await app.until("the folder, open in its place", () => document.querySelector<HTMLInputElement>(".find-file")!.value === "" && document.querySelector('.file[title="docker/base/Dockerfile"]') !== null);
+    for (const name of [".dockerignore", ".env.docker", ".gitignore", "docker", "node_modules"]) rmSync(join(root, name), { recursive: true });
+  });
+});
+
+describe("notices, at the right", () => {
+  it("the past ones are deleted one by one or all together, and a request is not", async () => {
+    const id = await front(app);
+    const report = (run: string, kind: string) => app.eval(({ id, run, kind }) => window.__cf.ipc.noticeReport({ projectId: "p", sessionId: id, runId: run, requestId: null, origin: "shell" }, kind, "observed", `orden ${run}`, null), { id, run, kind });
+    for (const run of ["a", "b", "c"]) await report(run, "longCommand");
+    await app.eval((id) => window.__cf.ipc.noticesSeen(id), id);
+    await app.eval(() => window.__cf.workspace.setState({ inspectorTab: "notices" }));
+    await app.click(/^Anteriores/);
+    const past = () => app.eval(() => [...document.querySelectorAll(".past li span")].map((one) => one.textContent));
+    const before = (await past()).length;
+    await app.click("Borrar «Terminó: orden b»");
+    await eventually("one less", async () => (await past()).length === before - 1);
+    expect(await past()).not.toContain("Terminó: orden b");
+    await app.click("Limpiar");
+    await app.until("none, and nothing to clear", () => !document.querySelector(".past li") && ![...document.querySelectorAll(".notices button")].some((one) => one.textContent === "Limpiar"));
+  });
+});
+
 describe("Git, at the right", () => {
   const rows = (which: string) => app.eval((which) => [...document.querySelectorAll(".git section")].filter((one) => one.querySelector("h3")?.textContent?.startsWith(which)).flatMap((one) => [...one.querySelectorAll(".changes .name")].map((name) => name.textContent!.trim())), which);
   const said = () => app.eval(() => document.querySelector(".git [role=alert]")?.textContent ?? "");
@@ -142,6 +177,7 @@ describe("Git, at the right", () => {
     await app.fill(".git-commit textarea", "Todo");
     await app.click("Confirmar todo");
     await app.until("one to push", () => /Subir\s*1/.test(document.querySelector(".git-branch")?.textContent ?? ""));
+    expect(await app.eval(() => document.querySelector(".git-state")?.textContent)).toBe("1 confirmación sin subir");
     await app.click(/^Subir/, { within: ".git-branch" });
     await eventually("it pushed", async () => git("rev-parse", "origin/main") === git("rev-parse", "main"));
     const other = join(work, "otra copia");
@@ -154,7 +190,13 @@ describe("Git, at the right", () => {
 
   it("branches are made and changed, and why not is said in its place", async () => {
     await sleep(300);
-    await app.click("main", { within: ".git-branch" });
+    // Its button opens the list, puts it away and opens it again.
+    const menu = () => app.eval(() => document.querySelector('[role="menu"]') !== null);
+    for (const open of [true, false, true]) {
+      await app.click("main", { within: ".git-branch" });
+      await sleep(400);
+      expect(await menu()).toBe(open);
+    }
     await app.click("Nueva rama…", { within: '[role="menu"]' });
     await app.fill('[role="dialog"] input', "probando");
     await app.click("Crear", { within: '[role="dialog"]' });
@@ -200,6 +242,54 @@ describe("Git, at the right", () => {
     await app.click("Descartar los cambios", { within: '[role="dialog"]' });
     // Git takes the file away and writes it anew: for an instant there is none.
     await eventually("as it was", async () => existsSync(join(root, "src", "pago.ts")) && readFileSync(join(root, "src", "pago.ts"), "utf8") === "otra cosa\n");
+  });
+
+  it("what is said about a line goes to the agent, written and not sent", async () => {
+    writeFileSync(join(root, "src", "pago.ts"), "otra cosa\nmal hecho\n");
+    await app.click(/pago\.ts/, { within: ".git" });
+    await app.click("Comentar la línea 2");
+    await app.fill(".say textarea", "Esto sobra");
+    await app.click("Comentar", { within: ".say" });
+    await app.until("it under its line", () => document.querySelector(".diff .said p")?.textContent === "Esto sobra");
+    expect(await app.eval(() => document.querySelector(".review span")?.textContent)).toBe("1 comentario");
+    await app.type("pegar\r", agent);
+    await app.shows("listo", agent);
+    await app.click("Pasar al agente", { within: ".review" });
+    await app.shows(/src\/pago\.ts:2/, agent);
+    await app.shows("Esto sobra", agent);
+    await app.until("nothing left to say", () => document.querySelector(".review") === null);
+    // The turn it would have begun, had it been sent.
+    expect(await app.eval((id) => window.__cf.workspace.getState().statuses[id]?.task ?? "", agent)).not.toContain("Revisé");
+    git("checkout", "-q", "--", ".");
+    await app.type("\u0015", agent);
+  });
+
+  it("the work of a copy apart is reviewed, taken to its branch and its copy removed", async () => {
+    git("checkout", "-q", "main");
+    const copy = join(work, "tienda-agente");
+    git("worktree", "add", "-q", "-b", "agente", copy);
+    writeFileSync(join(copy, "src", "pago.ts"), "pago nuevo\n");
+    execFileSync("git", ["-C", copy, "commit", "-qam", "Pago nuevo"]);
+    await app.eval(() => window.__cf.workspace.setState({ dialog: null }));
+    await perform(app, "tab.new");
+    await app.shows(/%/);
+    await app.type(`cd '${copy}'\r`);
+    await app.until("what it did", () => /Respecto a main.*1 confirmación · 1 archivo/.test(document.querySelector(".work-head")?.textContent ?? ""));
+    await app.click(/^Respecto a main/);
+    await app.click(/pago\.ts/, { within: ".work" });
+    await app.until("its lines", () => /pago nuevo/.test(document.querySelector(".work .diff")?.textContent ?? ""));
+    // Its server is a folder: there is no page where to propose it.
+    expect(await app.eval(() => [...document.querySelectorAll(".work > .row button")].map((one) => one.textContent?.trim()))).toEqual(["Integrar en main", "Quitar la copia"]);
+    await app.click("Integrar en main");
+    await app.click("Integrar", { within: '[role="dialog"]' });
+    await eventually("it there", async () => readFileSync(join(root, "src", "pago.ts"), "utf8") === "pago nuevo\n");
+    await app.until("nothing left to take", () => [...document.querySelectorAll<HTMLButtonElement>(".work button")].some((one) => /Integrar/.test(one.textContent ?? "") && one.disabled));
+    await app.click("Quitar la copia", { within: ".work" });
+    await app.click("Quitar la copia", { within: '[role="dialog"]' });
+    await eventually("it gone", async () => !existsSync(copy) && !git("branch", "--list", "agente"));
+    await eventually("its terminal closed", async () => !(await panes(app)).some((pane) => pane.cwd === copy));
+    git("checkout", "-q", "probando");
+    await app.eval((id) => window.__cf.workspace.setState((s: { tabs: { id: string; focused: string }[] }) => ({ active: s.tabs.find((tab) => tab.focused === id)?.id })), agent);
   });
 
   it("with «Solo local» nothing is asked to a server", async () => {

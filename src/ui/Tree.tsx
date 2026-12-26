@@ -1,7 +1,7 @@
-import { ChevronRight, Ellipsis, FilePlus2, FileText as FileIcon, FolderPlus, X } from "lucide-react";
+import { ChevronRight, Ellipsis, FilePlus2, FileText as FileIcon, Folder, FolderPlus, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import type { Changed, Entry as Item } from "../lib/contracts";
+import type { Changed, Entry as Item, Found } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { baseName, platform, shortPath } from "../lib/platform";
@@ -41,6 +41,8 @@ function reveal(root: string, path: string) {
 
 const open = (root: string, path: string) => openInEditor(root, path).catch((error) => void showFile(absolute({ root, path }), fileError(error, path)));
 
+/** More than these are not read one by one: another letter does more. */
+const MOST = 200;
 const MARK: Record<Changed["state"], string> = { added: "A", modified: "M", deleted: "D", renamed: "R", untracked: "U", conflict: "!" };
 interface Row {
   path: string;
@@ -57,7 +59,7 @@ export function Files() {
   const git = useWorkspace((s) => s.git[activePane(s)?.id ?? ""]);
   const front = useEditor((s) => s.files.find((one) => one.id === s.active[root])?.path);
   const [query, setQuery] = useState("");
-  const [found, setFound] = useState<string[] | null>(null);
+  const [found, setFound] = useState<Found[] | null>(null);
   const [here, setHere] = useState("");
   const list = useRef<HTMLDivElement>(null);
   const isHome = root === platform.home;
@@ -83,7 +85,7 @@ export function Files() {
   useEffect(() => {
     if (!query.trim() || !root) return setFound(null);
     let old = false;
-    const timer = setTimeout(() => void ipc.findFiles(root, query, 60).then((all) => !old && setFound(all), () => !old && setFound([])), 80);
+    const timer = setTimeout(() => void ipc.findFiles(root, query, MOST).then((all) => !old && setFound(all), () => !old && setFound([])), 80);
     return () => {
       old = true;
       clearTimeout(timer);
@@ -165,10 +167,14 @@ export function Files() {
   };
   const press = (row: Row) => {
     setHere(row.path);
-    if (row.isDir) unfold(root, row.path, !unfolded[root]?.includes(row.path));
+    // A folder that was looked for is shown in its place, open.
+    if (row.isDir && found) {
+      reveal(root, join(row.path, "x"));
+      setQuery("");
+    } else if (row.isDir) unfold(root, row.path, !unfolded[root]?.includes(row.path));
     else void open(root, row.path);
   };
-  const shown: Row[] = found?.map((path) => ({ path, name: baseName(path), isDir: false, level: 1, dim: false })) ?? rows;
+  const shown: Row[] = found?.map(({ path, isDir, ignored }) => ({ path, name: baseName(path), isDir, level: 1, dim: ignored })) ?? rows;
   const first = shown.some((one) => one.path === here) ? here : shown[0]?.path;
   const step = (to: Row | undefined) => {
     if (!to) return;
@@ -195,15 +201,15 @@ export function Files() {
           <input
             type="text"
             className="find-file"
-            placeholder={t("Buscar un archivo", "Find a file")}
-            aria-label={t("Buscar un archivo", "Find a file")}
+            placeholder={t("Buscar archivos y carpetas", "Find files and folders")}
+            aria-label={t("Buscar archivos y carpetas", "Find files and folders")}
             value={query}
             spellCheck={false}
             onChange={(e) => (setQuery(e.target.value), setHere(""))}
             onKeyDown={(e) => {
               if (e.key === "Escape" && query) setQuery("");
               else if (e.key === "ArrowDown") step(shown[0]);
-              else if (e.key === "Enter" && shown[0] && query) void open(root, shown[0].path);
+              else if (e.key === "Enter" && shown[0] && query) press(shown[0]);
               else return;
               e.preventDefault();
               e.stopPropagation();
@@ -218,7 +224,7 @@ export function Files() {
       )}
       <div ref={list} className="file-list tree" role="tree" aria-label={t(`Archivos de ${project.name}`, `Files of ${project.name}`)}>
         {problem && <p className="empty">{problem}</p>}
-        {!problem && shown.length === 0 && seen[at(root, "")] && <p className="empty">{found ? t("Ningún archivo se llama así.", "No file is called that.") : t("Esta carpeta está vacía.", "This folder is empty.")}</p>}
+        {!problem && shown.length === 0 && seen[at(root, "")] && <p className="empty">{found ? t("Nada se llama así en este proyecto.", "Nothing is called that in this project.") : t("Esta carpeta está vacía.", "This folder is empty.")}</p>}
         {shown.map((row, i) => {
           const isOpen = row.isDir && unfolded[root]?.includes(row.path);
           const state = row.isDir ? undefined : states.get(row.path);
@@ -246,26 +252,27 @@ export function Files() {
                   if (e.metaKey || e.ctrlKey || e.altKey) return;
                   if (e.key === "ArrowDown") step(shown[i + 1]);
                   else if (e.key === "ArrowUp") step(shown[i - 1]);
-                  else if (e.key === "ArrowRight" && row.isDir) isOpen ? step(shown[i + 1]) : unfold(root, row.path, true);
-                  else if (e.key === "ArrowLeft") isOpen ? unfold(root, row.path, false) : step(shown.find((one) => one.path === above(row.path)));
+                  else if (e.key === "ArrowRight" && row.isDir && !found) isOpen ? step(shown[i + 1]) : unfold(root, row.path, true);
+                  else if (e.key === "ArrowLeft" && !found) isOpen ? unfold(root, row.path, false) : step(shown.find((one) => one.path === above(row.path)));
                   else if (e.key === "F2") void rename(row);
                   else return;
                   e.preventDefault();
                 }}
               >
-                {row.isDir ? <ChevronRight size={14} className={isOpen ? "open" : ""} /> : <FileIcon size={14} />}
+                {row.isDir && found ? <Folder size={14} /> : row.isDir ? <ChevronRight size={14} className={isOpen ? "open" : ""} /> : <FileIcon size={14} />}
                 <span className="name">{row.name}</span>
                 {found && <small className="name">{above(row.path)}</small>}
                 {state && <small className="mark">{MARK[state]}</small>}
               </button>
               <span className="entry-tools">
-                <IconButton label={t(`Más acciones de ${row.name}`, `More actions for ${row.name}`)} tabIndex={-1} onClick={(e) => menuBelow(e.currentTarget, entries(row))}>
+                <IconButton label={t(`Más acciones de ${row.name}`, `More actions for ${row.name}`)} tabIndex={-1} onClick={(e) => void menuBelow(e.currentTarget, entries(row))}>
                   <Ellipsis size={14} />
                 </IconButton>
               </span>
             </div>
           );
         })}
+        {found && found.length >= MOST && <p className="empty">{t(`Se muestran los ${MOST} más parecidos. Escribe algo más para afinar.`, `These are the ${MOST} closest. Type more to narrow it down.`)}</p>}
       </div>
     </>
   );

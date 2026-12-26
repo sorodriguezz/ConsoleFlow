@@ -9,7 +9,7 @@ import { needsAnswer, useNotices } from "../state/attention";
 import { type Node, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
-import { activeTab, closePane, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
+import { canResume, activeTab, closePane, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
 import { type Block, termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { Button, Divider, IconButton } from "./bits";
@@ -176,8 +176,13 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
                       ? t("Terminó. El sistema no indicó cómo.", "Ended. The system did not say how.")
                       : t(`Terminó con el código ${view.exit.exitCode}.`, `Ended with code ${view.exit.exitCode}.`)}
           </span>
+          {(view.phase === "restored" || view.phase === "exited") && canResume(pane) && (
+            <Button kind="main" onClick={() => (view.phase === "restored" ? launch(pane, true, true) : void restartPane(id, true))}>
+              {t("Continuar la conversación", "Continue the conversation")}
+            </Button>
+          )}
           {view.phase === "queued" || view.phase === "restored" ? (
-            <Button onClick={() => launch(pane)}>{t("Iniciar", "Start")}</Button>
+            <Button onClick={() => launch(pane)}>{view.phase === "restored" && canResume(pane) ? t("Empezar otra", "Start a new one") : t("Iniciar", "Start")}</Button>
           ) : (
             <Button onClick={() => void restartPane(id)}>{t("Abrir de nuevo", "Open again")}</Button>
           )}
@@ -217,7 +222,7 @@ function Where({ pane, title }: { pane: Pane; title: string }) {
   const named = pane.agent !== null || pane.title !== null || (view.title !== "" && title === view.title);
   return (
     <>
-      <button type="button" className={`who ${agent ? "" : "shell"} ${asks ? "asks" : ""}`} aria-label={t("Abrir con otro shell", "Open with another shell")} title={`${pane.profile.name} · ${t("Abrir con otro shell", "Open with another shell")}`} onClick={(e) => menuBelow(e.currentTarget, profileEntries((profile) => void splitPane("row", { profile })))}>
+      <button type="button" className={`who ${agent ? "" : "shell"} ${asks ? "asks" : ""}`} aria-label={t("Abrir con otro shell", "Open with another shell")} title={`${pane.profile.name} · ${t("Abrir con otro shell", "Open with another shell")}`} onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => void splitPane("row", { profile })))}>
         <AgentMark agent={agent} size={15} />
       </button>
       {named && <strong>{title}</strong>}
@@ -226,7 +231,7 @@ function Where({ pane, title }: { pane: Pane; title: string }) {
         className="path"
         title={path}
         onClick={(e) =>
-          menuBelow(e.currentTarget, [
+          void menuBelow(e.currentTarget, [
             { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(path) },
             { label: showInFolder.name(), run: () => void showInFolder.run(path) },
             { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: path }) },

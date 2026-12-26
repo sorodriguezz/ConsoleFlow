@@ -82,6 +82,17 @@ export interface GitInfo {
   conflicts: number;
   worktree: boolean;
 }
+/** What a branch has done since it left the one it comes from. */
+export interface Work {
+  main: string | null;
+  base: string;
+  basePublished: boolean;
+  since: string;
+  commits: number;
+  behind: number;
+  files: Changed[];
+  remote: string | null;
+}
 export interface Changed {
   path: string;
   from: string | null;
@@ -127,6 +138,7 @@ export interface Cli {
 export interface AgentStatus {
   sessionId: string;
   runId: string;
+  conversation: string;
   state: "ready" | "working" | "waiting" | "failed" | "ended";
   task: string;
   since: number;
@@ -200,6 +212,12 @@ export interface PromptColors {
 /** A file or folder of a project's tree. */
 export interface Entry {
   name: string;
+  isDir: boolean;
+  ignored: boolean;
+}
+/** What a search finds: its path in the project. */
+export interface Found {
+  path: string;
   isDir: boolean;
   ignored: boolean;
 }

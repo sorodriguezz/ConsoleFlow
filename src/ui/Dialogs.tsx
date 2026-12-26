@@ -7,7 +7,8 @@ import { errorText, ipc } from "../lib/ipc";
 import { shortPath } from "../lib/platform";
 import { useGiven } from "../state/given";
 import { hasGit } from "../state/installed";
-import { settings } from "../state/settings";
+import { settings, useSettings } from "../state/settings";
+import { newerApp, newerOf, RELEASES } from "../state/versions";
 import {
   activePane, activeProject, busyAgents, type Dialog, detectAgents, focusPane, openDialog, openSaved, openTab, paneTitle, rootOf, splitPane, takesTask, toast, useWorkspace,
 } from "../state/workspace";
@@ -352,7 +353,7 @@ function LaunchAgent({ root }: { root?: string }) {
           <button key={cli.id} type="button" role="radio" aria-checked={cli.id === chosen?.id} onClick={() => setId(cli.id)}>
             <AgentMark agent={cli.id} size={18} />
             <b>{cli.name}</b>
-            <small>{cli.version ? (/\d+(\.\d+)+\S*/.exec(cli.version)?.[0] ?? cli.version) : asked ? t("versión desconocida", "unknown version") : "…"}</small>
+            <small>{cli.version ? (/\d+(\.\d+)+\S*/.exec(cli.version)?.[0] ?? cli.version) : asked ? t("versión desconocida", "unknown version") : "…"}{newerOf(cli.id, cli.version) && <em> {t(`hay ${newerOf(cli.id, cli.version)}`, `${newerOf(cli.id, cli.version)} is out`)}</em>}</small>
             <small>{cli.terminal === "hooks" ? t("Avisa cuando te necesita", "Tells when it needs you") : t("Se avisa cuando termina", "You are told when it ends")}</small>
           </button>
         ))}
@@ -401,10 +402,21 @@ function LaunchAgent({ root }: { root?: string }) {
 function About() {
   const [version, setVersion] = useState("");
   useEffect(() => void ipc.boot().then((boot) => setVersion(`${boot.version} · ${boot.os} ${boot.arch}`)), []);
+  const newer = useSettings((s) => newerApp(s.settings));
   return (
-    <Modal title="ConsoleFlow" className="small" onClose={close} footer={<Button kind="main" onClick={close}>{t("Cerrar", "Close")}</Button>}>
+    <Modal
+      title="ConsoleFlow"
+      className="small"
+      onClose={close}
+      footer={
+        <>
+          {newer && <Button onClick={() => void ipc.openExternal(RELEASES)}>{t(`Descargar ${newer}`, `Download ${newer}`)}</Button>}
+          <Button kind="main" onClick={close}>{t("Cerrar", "Close")}</Button>
+        </>
+      }
+    >
       <p>{version}</p>
-      <p className="dim">{t("Sin cuenta, sin telemetría y sin servidor propio. Esta versión no busca actualizaciones.", "No account, no telemetry and no server of its own. This version does not check for updates.")}</p>
+      <p className="dim">{t("Sin cuenta, sin telemetría y sin servidor propio.", "No account, no telemetry and no server of its own.")}</p>
     </Modal>
   );
 }

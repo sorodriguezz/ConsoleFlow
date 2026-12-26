@@ -11,9 +11,15 @@ simulado demuestra que ConsoleFlow cumple su parte, no que el producto real resp
 | Recibe la primera tarea | sí | sí | sí | — | — | — |
 | Avisos de permiso con identificador, en terminal | sí, por hooks | no | no | no | no | no |
 | Qué hace y qué archivos cambió | sí | no | no | no | no | no |
+| Continuar la conversación al reabrir | la misma | la última de la carpeta | la última | la última | la última | no |
+| Avisar de una versión nueva | sí | sí | sí | sí | sí | no |
 | Límites de la suscripción | sí | sí | no los publica | sí | no los publica | no |
 | Actividad (tokens y tiempo) | sí | sí | no | no | no | no |
-| Probado con | simulado; el real, solo límites, registros y cómo lee lo adjunto | el real, solo límites y registros | sin probar | el real, solo límites | sin instalar | — |
+| Probado con (hasta 0.1.1) | simulado; el real, solo límites, registros y cómo lee lo adjunto | el real, solo límites y registros | sin probar | el real, solo límites | sin instalar | — |
+
+Continuar se probó con un Claude simulado; las opciones de los reales se leyeron en su ayuda (Claude Code 2.1.358, Codex
+0.180.0, OpenCode 2.6.7 y Antigravity 1.6.4), y las de Gemini no, porque no está instalado aquí. De dónde sale cada versión
+sí se comprobó con las respuestas reales.
 
 Lo que falta por probar con los programas reales está en [PRUEBAS-MANUALES.md](PRUEBAS-MANUALES.md): requiere usar tus
 cuentas.

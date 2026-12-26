@@ -32,6 +32,7 @@ export const ipc = {
   termClose: (id: string) => invoke<void>("term_close", { id }),
   termForeground: (id: string) => invoke<{ name: string; isShell: boolean } | null>("term_foreground", { id }),
   termStats: () => invoke<{ id: string; pid: number | null; pending: number; unacked: number; read: number }[]>("term_stats"),
+  termPorts: () => invoke<Record<string, number[]>>("term_ports"),
   quotePaths: (program: string, paths: string[]) => invoke<string>("quote_paths", { program, paths }),
 
   projectFor: (path: string) => invoke<C.Project>("project_for", { path }),
@@ -59,7 +60,8 @@ export const ipc = {
   gitToolCancel: () => invoke<void>("git_tool_cancel"),
   gitToolRemove: () => invoke<void>("git_tool_remove"),
   gitStatus: (path: string) => invoke<[C.GitInfo, C.Changed[]] | null>("git_status", { path }),
-  gitDiff: (root: string, path: string, from: string | null) => invoke<C.FileDiff>("git_diff", { root, path, from }),
+  /** Against the last commit, or against the one `since` says. */
+  gitDiff: (root: string, path: string, from: string | null, since: string | null = null) => invoke<C.FileDiff>("git_diff", { root, path, from, since }),
   gitStage: (root: string, paths: string[], on: boolean) => invoke<void>("git_stage", { root, paths, on }),
   gitDiscard: (root: string, path: string) => invoke<void>("git_discard", { root, path }),
   gitCommit: (root: string, message: string, all: boolean) => invoke<void>("git_commit", { root, message, all }),
@@ -68,8 +70,12 @@ export const ipc = {
   gitSwitch: (root: string, branch: string, create: boolean) => invoke<void>("git_switch", { root, branch, create }),
   gitWorktrees: (path: string) => invoke<{ path: string; branch: string }[]>("git_worktrees", { path }),
   gitWorktreeAdd: (path: string, branch: string) => invoke<{ path: string; branch: string }>("git_worktree_add", { path, branch }),
+  gitWork: (root: string) => invoke<C.Work | null>("git_work", { root }),
+  gitMerge: (root: string) => invoke<void>("git_merge", { root }),
+  /** Whether its branch went with it. */
+  gitWorktreeRemove: (root: string) => invoke<boolean>("git_worktree_remove", { root }),
   resolvePath: (cwd: string, text: string) => invoke<{ path: string; isDir: boolean; line: number | null } | null>("resolve_path", { cwd, text }),
-  findFiles: (root: string, query: string, limit = 12) => invoke<string[]>("find_files", { root, query, limit }),
+  findFiles: (root: string, query: string, limit: number) => invoke<C.Found[]>("find_files", { root, query, limit }),
 
   listFolder: (root: string, path: string) => invoke<C.Entry[]>("list_folder", { root, path }),
   /** Null when it is still what it was at `unless`. */
@@ -92,6 +98,8 @@ export const ipc = {
   noticeReport: (source: C.Source, kind: C.NoticeKind, certainty: C.Certainty, title: string, blockId: string | null) =>
     invoke<C.Notice | null>("notice_report", { source, kind, certainty, title, blockId }),
   noticeDismiss: (id: string) => invoke<void>("notice_dismiss", { id }),
+  /** One that is over, or all of them and the news. What asks for something stays. */
+  noticesClear: (id: string | null = null) => invoke<void>("notices_clear", { id }),
   noticesSeen: (sessionId: string) => invoke<void>("notices_seen", { sessionId }),
 
   plansRead: (ids: string[] | null) => invoke<C.Plan[]>("plans_read", { ids }),
@@ -101,6 +109,7 @@ export const ipc = {
     return invoke<C.UsageRow[]>("usage_rows", { read, progress });
   },
   usageForget: () => invoke<void>("usage_forget"),
+  versionsLatest: (ids: string[]) => invoke<Record<string, string>>("versions_latest", { ids }),
   agentsDetect: (versions: boolean) => invoke<C.Cli[]>("agents_detect", { versions }),
 };
 

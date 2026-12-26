@@ -31,6 +31,10 @@ export interface Settings {
   shell: string;
   profiles: Profile[];
   localOnly: boolean;
+  /** Asks once a day which are the latest versions of this app and of the agents that are here. */
+  checkVersions: boolean;
+  /** What was answered, when, and which ones were already told. */
+  versions: { at: number; latest: Record<string, string>; told: Record<string, string> };
   keys: Partial<Record<Action, string>>;
   longCommandSeconds: number;
   notify: boolean;
@@ -63,7 +67,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  language: "auto",
+  language: "en",
   theme: "system",
   accent: "blue",
   highContrast: false,
@@ -85,6 +89,8 @@ export const DEFAULTS: Settings = {
   shell: "",
   profiles: [],
   localOnly: false,
+  checkVersions: true,
+  versions: { at: 0, latest: {}, told: {} },
   keys: {},
   longCommandSeconds: 15,
   notify: true,
@@ -164,6 +170,7 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   ) as Partial<Settings>;
   const merged = { ...DEFAULTS, ...known };
   merged.prompt = { ...DEFAULTS.prompt, ...merged.prompt };
+  merged.versions = { ...DEFAULTS.versions, ...merged.versions };
   merged.quiet = { ...DEFAULTS.quiet, ...merged.quiet };
   setLanguage(merged.language, locale);
   useSettings.setState({ settings: merged });

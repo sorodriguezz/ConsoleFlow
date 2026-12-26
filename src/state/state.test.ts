@@ -4,9 +4,11 @@ import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, 
 
 vi.mock("./workspace", () => ({ listeners: {}, useWorkspace: { getState: () => ({}) } }));
 vi.mock("./settings", () => ({ settings: () => ({}), useSettings: { getState: () => ({}) } }));
+const { setLanguage } = await import("../lib/i18n");
 const { describe: say, detailOf, isQuiet, notificationText, pendingOf } = await import("./attention");
 const { mayKeep } = await import("./history");
 
+setLanguage("es", null);
 const pane = (id: string): Node => ({ type: "pane", pane: id });
 
 describe("splits", () => {

@@ -299,6 +299,13 @@ pub async fn term_stats(terminals: State<'_, Arc<Terminals>>) -> Result<Vec<term
     Ok(terminals.stats())
 }
 
+/// What each of these sessions listens on.
+#[tauri::command]
+pub async fn term_ports(terminals: State<'_, Arc<Terminals>>) -> Result<HashMap<String, Vec<u16>>> {
+    let sessions: Vec<_> = terminals.stats().into_iter().filter_map(|one| Some((one.id, one.pid?))).collect();
+    away(move || Ok(crate::ports::of(&sessions))).await
+}
+
 /// The paths as that program reads them, or an error naming what cannot be typed safely.
 #[tauri::command]
 pub async fn quote_paths(program: String, paths: Vec<String>) -> Result<String> {
@@ -464,8 +471,13 @@ pub async fn git_status(path: String) -> Result<Option<(git::GitInfo, Vec<git::C
 }
 
 #[tauri::command]
-pub async fn git_diff(root: String, path: String, from: Option<String>) -> Result<git::FileDiff> {
-    away(move || git::diff(Path::new(&root), &path, from.as_deref())).await
+pub async fn git_diff(
+    root: String,
+    path: String,
+    from: Option<String>,
+    since: Option<String>,
+) -> Result<git::FileDiff> {
+    away(move || git::diff(Path::new(&root), &path, from.as_deref(), since.as_deref())).await
 }
 
 /// The hooks of a repository look for their programs where the user's shell does.
@@ -522,6 +534,23 @@ pub async fn git_worktree_add(path: String, branch: String) -> Result<git::Workt
     away(move || git::add_worktree(Path::new(&path), &branch)).await
 }
 
+/// What a branch has that the one it comes from does not.
+#[tauri::command]
+pub async fn git_work(root: String) -> Result<Option<git::Work>> {
+    away(move || git::work(Path::new(&root))).await
+}
+
+#[tauri::command]
+pub async fn git_merge(root: String) -> Result<()> {
+    with_git(root, git::merge).await
+}
+
+/// The copy goes away; its branch, only when nothing of it would be lost. Says whether it did.
+#[tauri::command]
+pub async fn git_worktree_remove(root: String) -> Result<bool> {
+    away(move || git::remove_worktree(Path::new(&root))).await
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Found {
@@ -562,40 +591,10 @@ fn resolve(cwd: &str, text: &str) -> Option<Found> {
     at(name).map(|path| done(path, line))
 }
 
-/// Files of the project whose path has these letters in this order, for `@`. Honours `.gitignore`.
+/// What there is in the project whose path has these letters in this order.
 #[tauri::command]
-pub async fn find_files(root: String, query: String, limit: usize) -> Result<Vec<String>> {
-    away(move || {
-        let wanted: Vec<char> = query.to_lowercase().chars().filter(|c| !c.is_whitespace()).collect();
-        let mut found: Vec<(usize, String)> = vec![];
-        for entry in ignore::WalkBuilder::new(&root).max_depth(Some(12)).build().flatten().take(60_000) {
-            if !entry.file_type().is_some_and(|t| t.is_file()) {
-                continue;
-            }
-            let Ok(path) = entry.path().strip_prefix(&root) else { continue };
-            let path = path.to_string_lossy().replace('\\', "/");
-            let low = path.to_lowercase();
-            let mut letters = low.chars();
-            if !wanted.iter().all(|c| letters.any(|l| l == *c)) {
-                continue;
-            }
-            let name = low.rsplit('/').next().unwrap_or(&low);
-            let text: String = wanted.iter().collect();
-            let rank = if name.starts_with(&text) {
-                0
-            } else if name.contains(&text) {
-                1
-            } else if low.contains(&text) {
-                2
-            } else {
-                3
-            };
-            found.push((rank * 10_000 + path.len(), path));
-        }
-        found.sort();
-        Ok(found.into_iter().take(limit).map(|(_, path)| path).collect())
-    })
-    .await
+pub async fn find_files(root: String, query: String, limit: usize) -> Result<Vec<files::Found>> {
+    away(move || Ok(files::find(Path::new(&root), &query, limit))).await
 }
 
 /// The folder of a project the user opened: the page cannot name another one.
@@ -739,6 +738,15 @@ pub async fn notices_seen(attention: State<'_, Arc<Attention>>, session_id: Stri
     Ok(())
 }
 
+/// One of the past ones, or all of them and the news that ask for nothing.
+#[tauri::command]
+pub async fn notices_clear(attention: State<'_, Arc<Attention>>, id: Option<String>) -> Result<()> {
+    for gone in attention.clear(id.as_deref()) {
+        crate::notify::clear(&gone);
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Agents and what they use
 
@@ -754,6 +762,16 @@ fn lock<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 pub async fn agents_detect(db: State<'_, Db>, versions: bool) -> Result<Vec<agents::Cli>> {
     let (chosen, custom) = own_agents(&db);
     Ok(agents::detect(&chosen, &custom, versions).await)
+}
+
+/// The latest version of each one asked for: `app`, or an agent that is here.
+#[tauri::command]
+pub async fn versions_latest(app: AppHandle, ids: Vec<String>) -> Result<HashMap<String, String>> {
+    let net = app.state::<Arc<Net>>().inner().clone();
+    if net.local_only() {
+        return Err(net::LOCAL_ONLY.into());
+    }
+    Ok(crate::versions::latest(&net, &ids).await)
 }
 
 /// How much of each subscription is used. Asks only the ones named, or every one that is installed.

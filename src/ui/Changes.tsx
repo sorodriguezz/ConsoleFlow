@@ -7,14 +7,16 @@ import { errorText, ipc } from "../lib/ipc";
 import { isMac } from "../lib/platform";
 import { fileError, openInEditor } from "../state/editor";
 import { gitProblem } from "../state/git";
+import { clearReview, reviewText, useReview } from "../state/review";
 import { activePane, askText, confirm, refreshAllGit, refreshGit, toast, useWorkspace } from "../state/workspace";
 import { Button, IconButton } from "./bits";
-import { Diff, Lines } from "./Diff";
+import { Diff, isThere, Lines, Said } from "./Diff";
 import { canTell, tellAgent } from "./files";
 import { AgentMark } from "./Marks";
-import { menuBelow } from "./Menu";
+import { type Entry, menuBelow } from "./Menu";
+import { Work } from "./Work";
 
-const STATE: Record<Changed["state"], () => string> = {
+export const STATE: Record<Changed["state"], () => string> = {
   added: () => t("nuevo", "added"),
   modified: () => t("modificado", "modified"),
   deleted: () => t("borrado", "deleted"),
@@ -115,9 +117,11 @@ export function Changes() {
   return (
     <div className="git">
       <Branch info={git.info} busy={busy} act={act} />
+      <Review root={root} />
       {git.files.length > 0 && <Commit key={root} root={root} staged={staged.length} conflicts={git.info.conflicts} busy={busy} act={act} />}
       {problem && <pre className="problem" role="alert">{problem}</pre>}
       {git.files.length === 0 && <p className="empty">{t("No hay cambios desde la última confirmación.", "Nothing has changed since the last commit.")}</p>}
+      <Work key={`work ${root}`} info={git.info} busy={busy} act={act} />
       {list(t("Preparados", "Staged"), staged, true)}
       {list(t("Cambios", "Changes"), rest, false)}
       <Turns projectId={pane?.projectId} onOpen={(path) => setOpen(`false ${path}`)} />
@@ -125,40 +129,57 @@ export function Changes() {
   );
 }
 
-type Act = (what: string, run: () => Promise<void>) => Promise<boolean>;
+export type Act = (what: string, run: () => Promise<void>) => Promise<boolean>;
 
 /** The branch, and what goes to and comes from the server. */
 function Branch({ info, busy, act }: { info: GitInfo; busy: string | null; act: Act }) {
   const { root } = info;
-  const choose = async (button: HTMLElement) => {
+  const branches = async (): Promise<Entry[]> => {
     const all = await ipc.gitBranches(root).catch(() => []);
     const create = async () => {
       const name = await askText({ title: t("Nueva rama", "New branch"), label: t("Nombre", "Name"), value: "", action: t("Crear", "Create") });
       if (name?.trim()) await act("switch", () => ipc.gitSwitch(root, name.trim(), true));
     };
-    menuBelow(button, [
+    return [
       { label: t("Nueva rama…", "New branch…"), run: () => void create() },
-      { label: t("Buscar novedades en el servidor", "Look for news on the server"), run: () => void act("fetch", () => ipc.gitSync(root, "fetch")) },
+      { label: t("Ver si hay algo nuevo en el servidor", "See whether the server has anything new"), run: () => void act("fetch", () => ipc.gitSync(root, "fetch")) },
       "-",
       ...all.slice(0, 40).map((name) => ({ label: name, checked: name === info.branch, run: () => void (name !== info.branch && act("switch", () => ipc.gitSwitch(root, name, false))) })),
-    ]);
+    ];
   };
-  const push = info.upstream ? t("Subir al servidor", "Push to the server") : t("Publicar esta rama", "Publish this branch");
+  const where = info.upstream ?? t("el servidor", "the server");
+  const pull = t(`Trae a este equipo lo que otros subieron a ${where} (git pull)`, `Brings here what others pushed to ${where} (git pull)`);
+  const push = info.upstream
+    ? t(`Envía tus confirmaciones a ${where}, para que las vean los demás (git push)`, `Sends your commits to ${where}, for the others to see (git push)`)
+    : t("Envía esta rama al servidor por primera vez (git push)", "Sends this branch to the server for the first time (git push)");
+  const commits = (n: number) => t(n === 1 ? "1 confirmación" : `${n} confirmaciones`, count(n, "commit"));
+  /** The same as the numbers of the buttons, in words. */
+  const state = info.detached
+    ? ""
+    : !info.upstream
+      ? t("Esta rama solo está en este equipo.", "This branch is only on this computer.")
+      : [
+          info.ahead > 0 && t(`${commits(info.ahead)} sin subir`, `${commits(info.ahead)} to push`),
+          info.behind > 0 && t(`${commits(info.behind)} por bajar`, `${commits(info.behind)} to pull`),
+        ].filter(Boolean).join(" · ") || t(`Al día con ${where}`, `Up to date with ${where}`);
   return (
-    <div className="git-branch">
-      <button type="button" className="branch" title={t("Cambiar de rama", "Change branch")} disabled={busy !== null} onClick={(e) => void choose(e.currentTarget)}>
-        <GitBranch size={13} />
-        <span>{info.branch}</span>
-        <ChevronDown size={12} />
-      </button>
-      <span className="spacer" />
-      <Button kind="quiet" title={t("Bajar del servidor", "Pull from the server")} disabled={busy !== null || !info.upstream} onClick={() => void act("pull", () => ipc.gitSync(root, "pull"))}>
-        <ArrowDown size={13} className={busy === "pull" || busy === "fetch" ? "pulse" : ""} /> {t("Bajar", "Pull")} {info.behind > 0 && <b>{info.behind}</b>}
-      </Button>
-      <Button kind="quiet" title={push} disabled={busy !== null || info.detached} onClick={() => void act("push", () => ipc.gitSync(root, "push")).then((done) => done && toast(t(`${info.branch} está en el servidor.`, `${info.branch} is on the server.`)))}>
-        <ArrowUp size={13} className={busy === "push" ? "pulse" : ""} /> {info.upstream ? t("Subir", "Push") : t("Publicar", "Publish")} {info.ahead > 0 && <b>{info.ahead}</b>}
-      </Button>
-    </div>
+    <>
+      <div className="git-branch">
+        <button type="button" className="branch" title={t("Cambiar de rama", "Change branch")} disabled={busy !== null} onClick={(e) => void menuBelow(e.currentTarget, branches)}>
+          <GitBranch size={13} />
+          <span>{info.branch}</span>
+          <ChevronDown size={12} />
+        </button>
+        <span className="spacer" />
+        <Button kind="quiet" title={pull} disabled={busy !== null || !info.upstream} onClick={() => void act("pull", () => ipc.gitSync(root, "pull"))}>
+          <ArrowDown size={13} className={busy === "pull" || busy === "fetch" ? "pulse" : ""} /> {t("Bajar", "Pull")} {info.behind > 0 && <b>{info.behind}</b>}
+        </Button>
+        <Button kind="quiet" title={push} disabled={busy !== null || info.detached} onClick={() => void act("push", () => ipc.gitSync(root, "push")).then((done) => done && toast(t(`${info.branch} está en el servidor.`, `${info.branch} is on the server.`)))}>
+          <ArrowUp size={13} className={busy === "push" ? "pulse" : ""} /> {info.upstream ? t("Subir", "Push") : t("Publicar", "Publish")} {info.ahead > 0 && <b>{info.ahead}</b>}
+        </Button>
+      </div>
+      {state && <p className="git-state" title={info.upstream ? t("Según la última vez que se preguntó al servidor", "As of the last time the server was asked") : undefined}>{state}</p>}
+    </>
   );
 }
 
@@ -198,15 +219,34 @@ function Commit({ root, staged, conflicts, busy, act }: { root: string; staged: 
   );
 }
 
-function Change({ root, file }: { root: string; file: Changed }) {
+/** What was said about the lines, on its way to the agent. */
+function Review({ root }: { root: string }) {
+  const all = useReview((s) => s.all);
+  const mine = all.filter((one) => one.root === root);
+  if (mine.length === 0) return null;
+  return (
+    <div className="review">
+      <span>{count(mine.length, t("comentario", "comment"))}</span>
+      <Button kind="quiet" onClick={() => clearReview(root)}>
+        {t("Borrar", "Delete")}
+      </Button>
+      <Button kind="main" title={t("Los deja escritos en su mensaje, sin enviarlo", "Leaves them written in its message, without sending it")} onClick={() => tellAgent(reviewText(mine)) && clearReview(root)}>
+        {t("Pasar al agente", "Give to the agent")}
+      </Button>
+    </div>
+  );
+}
+
+export function Change({ root, file, since = null }: { root: string; file: Changed; since?: string | null }) {
+  const said = useReview((s) => s.all);
   const [diff, setDiff] = useState<FileDiff | string | null>(null);
   useEffect(() => {
     let old = false;
-    ipc.gitDiff(root, file.path, file.from).then((found) => !old && setDiff(found), (error) => !old && setDiff(errorText(error)));
+    ipc.gitDiff(root, file.path, file.from, since).then((found) => !old && setDiff(found), (error) => !old && setDiff(errorText(error)));
     return () => {
       old = true;
     };
-  }, [root, file]);
+  }, [root, file, since]);
   if (diff === null) return null;
   const why = typeof diff === "string" ? diff : diff.binary ? t("Es un archivo binario.", "It is a binary file.") : diff.tooBig ? t("Es demasiado grande para compararlo aquí.", "It is too big to compare here.") : null;
   if (why !== null || typeof diff === "string")
@@ -215,10 +255,12 @@ function Change({ root, file }: { root: string; file: Changed }) {
         <p className="dim">{why}</p>
       </div>
     );
+  const mine = said.filter((one) => one.root === root && one.path === file.path);
   const tell = () => tellAgent(`--- ${file.from ?? file.path}\n+++ ${file.path}\n${diff.hunks.map((h) => `@@ -${h.oldStart} +${h.newStart} @@\n${h.lines.join("\n")}`).join("\n")}\n`);
   return (
     <div className="change">
-      <Diff hunks={diff.hunks} />
+      <Diff hunks={diff.hunks} about={canTell() ? { root, path: file.path } : undefined} remarks={mine} />
+      {mine.filter((one) => !isThere(one, diff.hunks)).map((one) => <Said key={one.id} one={one} where={t(`Línea ${one.line}, que ya cambió. `, `Line ${one.line}, which has changed. `)} />)}
       {file.state !== "deleted" && (
         <Button kind="quiet" onClick={() => void openInEditor(root, file.path, diff.hunks[0]?.newStart ?? null).catch((error) => toast(fileError(error, file.path)))}>
           {t("Abrir en el editor", "Open in the editor")}

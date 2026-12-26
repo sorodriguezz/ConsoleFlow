@@ -32,6 +32,8 @@ export class App {
   readonly browser: string[] = [];
 
   readonly profile: string;
+  /** The language it opened in, before the suite chose its own. */
+  opened = "";
 
   constructor(profile: string, env: Record<string, string> = {}) {
     this.profile = profile;
@@ -96,6 +98,12 @@ export class App {
   snapshot = (path: string) => this.ask<null>("snapshot", { path });
   /** The right button through the system, at a point of the page (macOS). */
   rightClick = (x: number, y: number) => this.ask<{ emptied: number; menu: boolean }>("right_click", { x, y });
+  /** Keys pressed for real, through AppKit and the input methods (macOS): the code of each and its letters. */
+  keys = (keys: [number, string][]) => this.ask<null>("keys", { keys });
+  /** What the system does when it completes or corrects a word that was typed (macOS). */
+  replace = (text: string, from: number, length: number) => this.ask<null>("replace", { text, from, length });
+  /** What the system leaves without deciding: what it offers to go on with, in grey, or a letter being made (macOS). */
+  mark = (text: string, offered = true) => this.ask<null>("mark", { text, offered });
   resize = (width: number, height: number) => this.ask<null>("resize", { width, height });
 
   /** Hears the backend's events from here, through a listener of the page's. */
@@ -235,6 +243,7 @@ export async function launch(profile = newProfile(), env?: Record<string, string
   running.add(app);
   await Promise.race([app.ready, new Promise((_, reject) => setTimeout(() => reject(new Error(`the app did not start\n${app.stderr}`)), 20_000))]);
   await app.until("the window to be ready", () => document.querySelector("header") !== null, undefined, 20_000);
+  app.opened = await app.eval(() => document.documentElement.lang);
   // The suites speak the language the app was written in, whatever the machine speaks.
   await app.eval(() => {
     const { setLanguage, settings } = (window as unknown as { __cf: { setLanguage: (language: string, locale: string) => string; settings: { getState: () => { set: (key: string, value: string) => void } } } }).__cf;
@@ -242,11 +251,11 @@ export async function launch(profile = newProfile(), env?: Record<string, string
     settings.getState().set("language", "es");
     // The window takes the keyboard when it opens: what whoever is at the machine was typing does not
     // go into the shells of the suite. The keys of the suite are never "trusted".
-    const w = window as unknown as { __strangers: number };
+    const w = window as unknown as { __strangers: number; __own?: boolean };
     w.__strangers = 0;
     for (const type of ["keydown", "keypress", "keyup"])
       window.addEventListener(type, (event) => {
-        if (!event.isTrusted) return;
+        if (!event.isTrusted || w.__own) return;
         w.__strangers++;
         event.preventDefault();
         event.stopImmediatePropagation();

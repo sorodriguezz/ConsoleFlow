@@ -1,0 +1,88 @@
+# Desarrollo
+
+Cómo se compila, se prueba y se publica ConsoleFlow. Qué ofrece está en el [README](../README.md).
+
+## Preparar y probar
+
+Hace falta Node 22.12 o posterior, pnpm 12 y Rust estable. En Linux, además, los paquetes que instala
+[`scripts/linux.Dockerfile`](../scripts/linux.Dockerfile).
+
+```sh
+pnpm install --frozen-lockfile
+pnpm tauri dev            # abre la aplicación y recarga la interfaz
+
+pnpm typecheck
+pnpm test                 # interfaz
+pnpm test:rust            # terminales y procesos reales, permisos, archivos, Git
+pnpm clippy && pnpm fmt:check && pnpm notices:check
+
+pnpm desktop:build        # la aplicación con el puente de pruebas
+pnpm test:desktop         # la aplicación de verdad, manejada desde fuera
+pnpm pictures             # las imágenes del README
+```
+
+Las pruebas usan un perfil aparte, sin tus datos ni tu historial.
+
+### Empaquetar
+
+```sh
+scripts/build-mac.sh aarch64-apple-darwin --bundles app,dmg       # Mac con Apple Silicon; x86_64-apple-darwin, con Intel
+pnpm tauri build --bundles nsis                                   # en Windows, para ese equipo
+pnpm artifacts aarch64-apple-darwin                               # los reúne en artifacts/ con su suma
+pnpm smoke <ejecutable>                                           # abre, guarda, cierra y vuelve a abrir
+pnpm linux arm64                                                  # paquetes de Linux, con Docker
+```
+
+Para publicar, sube a `main` con una versión nueva en `package.json` y la misma en `src-tauri/Cargo.toml` (una prueba lo comprueba): GitHub verifica, compila los cuatro instaladores y los
+publica, solo si todo pasa. Los de Linux salen al lanzar `build.yml` a mano. Para que el sistema no pregunte hacen falta una cuenta de Apple Developer (firma y notarización) y un certificado de firma en Windows.
+
+### Medir
+
+```sh
+pnpm desktop:build:release
+pnpm bench                # o una parte: start, keys, request, stress, idle
+```
+
+El método, los resultados y cómo compararla con Warp están en [RENDIMIENTO.md](RENDIMIENTO.md).
+
+## Plataformas
+
+ConsoleFlow es para macOS y Windows, en ARM y en Intel/AMD.
+
+| | Se instala y abre | Terminal | Se ve bien | Notificaciones |
+|---|---|---|---|---|
+| macOS ARM64 | sí, en un M4 con macOS 27.3 | probada | sí, en la pantalla real | pendiente |
+| macOS x86_64 | sí, en un Mac con Intel de GitHub | pendiente | pendiente | pendiente |
+| Windows x86_64 | sí, en un Windows Server 2025 de GitHub | probada ahí, sin nadie delante | pendiente | pendiente |
+| Windows ARM64 | sí, en un Windows 11 de GitHub | probada ahí, sin nadie delante | pendiente | pendiente |
+
+Los instaladores se hacen en GitHub Actions, cada uno en su propia arquitectura, y antes de publicarse se instalan y se abren.
+En Windows se prueban PowerShell 7 y 5.1, cmd, Git Bash, el editor, Git y los permisos de un agente simulado; falta usarla en
+un equipo de verdad. También hay paquetes de Linux, que se prueban pero no se publican.
+
+Las notificaciones nativas están hechas, pero hay que pulsar una en un equipo real para darlas por probadas.
+
+Qué puede hacer cada agente, y con qué se probó, está en [CAPACIDADES.md](CAPACIDADES.md).
+
+## Límites conocidos
+
+- Que un agente está trabajando se sabe por el indicador que gira en su pantalla o en su título; si un programa no lo
+  tiene o lo cambia, no se ve. De sus permisos y de lo que cambian solo avisa Claude Code, y solo si lo abres con «Nuevo
+  agente».
+- Subir y bajar usan la sesión de Git que ya tengas en el equipo. Si el servidor pide una contraseña, hazlo una vez en la
+  terminal. «Bajar» solo avanza: si las dos partes cambiaron, se resuelve en la terminal.
+- Quitar una miniatura no borra lo escrito: la ruta se borra en la terminal, como cualquier texto.
+- El prompt se acorta para caber, pero uno ya dibujado no se rehace al estrechar la ventana.
+- En reposo y con el teclado en la terminal gasta entre 1,4 % y 3,2 % de un núcleo; la meta era menos de 1 %. Sin el teclado, casi
+  cero ([RENDIMIENTO.md](RENDIMIENTO.md)).
+- Al cerrar la aplicación terminan sus procesos. No hay reconexión: lo que se retoma es la conversación del agente.
+- El editor crea, cambia y renombra archivos, pero no los borra. Abre texto de hasta 5 MB.
+- De un DOCX se ven el texto y las tablas, no el diseño.
+- En SSH y en contenedores no hay marcas por comando, salvo que ese shell las emita.
+- Los permisos de los agentes se probaron con un programa simulado. Falta probarlos con los reales:
+  [guía](PRUEBAS-MANUALES.md).
+
+## Más
+
+- [Decisiones de arquitectura](DECISIONES.md)
+- [Dependencias](DEPENDENCIAS.md) y [sus licencias](../THIRD-PARTY-NOTICES.md)

@@ -61,6 +61,23 @@ it.runIf(mac)("in full screen the tabs take the room of the window's buttons, an
   await say(false);
   await eventually("the room given back", async () => (await left()) >= 80);
 });
+it("opens in English, whatever the computer speaks, until another language is chosen", () => {
+  expect(app.opened).toBe("en");
+});
+it.skipIf(process.platform === "win32")("the sidebar says the branch, what each one did last and where it listens", async () => {
+  const id = await front(app);
+  const row = () => app.eval(() => ({ name: document.querySelector(".session.active .name")?.textContent, says: document.querySelector(".session.active .says")?.textContent, since: document.querySelector(".session.active .since")?.textContent }));
+  await app.type("false\r", id);
+  await eventually("what it did last", async () => (await row()).says === "false");
+  expect((await row()).since).toBe("error 1");
+  expect((await row()).name).not.toBe("false");
+  await app.type(`${JSON.stringify(process.execPath)} -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>console.log("en el",s.address().port))'\r`, id);
+  await app.shows(/en el \d+/, id);
+  const port = /en el (\d+)/.exec((await app.screen(id)).split("\n").filter((line) => /^en el/.test(line)).at(-1)!)![1];
+  await eventually("its port", async () => (await row()).since?.includes(`:${port}`), 15_000);
+  await app.type("\u0003", id);
+  await eventually("it gone", async () => !(await row()).since?.includes(`:${port}`), 40_000);
+}, 70_000);
 it("a session has its buttons in the sidebar: more actions, a name and closing", async () => {
   const button = (label: RegExp) => app.eval((source) => { const one = [...document.querySelectorAll<HTMLElement>(".sidebar-list .entry-tools button")].filter((one) => new RegExp(source).test(one.getAttribute("aria-label") ?? "")).at(-1)!; const shown = Number(getComputedStyle(one.parentElement!).opacity); one.click(); return shown; }, label.source);
   const sessions = () => app.eval(() => [...document.querySelectorAll(".sidebar .session .name")].map((one) => one.textContent));

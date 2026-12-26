@@ -72,11 +72,12 @@ export async function attachFiles(pane: Pane, files: File[], origin = "pasted") 
 export const canTell = () => hasAgents() || agentPane() !== undefined;
 const needsAgent = () => toast(t("No hay ningún agente abierto en este proyecto.", "No agent is open in this project."), { label: t("Nuevo agente", "New agent"), run: () => openDialog({ type: "agent" }) });
 /** A piece of text put in the message to the agent, for the user to go on writing and send it. */
-export function tellAgent(text: string) {
+export function tellAgent(text: string): boolean {
   const pane = agentPane();
-  if (!pane) return needsAgent();
-  if (!terms.get(pane.id)?.draft(`${text.trimEnd()} `)) return toast(t("Ese agente todavía no está listo para recibirlo.", "That agent is not ready to take it yet."));
+  if (!pane) return (needsAgent(), false);
+  if (!terms.get(pane.id)?.draft(`${text.trimEnd()} `)) return (toast(t("Ese agente todavía no está listo para recibirlo.", "That agent is not ready to take it yet.")), false);
   focusPane(pane.id);
+  return true;
 }
 export function giveAgent(paths: string[]) {
   const pane = agentPane();

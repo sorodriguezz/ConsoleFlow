@@ -161,8 +161,8 @@ pub fn status(dir: &Path) -> Result<(GitInfo, Vec<Changed>), String> {
     Ok((info, files))
 }
 
-/// A file as it was in the last commit against how it is now.
-pub fn diff(root: &Path, path: &str, from: Option<&str>) -> Result<FileDiff, String> {
+/// A file as it was in the last commit, or in the one `since` says, against how it is now.
+pub fn diff(root: &Path, path: &str, from: Option<&str>, since: Option<&str>) -> Result<FileDiff, String> {
     let file = root.join(path);
     if Path::new(path).components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
         return Err("outside the project".into());
@@ -179,7 +179,11 @@ pub fn diff(root: &Path, path: &str, from: Option<&str>) -> Result<FileDiff, Str
         Ok(_) => std::fs::read(&file).map_err(|e| e.to_string())?,
         Err(_) => vec![],
     };
-    let old = git(root, &["show", &format!("HEAD:{}", from.unwrap_or(path))]).unwrap_or_default();
+    let since = since.unwrap_or("HEAD");
+    if since != "HEAD" && !since.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("that is not a commit".into());
+    }
+    let old = git(root, &["show", &format!("{since}:{}", from.unwrap_or(path))]).unwrap_or_default();
     result.too_big = old.len() > MAX_DIFF;
     result.binary = old.contains(&0) || new.contains(&0);
     if !result.binary && !result.too_big {
@@ -310,6 +314,151 @@ pub fn add_worktree(dir: &Path, branch: &str) -> Result<Worktree, String> {
     Ok(Worktree { path: text, branch: branch.into() })
 }
 
+/// What a branch has done since it left the one it comes from.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Work {
+    /// The main copy of the project, when this one is apart.
+    pub main: Option<String>,
+    /// The branch it would go back to.
+    pub base: String,
+    /// The server has that branch too.
+    pub base_published: bool,
+    /// The commit where they parted.
+    pub since: String,
+    pub commits: u32,
+    /// What the other one did meanwhile.
+    pub behind: u32,
+    /// Everything that is different since then, committed or not.
+    pub files: Vec<Changed>,
+    /// Where the server is, as Git has it.
+    pub remote: Option<String>,
+}
+
+fn line(dir: &Path, args: &[&str]) -> Option<String> {
+    let out = git(dir, args).ok()?;
+    Some(String::from_utf8_lossy(&out).trim().to_string()).filter(|text| !text.is_empty())
+}
+
+/// The main copy is the first that Git lists.
+fn main_copy(root: &Path) -> Result<Worktree, String> {
+    worktrees(root)?.into_iter().next().ok_or_else(|| "not a repository".into())
+}
+
+/// `None` where there is nothing to compare with: the main branch itself, or no branch at all.
+pub fn work(root: &Path) -> Result<Option<Work>, String> {
+    let (info, dirty) = status(root)?;
+    if info.detached {
+        return Ok(None);
+    }
+    let remotes = line(root, &["remote"]).unwrap_or_default();
+    let remote = remotes.lines().find(|name| *name == "origin").or(remotes.lines().next()).map(str::to_string);
+    let there = |name: &str| git(root, &["rev-parse", "--verify", "-q", name]).is_ok();
+    let main = if info.worktree { Some(main_copy(root)?) } else { None };
+    let base = match &main {
+        Some(main) => Some(main.branch.clone()).filter(|name| !name.is_empty()),
+        None => remote
+            .as_ref()
+            .and_then(|remote| {
+                let head = line(root, &["symbolic-ref", "-q", "--short", &format!("refs/remotes/{remote}/HEAD")])?;
+                head.strip_prefix(&format!("{remote}/")).map(str::to_string)
+            })
+            .into_iter()
+            .chain(["main".to_string(), "master".to_string()])
+            .find(|name| there(&format!("refs/heads/{name}"))),
+    };
+    let Some(base) = base.filter(|base| *base != info.branch) else { return Ok(None) };
+    let tip = format!("refs/heads/{base}");
+    // Two histories that never met have nothing to go back to.
+    let Some(since) = line(root, &["merge-base", &tip, "HEAD"]) else { return Ok(None) };
+    let counts = line(root, &["rev-list", "--left-right", "--count", &format!("{tip}...HEAD")]).unwrap_or_default();
+    let mut counts = counts.split_whitespace().filter_map(|n| n.parse().ok());
+    let (behind, commits) = (counts.next().unwrap_or(0), counts.next().unwrap_or(0));
+    let mut files = named(&String::from_utf8_lossy(&git(root, &["diff", "--name-status", "-z", "-M", &since])?));
+    files.extend(dirty.into_iter().filter(|one| one.state == "untracked"));
+    Ok(Some(Work {
+        base_published: remote.as_ref().is_some_and(|remote| there(&format!("refs/remotes/{remote}/{base}"))),
+        remote: remote.and_then(|remote| line(root, &["remote", "get-url", &remote])),
+        main: main.map(|main| main.path),
+        base,
+        since,
+        commits,
+        behind,
+        files,
+    }))
+}
+
+/// `M\0path\0`, and `R100\0from\0to\0` for what changed its name.
+fn named(text: &str) -> Vec<Changed> {
+    let mut fields = text.split('\0').filter(|field| !field.is_empty());
+    let mut files = vec![];
+    while let Some(mark) = fields.next() {
+        let moved = mark.starts_with(['R', 'C']);
+        let from = if moved { fields.next().map(str::to_string) } else { None };
+        let Some(path) = fields.next() else { break };
+        let state = match mark.as_bytes()[0] {
+            b'A' => "added",
+            b'D' => "deleted",
+            b'R' | b'C' => "renamed",
+            b'U' => "conflict",
+            _ => "modified",
+        };
+        files.push(Changed { path: path.into(), from, state, staged: false, partly: false });
+    }
+    files
+}
+
+/// Takes what was done in a copy apart to the branch the main copy is on. If they cannot be put together
+/// without somebody choosing, the main copy is left as it was.
+pub fn merge(root: &Path, path: &str) -> Result<(), String> {
+    let (info, files) = status(root)?;
+    if !info.worktree {
+        return Err("not a copy apart".into());
+    }
+    if info.detached {
+        return Err("DETACHED".into());
+    }
+    if !files.is_empty() {
+        return Err("UNCOMMITTED".into());
+    }
+    let main = PathBuf::from(main_copy(root)?.path);
+    let (there, _) = status(&main)?;
+    if there.detached {
+        return Err("DETACHED".into());
+    }
+    // Somebody is in the middle of another one: ending ours would end theirs.
+    if there.conflicts > 0 || line(&main, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some() {
+        return Err("MERGING".into());
+    }
+    let name = format!("refs/heads/{}", info.branch);
+    let message = format!("Merge branch '{}'", info.branch);
+    git_with(&main, &["merge", "-q", "--no-edit", "-m", &message, &name], path).map(drop).map_err(|said| {
+        let clash = status(&main).is_ok_and(|(info, _)| info.conflicts > 0);
+        if line(&main, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_some() {
+            let _ = git(&main, &["merge", "--abort"]);
+        }
+        if clash {
+            "CONFLICTS".into()
+        } else {
+            said
+        }
+    })
+}
+
+/// Never by force: with something that is not in a commit, Git says no and so does this.
+pub fn remove_worktree(root: &Path) -> Result<bool, String> {
+    let (info, files) = status(root)?;
+    if !info.worktree {
+        return Err("not a copy apart".into());
+    }
+    if !files.is_empty() {
+        return Err("UNCOMMITTED".into());
+    }
+    let main = PathBuf::from(main_copy(root)?.path);
+    git(&main, &["worktree", "remove", &root.to_string_lossy()])?;
+    Ok(!info.detached && git(&main, &["branch", "-q", "-d", "--", &info.branch]).is_ok())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,11 +503,11 @@ mod tests {
             Changed { path: "a ñ.txt".into(), from: None, state: "modified", staged: false, partly: false }
         );
         assert_eq!(files[1].state, "untracked");
-        let diff = diff(&dir, "a ñ.txt", None).unwrap();
+        let diff = diff(&dir, "a ñ.txt", None, None).unwrap();
         assert!(
             diff.hunks[0].lines.contains(&"-two".to_string()) && diff.hunks[0].lines.contains(&"+three".to_string())
         );
-        assert!(super::diff(&dir, "../x", None).is_err());
+        assert!(super::diff(&dir, "../x", None, None).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -422,6 +571,54 @@ mod tests {
         assert!(add_worktree(&dir, "agente/uno").is_err());
         assert!(add_worktree(&dir, "--force").is_err());
         std::fs::remove_dir_all(&made.path).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn from_a_copy_apart_back_to_the_project() {
+        let (dir, path) = (repo(), std::env::var("PATH").unwrap_or_default());
+        for (key, value) in [("user.name", "t"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")] {
+            git(&dir, &["config", key, value]).unwrap();
+        }
+        assert!(work(&dir).unwrap().is_none());
+        assert!(merge(&dir, &path).is_err() && remove_worktree(&dir).is_err());
+        let copy = PathBuf::from(add_worktree(&dir, "agente/uno").unwrap().path);
+        std::fs::write(copy.join("a ñ.txt"), "one\nthree\n").unwrap();
+        std::fs::write(copy.join("new"), "x").unwrap();
+
+        let seen = work(&copy).unwrap().unwrap();
+        assert_eq!((seen.base.as_str(), seen.commits, seen.behind, seen.files.len()), ("principal", 0, 0, 2));
+        assert_eq!(seen.main.as_deref().map(Path::new), Some(dir.as_path()));
+        assert!(seen.remote.is_none() && !seen.base_published);
+        // What is not in a commit is neither taken nor thrown away.
+        assert_eq!(merge(&copy, &path).unwrap_err(), "UNCOMMITTED");
+        assert_eq!(remove_worktree(&copy).unwrap_err(), "UNCOMMITTED");
+        commit(&copy, "uno", true, &path).unwrap();
+        assert_eq!(work(&copy).unwrap().unwrap().commits, 1);
+        let changed = diff(&copy, "a ñ.txt", None, Some(&seen.since)).unwrap();
+        assert!(changed.hunks[0].lines.contains(&"+three".to_string()));
+        assert!(diff(&copy, "a ñ.txt", None, Some("--output=x")).is_err());
+
+        // The same line on both sides: the project is left as it was.
+        std::fs::write(dir.join("a ñ.txt"), "one\nfour\n").unwrap();
+        commit(&dir, "otro", true, &path).unwrap();
+        assert_eq!(merge(&copy, &path).unwrap_err(), "CONFLICTS");
+        assert!(status(&dir).unwrap().1.is_empty());
+        assert_eq!(std::fs::read_to_string(dir.join("a ñ.txt")).unwrap(), "one\nfour\n");
+        git(&dir, &["reset", "-q", "--hard", "HEAD~1"]).unwrap();
+
+        merge(&copy, &path).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a ñ.txt")).unwrap(), "one\nthree\n");
+        assert_eq!(work(&copy).unwrap().unwrap().commits, 0);
+        assert!(remove_worktree(&copy).unwrap() && !copy.exists());
+        assert_eq!(branches(&dir).unwrap(), ["principal"]);
+
+        // One whose work is nowhere else keeps its branch.
+        let other = PathBuf::from(add_worktree(&dir, "dos").unwrap().path);
+        std::fs::write(other.join("new"), "y").unwrap();
+        commit(&other, "dos", true, &path).unwrap();
+        assert!(!remove_worktree(&other).unwrap() && !other.exists());
+        assert_eq!(branches(&dir).unwrap().len(), 2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

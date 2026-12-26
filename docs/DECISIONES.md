@@ -88,9 +88,11 @@ pregunta antes, y no se ofrece para archivos nuevos, porque Git no podría devol
 Se restauran carpetas, perfiles, pestañas y divisiones con shells nuevos. Los comandos y los agentes no vuelven a
 ejecutarse. Reconectar con procesos vivos necesitaría un supervisor aparte; no está hecho.
 
+Lo que sí vuelve, si se pide, es la conversación de un agente (sección 22).
+
 ## 13. Lo que se dejó fuera
 
-- Actualizaciones automáticas: esta versión no busca ni descarga nada.
+- Instalar actualizaciones: se dice que hay una y se abre su página (sección 23). Sin firma, hacerlo solo sería peor.
 - Navegador incorporado, micrófono y monitor de CPU o GPU: vistos en otras terminales, no pedidos.
 
 ## 14. Un fondo con tarjetas, y nada repetido
@@ -144,7 +146,7 @@ Las tablas de la base de datos que usaba no se borran de los perfiles que ya las
 
 Agentes, consumo y Git dependen de programas ajenos. Si faltan, no se ven sus botones, menús, atajos ni ajustes, y su tecla
 llega a la terminal (`installed.ts`). Al abrir solo se buscan los archivos: no se ejecuta ningún agente; su versión se
-pregunta al ir a iniciar uno o en Ajustes. Se vuelve a mirar al regresar a la ventana. Lo último visto se guarda, para
+pregunta al ir a iniciar uno, en Ajustes y, una vez al día, para saber si hay otra más nueva. Se vuelve a mirar al regresar a la ventana. Lo último visto se guarda, para
 arrancar ya con los botones que tocan.
 
 - Para traerlos queda un sitio: Ajustes › Terminal, con Git y con los agentes que estén en otra carpeta.
@@ -161,3 +163,49 @@ signo quieto no basta, porque también son viñetas; a los 1,6 segundos sin señ
 - Solo se mira mientras hay un agente en esa terminal y llega texto. No se guarda ni sale de ahí nada de lo leído.
 - Depende de cómo se dibuje cada programa: si uno cambia su indicador, se deja de ver que trabaja, y nada más se rompe.
 - De esta forma no se sabe si pide permiso ni qué cambió; eso sigue siendo solo de los hooks.
+
+## 21. Lo que se escribe llega una vez
+
+xterm.js recibe las teclas en un campo oculto y, cuando la letra la entrega el método de entrada del sistema, compara el
+campo entero con lo que había. macOS completa y corrige lo que encuentra ahí, y entonces «lo nuevo» era todo lo escrito
+desde el último Intro, que se enviaba otra vez. Ahora la letra se lee del propio evento y el campo queda vacío
+(`typing.ts`): el sistema no tiene qué completar.
+
+- Las letras que se hacen con varias teclas (`´` y `a`, o las de otros idiomas) siguen siendo de xterm.
+- Con el lector de pantalla activado el campo no se vacía, porque de ahí lee lo escrito.
+- En macOS una tecla mantenida se repite, como en las demás terminales, en vez de abrir el globo de acentos. Quien lo
+  prefiera lo recupera con `defaults write dev.sorodriguezz.consoleflow ApplePressAndHoldEnabled -bool true`.
+- Lo que macOS ofrece en gris detrás del cursor tampoco se envía: hay una prueba que lo pone ahí con AppKit entre letra y
+  letra.
+
+## 22. Un agente, de su copia a la rama principal
+
+- **Continuar.** Claude Code dice en sus hooks cómo se llama su conversación, y con ese nombre se retoma. Los demás no lo
+  dicen: se les pide la última, y a Codex, si hay dos en la misma carpeta, que pregunte cuál. Nunca se retoma sin pulsar.
+- **Revisar.** El cambio se compara con el punto donde la rama se separó, no con la punta de la otra: así solo sale lo suyo.
+  Los comentarios viven mientras la aplicación está abierta y llegan al agente como texto escrito, sin enviar.
+- **Integrar.** Es un `git merge` en la carpeta principal. Se exige que la copia no tenga nada sin confirmar, y si hay
+  conflictos se deshace y se dice. Si allí ya había otra integración a medias, no se empieza: deshacer la nuestra sería
+  deshacer la suya.
+- **Proponer.** Se sube la rama y se abre en el navegador la página del servidor para escribir el PR. No hace falta `gh` ni una
+  clave. La dirección se arma sin el usuario ni la contraseña que pudiera llevar el remoto.
+- **Quitar.** Nunca con `--force`; la rama solo se borra con `-d`, que se niega si algo suyo no está integrado.
+
+## 23. Saber que hay otra versión
+
+Una vez al día se lee un número público: el de ConsoleFlow en GitHub y el de cada agente que esté en el equipo, donde lo
+publica (`versions.rs`). De uno que no está no se pregunta. No se envía nada, no se descarga nada, y con «Solo local» no se
+pregunta. Cada versión se avisa una sola vez.
+
+- OpenCode se mira en GitHub: en npm sigue la primera versión, y saldría siempre «nueva» una más vieja.
+- «Actualizar» abre una terminal y ejecuta ahí la orden del propio programa, a la vista.
+
+## 24. Inglés de entrada
+
+La aplicación se abre en inglés, sea cual sea el idioma del equipo. Quien ya había elegido uno lo conserva; «El del sistema»
+sigue entre las opciones.
+
+## 25. Los puertos de cada sesión
+
+La barra lateral dice en qué puerto escucha lo que corre en cada terminal. Se le pregunta al sistema solo por los procesos
+de las sesiones (`ports.rs`), cada cinco segundos si algo corre y cada treinta si no, y solo con la barra a la vista.

@@ -16,6 +16,18 @@ pub fn before<'a, R: Runtime, M: Manager<R>>(window: WebviewWindowBuilder<'a, R,
     window
 }
 
+/// A key held down repeats, as in every terminal, instead of opening the balloon of accents: what is chosen there
+/// replaces a letter the program already has. It is only the value for whoever has not chosen one.
+#[cfg(target_os = "macos")]
+pub fn repeat_keys() {
+    use objc2_foundation::{ns_string, NSDictionary, NSNumber, NSUserDefaults};
+    let no = NSNumber::new_bool(false);
+    let no: &objc2::runtime::AnyObject = &no;
+    let ours = NSDictionary::from_slices(&[ns_string!("ApplePressAndHoldEnabled")], &[no]);
+    // SAFETY: a dictionary of property list values, which is what it takes.
+    unsafe { NSUserDefaults::standardUserDefaults().registerDefaults(&ours) };
+}
+
 #[cfg(target_os = "macos")]
 pub fn remove(window: &WebviewWindow) {
     use objc2::ffi::{class_addMethod, object_getClass};

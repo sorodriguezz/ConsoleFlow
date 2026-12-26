@@ -2,13 +2,15 @@ import { Activity, Bell, Bot, ChevronRight, Keyboard, type LucideIcon, Palette, 
 import { useEffect, useState } from "react";
 import type { Cli, Profile } from "../lib/contracts";
 import { bytes } from "../lib/format";
-import { setLanguage, t } from "../lib/i18n";
+import { platform } from "../lib/platform";
+import { lang, setLanguage, t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { type Action, ACTIONS, defaultKey, isReserved, keyOf, normal, showKey } from "../lib/keys";
 import { ACCENTS, accentOf, exportTheme, importTheme, type Theme } from "../lib/theme";
 import { hasAgents, hasLogs, hasMeter, isPossible, LOGGED, namesOf } from "../state/installed";
 import { installGit, lookForGit, removeGit, useGitTool } from "../state/git";
 import { type Settings as Values, themeOf, tryTheme, useSettings } from "../state/settings";
+import { canUpdate, checkVersions, newerApp, newerOf, RELEASES, updateAgent, useVersions } from "../state/versions";
 import { activeProject, detectAgents, openDialog, profiles, setPrefs, toast, useWorkspace } from "../state/workspace";
 import { actionName } from "./actions";
 import { Button, Field, Modal, Segmented, Switch } from "./bits";
@@ -35,6 +37,8 @@ export const sections = () => shown().map((id) => ({ id, name: SECTIONS[id]() })
 
 export function Settings({ section }: { section?: string }) {
   const [chosen, setAt] = useState<Section>((section as Section) ?? "general");
+  // Asked for another one while it is open: a notice may do it.
+  useEffect(() => void (section && setAt(section as Section)), [section]);
   useSettings(hasAgents);
   const at = shown().includes(chosen) ? chosen : "terminal";
   useEffect(() => () => tryTheme(null), []);
@@ -106,9 +110,9 @@ function General() {
             id={id}
             value={values.language}
             options={[
-              { value: "auto", label: t("El del sistema", "The system's") },
-              { value: "es", label: "Español" },
               { value: "en", label: "English" },
+              { value: "es", label: "Español" },
+              { value: "auto", label: t("El del sistema", "The system's") },
             ]}
             onChange={(language) => {
               void ipc.boot().then(({ locale }) => {
@@ -121,6 +125,52 @@ function General() {
       </Field>
       <Switch label={t("Solo local", "Local only")} note={t("La aplicación no se conecta a nada fuera de este equipo. No alcanza a los comandos ni a los agentes que ejecutes en una terminal.", "The app connects to nothing outside this machine. It does not reach the commands or agents you run in a terminal.")} checked={values.localOnly} onChange={(on) => set("localOnly", on)} />
       <Switch label={t("Lector de pantalla en la terminal", "Screen reader in the terminal")} note={t("Hace que la terminal diga lo que aparece. Consume algo más.", "Makes the terminal say what appears. Uses a little more.")} checked={values.screenReader} onChange={(on) => set("screenReader", on)} />
+      <h3>{t("Versiones", "Versions")}</h3>
+      <Versions />
+    </>
+  );
+}
+
+/** Of this app, and when it was last asked about it and about the agents. */
+function Versions() {
+  const [values, set] = useValues();
+  const { asking, problem } = useVersions();
+  const newer = newerApp(values);
+  const { at } = values.versions;
+  return (
+    <>
+      <ul className="list">
+        <li>
+          <span>
+            ConsoleFlow {platform.version}
+            <small>
+              {asking
+                ? t("Preguntando…", "Asking…")
+                : problem ?? (values.localOnly
+                  ? t("Con «Solo local» no se pregunta.", "With “Local only” nobody is asked.")
+                  : newer
+                    ? t(`Hay una versión nueva: ${newer}.`, `There is a new version: ${newer}.`)
+                    : at
+                      ? t(`Es la última. Se miró el ${new Date(at).toLocaleString(lang(), { dateStyle: "medium", timeStyle: "short" })}.`, `It is the latest. Checked on ${new Date(at).toLocaleString(lang(), { dateStyle: "medium", timeStyle: "short" })}.`)
+                      : t("Todavía no se ha preguntado.", "Not asked yet."))}
+            </small>
+          </span>
+          {newer && (
+            <Button kind="main" onClick={() => void ipc.openExternal(RELEASES)}>
+              {t("Descargar", "Download")}
+            </Button>
+          )}
+          <Button kind="quiet" disabled={asking || values.localOnly} onClick={() => void checkVersions()}>
+            {t("Buscar ahora", "Check now")}
+          </Button>
+        </li>
+      </ul>
+      <Switch
+        label={t("Buscar versiones nuevas", "Check for new versions")}
+        note={t("Una vez al día, de ConsoleFlow y solo de los agentes que tengas instalados. Lee un número público en GitHub, npm o el sitio de cada uno; no envía datos tuyos ni instala nada.", "Once a day, of ConsoleFlow and only of the agents you have installed. It reads a public number from GitHub, npm or each one's own site; it sends none of your data and installs nothing.")}
+        checked={values.checkVersions}
+        onChange={(on) => set("checkVersions", on)}
+      />
     </>
   );
 }
@@ -476,7 +526,7 @@ function Agents() {
   return (
     <>
       <p className="dim">{t("Cada agente usa su propia sesión y su propia configuración: ConsoleFlow no lee sus credenciales ni cambia sus archivos.", "Each agent uses its own sign-in and settings: ConsoleFlow does not read its credentials or change its files.")}</p>
-      <ul className="list">
+      <ul className="list agents">
         {listed?.map((cli) => (
           <li key={cli.id}>
             <AgentMark agent={cli.id} size={18} />
@@ -488,6 +538,11 @@ function Agents() {
                 </small>
               )}
             </span>
+            {cli.path && newerOf(cli.id, cli.version, values) && canUpdate(cli.id) && (
+              <Button kind="main" title={t("Abre una terminal y ejecuta ahí su propia actualización", "Opens a terminal and runs its own update there")} onClick={() => void updateAgent(cli.id)}>
+                {t(`Actualizar a ${newerOf(cli.id, cli.version, values)}`, `Update to ${newerOf(cli.id, cli.version, values)}`)}
+              </Button>
+            )}
             {cli.custom ? (
               <Button
                 kind="quiet"
@@ -554,7 +609,7 @@ function Privacy() {
   const keeps = project?.prefs.history ?? values.historyDefault;
   return (
     <>
-      <Switch label={t("Solo local", "Local only")} note={t("La aplicación no se conecta a nada: ni sube o baja con Git, ni lo descarga, ni consulta el consumo. No aísla a los comandos ni a los agentes de una terminal.", "The app connects to nothing: it does not push or pull with Git, download it, or ask about usage. It does not isolate the commands or agents in a terminal.")} checked={values.localOnly} onChange={(on) => set("localOnly", on)} />
+      <Switch label={t("Solo local", "Local only")} note={t("La aplicación no se conecta a nada: ni sube o baja con Git, ni lo descarga, ni consulta el consumo, ni busca versiones nuevas. No aísla a los comandos ni a los agentes de una terminal.", "The app connects to nothing: it does not push or pull with Git, download it, ask about usage or check for new versions. It does not isolate the commands or agents in a terminal.")} checked={values.localOnly} onChange={(on) => set("localOnly", on)} />
       {project && (
         <>
           <h3>{t(`En el proyecto ${project.name}`, `In the project ${project.name}`)}</h3>

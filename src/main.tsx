@@ -19,7 +19,9 @@ import { forget, useGiven } from "./state/given";
 import { startHistory } from "./state/history";
 import { startInstalled } from "./state/installed";
 import { startPlans } from "./state/plans";
+import { startPorts } from "./state/ports";
 import { flushSettings, loadSettings, paint, paintPrompt, settings, useSettings } from "./state/settings";
+import { startVersions, watchUpdates } from "./state/versions";
 import { listeners, saveNow, startWorkspace, useWorkspace } from "./state/workspace";
 import { terms } from "./term/term";
 import { installKeys, perform } from "./ui/actions";
@@ -29,7 +31,7 @@ import { textMenu } from "./ui/Menu";
 
 async function start() {
   const boot = await ipc.boot();
-  Object.assign(platform, { os: boot.os, arch: boot.arch, home: boot.home });
+  Object.assign(platform, { os: boot.os, arch: boot.arch, home: boot.home, version: boot.version });
   document.documentElement.dataset.os = boot.os;
   loadSettings(boot.settings, boot.locale);
   const dark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -57,6 +59,8 @@ async function start() {
   void watchFullScreen();
   startHistory();
   startPlans();
+  startPorts();
+  watchUpdates();
   listeners.files = (pane, files) => void attachFiles(pane, files);
   // Sent, or given up: what is written next has nothing with it.
   listeners.input = (pane, data) => (data === "\r" || data === "\x03") && forget(pane.id);
@@ -80,6 +84,8 @@ async function start() {
     );
   void offerGit();
   startInstalled();
+  // The suites ask when they want to.
+  if (!boot.test) startVersions();
 }
 
 start().catch((error) => {

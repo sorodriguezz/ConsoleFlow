@@ -10,8 +10,10 @@
 .pane-head strong { flex-shrink: .15; min-width: 0; margin: 0 6px 0 4px; overflow: hidden; color: var(--text); font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
 .pane-head :is(.path, .branch) { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; height: 26px; padding: 0 7px; overflow: hidden; border-radius: var(--inner); white-space: nowrap; transition: background-color var(--quick), color var(--quick); }
 .pane-head :is(.path, .branch, .who):hover { background: var(--hover); color: var(--text); }
+/* Where the folder is gives way; its name and its branch are only cut when there is nothing else to cut. */
+.pane-head .branch { flex-shrink: 0; max-width: 45%; }
 .path span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.path b { flex: 0 1 auto; overflow: hidden; color: var(--text); font-weight: 550; text-overflow: ellipsis; }
+.path b { flex: none; max-width: 100%; overflow: hidden; color: var(--text); font-weight: 550; text-overflow: ellipsis; }
 .pane-head strong ~ .path b { color: inherit; font-weight: 400; }
 .branch { gap: 5px; }
 .branch svg { flex: none; color: var(--accent); }
@@ -22,11 +24,19 @@
 .pane-tools { display: flex; opacity: 0; transition: opacity var(--quick); }
 .pane:hover .pane-tools, .pane-head:focus-within .pane-tools { opacity: 1; }
 .pane-tools .icon { width: 26px; height: 26px; border-radius: var(--inner); }
-.pane.many:not(.focused) :is(.pane-head, .term-slot) { opacity: .68; }
+/* The border says which one has the keys; the others are only a little quieter, to be read all the same. */
+.pane.many:not(.focused) :is(.pane-head, .term-slot) { opacity: .88; }
 .pane.many:not(.focused):hover .pane-head { opacity: 1; }
 /* A pane squeezed by the person: what can be known elsewhere goes first. */
 @container pane (max-width: 560px) { .pane-head strong ~ .path span { display: none; } }
-@container pane (max-width: 420px) { .pane-head :is(.branch small, .path span) { display: none; } }
+@container pane (max-width: 420px) {
+  .pane-head :is(.branch small, .path span, strong ~ .path) { display: none; }
+  .pane-head strong { flex-shrink: 1; min-width: 40%; }
+  .pane-head .branch { flex-shrink: 1; }
+  /* Over the rest while it is pointed at, instead of keeping their room. */
+  .pane-tools { position: absolute; top: 6px; right: 6px; background: var(--bg); pointer-events: none; }
+  .pane:hover .pane-tools, .pane-head:focus-within .pane-tools { pointer-events: auto; }
+}
 @container pane (max-width: 300px) { .pane-head :is(.branch, .state) { display: none; } }
 @container pane (max-width: 170px) { .pane-tools { display: none; } }
 .state { min-width: 0; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

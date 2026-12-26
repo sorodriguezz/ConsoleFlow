@@ -1,6 +1,6 @@
 [package]
 name = "consoleflow"
-version = "0.1.0"
+version = "0.1.2"
 description = "ConsoleFlow — a terminal for people who work with agents"
 edition = "2021"
 license = "MIT"
@@ -72,7 +72,7 @@ libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSBundle", "NSSet", "NSArray"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSBundle", "NSSet", "NSArray", "NSUserDefaults", "NSValue"] }
 objc2-user-notifications = { version = "0.3", features = ["block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger"] }
 block2 = "0.6"
 objc2-web-kit = { version = "0.3", optional = true, features = ["WKWebView", "WKSnapshotConfiguration", "block2"] }

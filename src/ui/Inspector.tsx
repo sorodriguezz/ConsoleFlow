@@ -98,6 +98,8 @@ function Notices() {
   const [past, setPast] = useState(false);
   const pending = pendingOf(all);
   const closed = all.filter((n) => n.state === "resolved").reverse();
+  // What asks for something is answered, not cleared.
+  const clearable = closed.length > 0 || pending.some((n) => !needsAnswer(n));
   const mute = (hours: number) => useSettings.getState().set("mutedUntil", hours === 0 ? 0 : Date.now() + hours * 3_600_000);
   const muted = s.mutedUntil > Date.now();
   return (
@@ -107,10 +109,15 @@ function Notices() {
           {muted ? t(`En silencio hasta las ${clock(s.mutedUntil)}`, `Muted until ${clock(s.mutedUntil)}`) : isQuiet(s, new Date()) ? t("En horario de silencio", "In quiet hours") : ""}
         </span>
         <span className="spacer" />
+        {clearable && (
+          <Button kind="quiet" title={t("Quita todos los avisos, menos los que esperan una respuesta", "Takes every notice away, except the ones that wait for an answer")} onClick={() => void ipc.noticesClear()}>
+            {t("Limpiar", "Clear")}
+          </Button>
+        )}
         <Button
           kind="quiet"
           onClick={(e) =>
-            menuBelow(e.currentTarget, [
+            void menuBelow(e.currentTarget, [
               { label: t("Una hora", "One hour"), run: () => mute(1) },
               { label: t("Cuatro horas", "Four hours"), run: () => mute(4) },
               { label: t("Volver a avisar", "Notify again"), disabled: !muted, run: () => mute(0) },
@@ -120,7 +127,7 @@ function Notices() {
           {t("Silenciar", "Mute")}
         </Button>
       </div>
-      {pending.length === 0 && <p className="empty">{agents ? t("Nada pendiente. Aquí aparecerán los permisos que pidan los agentes y lo que termine mientras miras otra cosa.", "Nothing is waiting. Permissions agents ask for, and what finishes while you look elsewhere, will show up here.") : t("Nada pendiente. Aquí aparecerá lo que termine mientras miras otra cosa.", "Nothing is waiting. What finishes while you look elsewhere will show up here.")}</p>}
+      {pending.length === 0 && <p className="empty">{t("Nada pendiente.", "Nothing is waiting.")} <small>{agents ? t("Aquí verás los permisos y lo que termine.", "Permissions and what finishes show up here.") : t("Aquí verás lo que termine.", "What finishes shows up here.")}</small></p>}
       {pending.map((n) => (
         <article key={n.id} className={needsAnswer(n) ? "asks" : ""}>
           <header>
@@ -152,11 +159,16 @@ function Notices() {
             <ul className="past">
               {closed.slice(0, 100).map((n) => (
                 <li key={n.id}>
-                  <span>{describe(n)}</span>
-                  <small>
-                    {clock(n.createdAt)}
-                    {n.how && ` · ${howText(n.how)}`}
-                  </small>
+                  <div>
+                    <span>{describe(n)}</span>
+                    <small>
+                      {clock(n.createdAt)}
+                      {n.how && ` · ${howText(n.how)}`}
+                    </small>
+                  </div>
+                  <IconButton label={t(`Borrar «${describe(n)}»`, `Delete “${describe(n)}”`)} onClick={() => void ipc.noticesClear(n.id)}>
+                    <X size={12} />
+                  </IconButton>
                 </li>
               ))}
             </ul>

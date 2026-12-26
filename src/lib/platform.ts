@@ -1,5 +1,5 @@
 /** What machine this is, told once by the Rust side when the page starts. */
-export const platform = { os: "macos", arch: "", home: "" };
+export const platform = { os: "macos", arch: "", home: "", version: "" };
 export const isMac = () => platform.os === "macos";
 export const isWindows = () => platform.os === "windows";
 

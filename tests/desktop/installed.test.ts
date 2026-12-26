@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -104,5 +106,42 @@ describe("when one is installed", () => {
     await sleep(5100);
     await app.eval(() => void window.dispatchEvent(new Event("focus")));
     await eventually("it is found", async () => (await here()).includes("claude"));
+  });
+});
+
+describe("new versions", () => {
+  it("are asked only of what is here, told once, and never with «Solo local»", async () => {
+    const asked: string[] = [];
+    const server = createServer((request, response) => {
+      asked.push(request.url!);
+      const latest: Record<string, string> = { "/app": '{"tag_name":"v99.0.0"}', "/claude": '{"version":"1.2.4"}', "/codex": '{"version":"1.2.3"}' };
+      response.end(latest[request.url!] ?? "nada");
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const other = await launch(undefined, { CONSOLEFLOW_TEST_VERSIONS: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
+    try {
+      await other.shows(/%/);
+      await set(other, "agentPaths", { ...NONE, claude: program("claude-nuevo"), codex: program("codex-nuevo") });
+      await set(other, "localOnly", true);
+      await other.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "general" } }));
+      await other.until("nobody to ask", () => [...document.querySelectorAll<HTMLButtonElement>("button")].some((one) => one.textContent === "Buscar ahora" && one.disabled));
+      expect(asked).toEqual([]);
+      await set(other, "localOnly", false);
+      await other.click("Buscar ahora");
+      await other.until("the one of the app", () => document.body.innerText.includes("Hay una versión nueva: 99.0.0"));
+      expect(asked.sort()).toEqual(["/app", "/claude", "/codex"]);
+      await other.until("it told", () => /Hay versiones nuevas: ConsoleFlow 99\.0\.0, Claude Code\./.test(document.querySelector(".toasts")?.textContent ?? ""));
+      await other.click("Descargar");
+      await eventually("its page", async () => other.browser.at(-1) === "https://github.com/sorodriguezz/ConsoleFlow/releases/latest");
+      await other.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "agents" }, toasts: [] }));
+      await other.until("the one of the agent", () => [...document.querySelectorAll("button")].filter((one) => /^Actualizar a/.test(one.textContent ?? "")).map((one) => one.textContent).join() === "Actualizar a 1.2.4");
+      await other.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "general" } }));
+      await other.click("Buscar ahora");
+      await eventually("it asked again", async () => asked.length === 6);
+      await sleep(400);
+      expect(await other.eval(() => document.querySelector(".toasts")?.textContent ?? "")).toBe("");
+    } finally {
+      server.close();
+    }
   });
 });

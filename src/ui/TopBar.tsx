@@ -135,7 +135,7 @@ export function TopBar() {
           onClick={() => void openTab()}
           onContextMenu={(e) => {
             e.preventDefault();
-            menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ profile })));
+            void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ profile })));
           }}
         >
           <Plus size={16} />

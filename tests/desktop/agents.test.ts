@@ -158,7 +158,7 @@ describe("agents at once", () => {
   });
 });
 
-it("an agent that was open does not start again by itself", async () => {
+it("an agent that was open does not start again by itself, and goes on with its conversation when told to", async () => {
   const profile = newProfile();
   const first = await launch(profile);
   await first.shows(/%/);
@@ -168,11 +168,14 @@ it("an agent that was open does not start again by itself", async () => {
   const id = await start(join(work, "blog"));
   app = was;
   await first.shows("claude de prueba", id);
+  // Its name is known from the first message.
+  await first.type("termina\r", id);
+  await eventually("its name", () => first.eval((id) => window.__cf.workspace.getState().panes[id].conversation === "s", id));
   await sleep(1_200);
   await first.quit();
   const second = await launch(profile);
   await eventually("its pane", async () => (await panes(second)).some((pane) => pane.agent));
   await second.until("it to say so", () => document.querySelector(".ended")?.textContent?.includes("no se reinicia solo"));
-  await second.click("Iniciar", { within: ".ended" });
-  await second.shows("claude de prueba", id);
+  await second.click("Continuar la conversación", { within: ".ended" });
+  await second.shows("retoma s", id);
 });

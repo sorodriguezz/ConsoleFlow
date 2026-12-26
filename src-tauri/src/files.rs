@@ -31,6 +31,8 @@ pub struct Text {
 /// More is not something a person edits by hand.
 const MAX_TEXT: u64 = 5 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5_000;
+/// What a search goes through before it settles for what it has.
+const MAX_WALK: usize = 200_000;
 
 fn told(e: std::io::Error) -> String {
     match e.kind() {
@@ -110,6 +112,83 @@ pub fn list(root: &Path, dir: &str) -> Result<Vec<Entry>, String> {
     all.sort_by_cached_key(|one| (!one.is_dir, one.name.to_lowercase()));
     all.truncate(MAX_ENTRIES);
     Ok(all)
+}
+
+/// Something in the project whose name is being looked for.
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Found {
+    pub path: String,
+    pub is_dir: bool,
+    pub ignored: bool,
+}
+
+/// As it is compared: `DISEÑO`, `diseño` and the same with its tilde apart, as some disks keep it, are `diseno`.
+fn plain(text: &str) -> String {
+    text.to_lowercase()
+        .chars()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' | 'å' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            c => c,
+        })
+        .collect()
+}
+
+/// Files and folders whose path has these letters in this order, the closest first. The same that the tree shows:
+/// also the hidden ones, and what Git ignores, but not what there is inside an ignored folder.
+pub fn find(root: &Path, query: &str, limit: usize) -> Vec<Found> {
+    let text: String = plain(query).chars().filter(|c| !c.is_whitespace()).collect();
+    let mut found: Vec<(usize, usize, String, Found)> = vec![];
+    let mut look = |path: &Path, is_dir: bool, ignored: bool| {
+        let Some(path) = path.strip_prefix(root).ok().and_then(Path::to_str) else { return };
+        let path = path.replace('\\', "/");
+        let low = plain(&path);
+        let mut letters = low.chars();
+        if low.is_empty() || !text.chars().all(|c| letters.any(|l| l == c)) {
+            return;
+        }
+        let name = low.rsplit('/').next().unwrap_or(&low);
+        // `.dockerignore` begins with «docker» for whoever looks for it.
+        let rank = if name.trim_start_matches('.').starts_with(&text) || name.starts_with(&text) {
+            0
+        } else if name.contains(&text) {
+            1
+        } else if low.contains(&text) {
+            2
+        } else {
+            3
+        };
+        found.push((rank * 2 + usize::from(ignored), path.len(), path.clone(), Found { path, is_dir, ignored }));
+    };
+    let mut kept = HashSet::new();
+    let mut folders = vec![root.to_path_buf()];
+    let walk = ignore::WalkBuilder::new(root).hidden(false).filter_entry(|entry| !is_git(entry.file_name())).build();
+    for entry in walk.flatten().filter(|entry| entry.depth() > 0).take(MAX_WALK) {
+        let is_dir = entry.file_type().is_some_and(|kind| kind.is_dir());
+        look(entry.path(), is_dir, false);
+        if is_dir {
+            folders.push(entry.path().to_path_buf());
+        }
+        kept.insert(entry.into_path());
+    }
+    // What the walk left out is ignored. With the walk cut short, that could not be told.
+    if kept.len() < MAX_WALK {
+        for entry in folders.iter().filter_map(|dir| std::fs::read_dir(dir).ok()).flatten().flatten() {
+            let path = entry.path();
+            if !is_git(&entry.file_name()) && !kept.contains(&path) {
+                look(&path, entry.file_type().is_ok_and(|kind| kind.is_dir()), true);
+            }
+        }
+    }
+    found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
+    found.into_iter().take(limit).map(|(.., one)| one).collect()
 }
 
 fn stamp(meta: &std::fs::Metadata) -> String {
@@ -270,6 +349,34 @@ mod tests {
         ];
         assert_eq!(all, expected.map(|(name, is_dir, ignored)| (name.to_string(), is_dir, ignored)));
         assert_eq!(list(dir.path(), "src").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn what_the_tree_shows_is_found() {
+        let dir = project();
+        std::fs::create_dir_all(dir.path().join("docker/base")).unwrap();
+        for name in [
+            ".dockerignore",
+            "docker/base/Dockerfile",
+            "src/linux.Dockerfile",
+            "node_modules/x/docker.js",
+            ".env",
+            "src/Disen\u{303}o.md",
+        ] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        std::fs::write(dir.path().join(".gitignore"), "node_modules\n.env\n").unwrap();
+        let look = |query: &str| find(dir.path(), query, 50).into_iter().map(|one| one.path).collect::<Vec<_>>();
+        assert_eq!(
+            look("docker"),
+            ["docker", ".dockerignore", "docker/base/Dockerfile", "src/linux.Dockerfile", "docker/base"]
+        );
+        assert_eq!(find(dir.path(), "env", 1), [Found { path: ".env".into(), is_dir: false, ignored: true }]);
+        assert_eq!(look("node_modules"), ["node_modules"]);
+        assert_eq!(look("diseño"), look("DISENO"));
+        assert_eq!(look("diseño").len(), 1);
+        assert!(look("config").is_empty(), "nothing of .git");
+        assert_eq!(find(dir.path(), "docker", 2).len(), 2);
     }
 
     #[test]

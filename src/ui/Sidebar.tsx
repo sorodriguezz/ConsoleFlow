@@ -1,17 +1,19 @@
-import { Ellipsis, FolderOpen, Gauge, Play, Plus, Settings2, X } from "lucide-react";
+import { Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Settings2, X } from "lucide-react";
 import { useEffect, useMemo, useReducer, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Plan, Project } from "../lib/contracts";
-import { brief, until } from "../lib/format";
+import { brief, clock, until } from "../lib/format";
 import { t } from "../lib/i18n";
+import { ipc } from "../lib/ipc";
 import { shortPath } from "../lib/platform";
 import { ACCENTS } from "../lib/theme";
 import { byUse, levelOf, limitName, tightest } from "../lib/usage";
-import { needsAnswer, useNotices } from "../state/attention";
+import { brieflyOf, needsAnswer, useNotices } from "../state/attention";
 import { hasAgents, hasGit, hasMeter } from "../state/installed";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
-import { activeProject, askText, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
+import { newerApp, newerOf } from "../state/versions";
+import { activeProject, askText, canResume, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
 import { keyFor, perform } from "./actions";
 import { Divider, IconButton, Segmented } from "./bits";
 import { Lines } from "./Diff";
@@ -37,6 +39,8 @@ export function Sidebar() {
   // Without any agent to start, the button is the terminal's.
   const main = useSettings(hasAgents) ? ("agent.launch" as const) : ("tab.new" as const);
   const metered = useSettings(hasMeter);
+  const clis = useWorkspace((s) => s.clis);
+  const news = useSettings((s) => newerApp(s.settings) !== null || !!clis?.some((cli) => cli.path && newerOf(cli.id, cli.version, s.settings)));
   const [only, setOnly] = useState<"all" | "waiting" | "working">("all");
   const agents = Object.values(panes).filter((pane) => pane.agent || pane.id in observed);
   const waiting = agents.filter((pane) => asking.includes(pane.id));
@@ -95,6 +99,7 @@ export function Sidebar() {
           <button type="button" className="new-agent" title={`${t("Ajustes", "Settings")}  ${keyFor("app.settings")}`} aria-label={t("Ajustes", "Settings")} onClick={() => perform("app.settings")}>
             <Settings2 size={15} />
             <span>{t("Ajustes", "Settings")}</span>
+            {news && <i className="news" role="img" aria-label={t("Hay versiones nuevas", "There are new versions")} title={t("Hay versiones nuevas", "There are new versions")} />}
           </button>
           {metered && <Plans />}
         </footer>
@@ -111,6 +116,8 @@ export function Sidebar() {
 
 function ProjectRow({ project, active, recent = false }: { project: Project; active: boolean; recent?: boolean }) {
   const waiting = useNotices((s) => s.all.filter((n) => n.state === "open" && n.projectId === project.id && needsAnswer(n)).length);
+  // The sessions of a project are in its repository: any of them says on which branch it is.
+  const git = useWorkspace((s) => Object.values(s.panes).filter((pane) => pane.projectId === project.id).map((pane) => s.git[pane.id]?.info).find((info) => info?.root === project.path));
   const open = () => {
     const pane = Object.values(useWorkspace.getState().panes).find((one) => one.projectId === project.id);
     if (pane) focusPane(pane.id);
@@ -151,6 +158,13 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
         }}
       >
         <span className="name">{project.name}</span>
+        {git && (
+          <small className="on" title={git.changes > 0 ? t(`${git.branch}, con ${git.changes} sin confirmar`, `${git.branch}, ${git.changes} uncommitted`) : git.branch}>
+            <GitBranch size={11} />
+            <span>{git.branch}</span>
+            {git.changes > 0 && <i />}
+          </small>
+        )}
         {waiting > 0 && (
           <span className="badge" aria-label={t(`${waiting} por responder`, `${waiting} to answer`)}>
             {waiting}
@@ -161,7 +175,7 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
         <IconButton label={t(`Nueva terminal en ${project.name}`, `New terminal in ${project.name}`)} onClick={() => void openTab({ cwd: project.path })}>
           <Plus size={14} />
         </IconButton>
-        <IconButton label={t(`Más acciones de ${project.name}`, `More actions for ${project.name}`)} onClick={(e) => menuBelow(e.currentTarget, entries())}>
+        <IconButton label={t(`Más acciones de ${project.name}`, `More actions for ${project.name}`)} onClick={(e) => void menuBelow(e.currentTarget, entries())}>
           <Ellipsis size={14} />
         </IconButton>
       </span>
@@ -181,7 +195,7 @@ function doingText([tool, target]: [string, string]): string {
 }
 
 type Doing = "asks" | "failed" | "working" | "done" | "idle";
-/** An agent takes two lines: who it is and for how long, and what it is doing. A shell, one. */
+/** Who it is, and under it what it is doing or did last. A shell that has not run anything takes one line. */
 function SessionRow({ pane }: { pane: Pane }) {
   const view = useTerm(pane.id);
   const status = useWorkspace((s) => s.statuses[pane.id]);
@@ -189,23 +203,25 @@ function SessionRow({ pane }: { pane: Pane }) {
   const front = useWorkspace((s) => s.tabs.find((tab) => tab.id === s.active)?.focused === pane.id);
   const notice = useNotices((s) => {
     const mine = s.all.filter((n) => n.state === "open" && n.sessionId === pane.id);
-    return mine.some(needsAnswer) ? "asks" : mine.some((n) => n.kind === "failed") ? "failed" : mine.some((n) => n.kind === "finished") ? "done" : null;
+    return mine.some(needsAnswer) ? "asks" : mine.some((n) => n.kind === "failed") ? "failed" : mine.some((n) => n.kind === "finished" || n.kind === "longCommand") ? "done" : null;
   });
   const asked = useNotices((s) => s.all.find((n) => n.state === "open" && n.sessionId === pane.id && needsAnswer(n)));
+  const before = useNotices((s) => s.all.findLast((n) => n.sessionId === pane.id && n.state === "resolved"));
+  const ports = useWorkspace((s) => s.ports[pane.id]);
   const agent = agentOf(pane);
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const over = view.phase === "exited" || view.phase === "failed";
   const state: Doing = notice ?? (working !== null && !over ? "working" : status?.state === "failed" ? "failed" : "idle");
   useEffect(() => {
-    if (!agent) return;
-    const timer = setInterval(tick, state === "working" ? 1000 : 30_000);
+    if (!agent && !view.busy) return;
+    const timer = setInterval(tick, state === "working" || (!agent && view.busy) ? 1000 : 30_000);
     return () => clearInterval(timer);
-  }, [agent, state]);
+  }, [agent, state, view.busy]);
   const project = useWorkspace((s) => s.projects.find((one) => one.id === pane.projectId)?.name);
   // Under its project, a shell sitting in the project's folder is told by which shell it is.
   const title = paneTitle(pane, view.title);
-  const last = (view.busy ?? view.blocks.at(-1))?.command.split("\n")[0];
-  const name = title === project ? (!agent && last) || pane.profile.name : title;
+  const name = title === project ? pane.profile.name : title;
+  const last = agent ? undefined : (view.busy ?? view.blocks.at(-1));
   const phase = view.phase === "queued" ? t("En cola", "Queued") : view.phase === "restored" ? t("Sin iniciar", "Not started") : over ? t("Terminó", "Ended") : "";
   const wrote = status?.edits.reduce((sum, one) => [sum[0] + one.added, sum[1] + one.removed], [0, 0]);
   const says =
@@ -218,11 +234,14 @@ function SessionRow({ pane }: { pane: Pane }) {
           ? t("Algo falló", "Something failed")
           : state === "done"
             ? t("Listo", "Done")
-            : status?.runId
-              ? t("A la espera de un mensaje", "Waiting for a message")
-              : t("En uso", "In use"));
+            : before
+              ? status ? brieflyOf(before) : `${brieflyOf(before)} · ${clock(before.createdAt)}`
+              : status?.runId
+                ? t("A la espera de un mensaje", "Waiting for a message")
+                : t("En uso", "In use"));
+  const resumes = view.phase === "restored" && canResume(pane);
   const label = agent && !pane.agent && !pane.title ? view.busy?.command.split("\n")[0] : name;
-  const start = view.phase === "restored" || view.phase === "queued" ? () => launch(pane) : over ? () => void restartPane(pane.id) : null;
+  const start = view.phase === "restored" || view.phase === "queued" ? () => launch(pane, true, resumes) : over ? () => void restartPane(pane.id) : null;
   const beside = (dir: "row" | "column") => {
     focusPane(pane.id, false);
     void splitPane(dir, {}, pane.id);
@@ -236,7 +255,9 @@ function SessionRow({ pane }: { pane: Pane }) {
   };
   const entries = (): Entry[] => [
     { label: t("Cambiar nombre…", "Rename…"), run: () => void rename() },
-    ...(start ? [{ label: over ? t("Abrir de nuevo", "Open again") : t("Iniciar", "Start"), run: start }] : []),
+    ...(start ? [{ label: over ? t("Abrir de nuevo", "Open again") : resumes ? t("Continuar la conversación", "Continue the conversation") : t("Iniciar", "Start"), run: start }] : []),
+    ...(resumes ? [{ label: t("Empezar otra", "Start a new one"), run: () => launch(pane) }] : []),
+    ...(ports ?? []).map((port) => ({ label: t(`Abrir localhost:${port}`, `Open localhost:${port}`), run: () => void ipc.openExternal(`http://localhost:${port}`) })),
     "-",
     { label: t("Dividir a la derecha", "Split right"), run: () => beside("row") },
     { label: t("Dividir hacia abajo", "Split down"), run: () => beside("column") },
@@ -248,13 +269,15 @@ function SessionRow({ pane }: { pane: Pane }) {
     { label: agent ? t("Cerrar el agente", "Close agent") : t("Cerrar", "Close"), danger: true, run: () => void closePane(pane.id) },
   ];
   const since = working ?? (status ? status.lastActivity : (view.busy?.startedAt ?? null));
+  const tall = agent !== null || last !== undefined;
+  const heard = ports && ports.length > 0 && <span className="ports">{ports.slice(0, 2).map((port) => `:${port}`).join(" ")}{ports.length > 2 ? "…" : ""}</span>;
   return (
     <li className={`entry ${front ? "active" : ""}`}>
       <button
         type="button"
-        className={`session ${front ? "active" : ""} ${agent ? "agent" : ""}`}
+        className={`session ${front ? "active" : ""} ${agent ? "agent" : ""} ${tall ? "tall" : ""}`}
         aria-current={front}
-        title={status?.task || undefined}
+        title={status?.task || last?.command || undefined}
         onClick={() => focusPane(pane.id)}
         onDoubleClick={() => void rename()}
         onContextMenu={(e) => {
@@ -262,20 +285,29 @@ function SessionRow({ pane }: { pane: Pane }) {
           openMenu({ x: e.clientX, y: e.clientY }, entries());
         }}
       >
-        <span className={`who ${agent ? state : ""}`}>
-          <AgentMark agent={agent} size={agent ? 16 : 14} />
+        <span className={`who ${agent || notice ? state : ""} ${agent ? "" : "shell"}`}>
+          <AgentMark agent={agent} size={tall ? 16 : 14} />
         </span>
         <span className="name">{label}</span>
         {agent ? (
           <>
             <small className={`says ${state}`}>{says}</small>
             <small className="since">
+              {heard}
               {wrote && wrote[0] + wrote[1] > 0 && <Lines added={wrote[0]} removed={wrote[1]} />}
               {since && !phase ? brief(Date.now() - since) : ""}
             </small>
           </>
+        ) : last ? (
+          <>
+            <small className={`says ${!view.busy && last.exit ? "failed" : ""}`}>{phase || last.command.split("\n")[0]}</small>
+            <small className="since">
+              {heard}
+              {view.busy ? brief(Date.now() - view.busy.startedAt) : last.exit ? t(`error ${last.exit}`, `error ${last.exit}`) : ""}
+            </small>
+          </>
         ) : (
-          <small>{phase || (view.busy && t("en curso", "running"))}</small>
+          <small>{phase || heard}</small>
         )}
       </button>
       <span className="entry-tools">
@@ -284,7 +316,7 @@ function SessionRow({ pane }: { pane: Pane }) {
             <Play size={13} />
           </IconButton>
         )}
-        <IconButton label={t(`Más acciones de ${label}`, `More actions for ${label}`)} onClick={(e) => menuBelow(e.currentTarget, entries())}>
+        <IconButton label={t(`Más acciones de ${label}`, `More actions for ${label}`)} onClick={(e) => void menuBelow(e.currentTarget, entries())}>
           <Ellipsis size={14} />
         </IconButton>
         <IconButton label={t(`Cerrar ${label}`, `Close ${label}`)} onClick={() => void closePane(pane.id)}>

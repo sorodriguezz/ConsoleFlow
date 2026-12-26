@@ -5,7 +5,7 @@ import type { AgentStatus, Notice } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { type Settings, settings, useSettings } from "./settings";
-import { focusPane, listeners, projectOf, toast, useWorkspace, visiblePanes } from "./workspace";
+import { focusPane, listeners, noteConversation, projectOf, toast, useWorkspace, visiblePanes } from "./workspace";
 
 export const useNotices = create<{ all: Notice[] }>(() => ({ all: [] }));
 
@@ -34,6 +34,24 @@ export function describe(n: Notice): string {
       return t(`Terminó: ${name}`, `Finished: ${name}`);
     case "info":
       return n.title;
+  }
+}
+
+/** The same in a word or two, under the name of who it was. */
+export function brieflyOf(n: Notice): string {
+  switch (n.kind) {
+    case "permission":
+      return t("Pidió permiso", "Asked for permission");
+    case "question":
+      return t("Preguntó", "Asked something");
+    case "maybeWaiting":
+      return t("Llamó la atención", "Called for attention");
+    case "failed":
+      return t("Falló", "Failed");
+    case "info":
+      return n.title;
+    default:
+      return t("Terminó", "Finished");
   }
 }
 
@@ -110,14 +128,15 @@ export function startAttention() {
       .catch(() => {});
   });
   void listen<string>("notice:open", ({ payload }) => void goTo(payload));
-  void listen<AgentStatus>("agent:status", ({ payload }) =>
+  void listen<AgentStatus>("agent:status", ({ payload }) => {
+    if (payload.conversation) noteConversation(payload.sessionId, payload.conversation);
     useWorkspace.setState((s) => {
       const id = payload.sessionId;
       const statuses = { ...s.statuses, [id]: payload };
       if (payload.edits.length === 0) return { statuses };
       return { statuses, turns: { ...s.turns, [id]: [payload, ...(s.turns[id] ?? []).filter((one) => one.runId !== payload.runId)].slice(0, 40) } };
-    }),
-  );
+    });
+  });
   void getCurrentWindow().onFocusChanged(({ payload }) => useWorkspace.setState({ windowFocused: payload }));
 
   const report = (pane: { id: string; projectId: string }, run: string, kind: Notice["kind"], certainty: Notice["certainty"], title: string, block: string | null, origin: string) =>
