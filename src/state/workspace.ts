@@ -399,7 +399,8 @@ export function focusPane(id: string, takeKeys = true) {
   // By the next frame somebody may have begun to write in the editor: it is not taken from them.
   const writing = () => document.activeElement?.closest(".editor") ?? null;
   const before = writing();
-  requestAnimationFrame(() => (before || !writing()) && terms.get(id)?.focus());
+  // Nor from another terminal opened or chosen meanwhile: a frame may take long to come.
+  requestAnimationFrame(() => (before || !writing()) && activeTab()?.focused === id && terms.get(id)?.focus());
 }
 export function selectTab(id: string) {
   const tab = get().tabs.find((one) => one.id === id);

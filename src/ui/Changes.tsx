@@ -31,6 +31,8 @@ export function Changes() {
   /** Which row is open: a file changed again after it was staged is in both lists. */
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  /** The same, as it is now and not when it was drawn: a menu may have been open since before. */
+  const doing = useRef(false);
   const [problem, setProblem] = useState("");
   const root = git?.info.root;
   useEffect(() => {
@@ -45,12 +47,14 @@ export function Changes() {
     return <p className="empty">{t("Esta carpeta no está en un repositorio de Git.", "This folder is not in a Git repository.")}</p>;
   /** One thing at a time: Git does not do two in the same repository. */
   const act = async (what: string, run: () => Promise<void>): Promise<boolean> => {
-    if (busy) return false;
+    if (doing.current) return false;
+    doing.current = true;
     setBusy(what);
     setProblem("");
     const done = await run().then(() => true, (error) => (setProblem(gitProblem(error)), false));
     if (pane) await refreshGit(pane.id);
     refreshAllGit();
+    doing.current = false;
     setBusy(null);
     return done;
   };
@@ -142,7 +146,7 @@ function Branch({ info, busy, act }: { info: GitInfo; busy: string | null; act: 
   const push = info.upstream ? t("Subir al servidor", "Push to the server") : t("Publicar esta rama", "Publish this branch");
   return (
     <div className="git-branch">
-      <button type="button" className="branch" title={t("Cambiar de rama", "Change branch")} onClick={(e) => void choose(e.currentTarget)}>
+      <button type="button" className="branch" title={t("Cambiar de rama", "Change branch")} disabled={busy !== null} onClick={(e) => void choose(e.currentTarget)}>
         <GitBranch size={13} />
         <span>{info.branch}</span>
         <ChevronDown size={12} />

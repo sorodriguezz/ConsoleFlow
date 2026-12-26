@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch } from "./driver";
-import { eventually, front, perform, set, sleep } from "./page";
+import { closePane, eventually, front, newTab, perform, set, sleep } from "./page";
 
 /** The window is an application's, not a browser's; and it can be used with the keyboard and in English. */
 const mac = process.platform === "darwin";
@@ -141,6 +141,28 @@ describe("with the keyboard", () => {
     await app.until("the action", () => document.querySelector('[role="dialog"] [role="option"]')?.textContent?.includes("Dividir a la derecha"));
     await app.press("Escape");
     await app.until("the terminal to have it", () => document.activeElement?.classList.contains("xterm-helper-textarea"));
+  });
+
+  it("stays in the terminal just opened, though the one before was due to get it", async () => {
+    const before = await newTab(app);
+    // The next frame is late, as in a busy computer or with the window hidden.
+    await app.eval(() => {
+      const w = window as any;
+      w.__late = { real: w.requestAnimationFrame, all: [] };
+      w.requestAnimationFrame = (run: FrameRequestCallback) => w.__late.all.push(run);
+      w.__cf.perform("pane.next");
+      w.__cf.perform("pane.splitRight");
+    });
+    const keys = () => app.eval(() => document.activeElement?.closest<HTMLElement>("[data-pane]")?.dataset.pane);
+    const opened = await eventually("the new one with the keyboard", async () => { const id = await front(app); return id !== before && (await keys()) === id && id; });
+    await app.eval(() => {
+      const { real, all } = (window as any).__late;
+      window.requestAnimationFrame = real;
+      for (const run of all) run(performance.now());
+    });
+    expect([await front(app), await keys()]).toEqual([opened, opened]);
+    await closePane(app);
+    await closePane(app);
   });
 });
 

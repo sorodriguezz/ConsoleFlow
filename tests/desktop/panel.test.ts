@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -74,7 +74,7 @@ describe("what is given to an agent", () => {
   it("what is dropped goes with it, written as the program reads it, and each is looked at in large", async () => {
     await drop([join(work, "la captura.png"), join(work, "manual.pdf")]);
     await eventually("the three", async () => (await given()).length === 3);
-    expect((await app.screen(agent)).replace(/\n/g, "")).toContain(`'${join(work, "la captura.png")}'`);
+    await eventually("its path", async () => (await app.screen(agent)).replace(/\n/g, "").includes(`'${join(work, "la captura.png")}'`));
     await eventually("the two pictures", async () => (await thumbs()) === 2);
     await app.eval(() => document.querySelector('.given [aria-label="Ver la captura.png"]')!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
     await app.until("it, larger", () => document.querySelector(".given-peek")?.textContent?.includes("900×400"));
@@ -170,6 +170,27 @@ describe("Git, at the right", () => {
     expect(readFileSync(join(root, "src", "pago.ts"), "utf8")).toBe("sin guardar\n");
   });
 
+  it("another branch is not chosen while Git is at something, and right after it is", async () => {
+    await app.eval(() => {
+      const w = window as any, { ipc } = w.__cf, real = ipc.gitStage;
+      ipc.gitStage = async (...all: unknown[]) => { ipc.gitStage = real; await new Promise((done) => (w.__go = done)); return real(...all); };
+    });
+    const closed = () => app.eval(() => document.querySelector<HTMLButtonElement>(".git-branch .branch")!.disabled);
+    await app.click("Preparar src/pago.ts");
+    await eventually("it at work", closed);
+    await app.eval(() => (window as any).__go());
+    await app.click("probando", { within: ".git-branch" });
+    await app.click("Nueva rama…", { within: '[role="menu"]' });
+    await app.fill('[role="dialog"] input', "otra");
+    await app.click("Crear", { within: '[role="dialog"]' });
+    await eventually("the other", async () => git("branch", "--show-current") === "otra");
+    await app.click("otra", { within: ".git-branch" });
+    await app.click("probando", { within: '[role="menu"]' });
+    await eventually("the one before", async () => git("branch", "--show-current") === "probando");
+    await app.click("Quitar src/pago.ts de lo preparado");
+    await app.until("it back", () => document.querySelector('[aria-label="Descartar los cambios de src/pago.ts"]') !== null);
+  });
+
   it("throws a change away only when told yes", async () => {
     await app.click("Descartar los cambios de src/pago.ts");
     await app.click("Cancelar", { within: '[role="dialog"]' });
@@ -177,7 +198,8 @@ describe("Git, at the right", () => {
     expect(readFileSync(join(root, "src", "pago.ts"), "utf8")).toBe("sin guardar\n");
     await app.click("Descartar los cambios de src/pago.ts");
     await app.click("Descartar los cambios", { within: '[role="dialog"]' });
-    await eventually("as it was", async () => readFileSync(join(root, "src", "pago.ts"), "utf8") === "otra cosa\n");
+    // Git takes the file away and writes it anew: for an instant there is none.
+    await eventually("as it was", async () => existsSync(join(root, "src", "pago.ts")) && readFileSync(join(root, "src", "pago.ts"), "utf8") === "otra cosa\n");
   });
 
   it("with «Solo local» nothing is asked to a server", async () => {
