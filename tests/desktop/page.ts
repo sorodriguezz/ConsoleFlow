@@ -48,6 +48,12 @@ export async function eventually<T>(what: string, look: () => Promise<T | false 
     await sleep(40);
   }
 }
+/** Another tab, once it is the one in front: until then what is typed goes to the one that was. */
+export async function newTab(app: App) {
+  const before = (await panes(app)).map((pane) => pane.id);
+  await perform(app, "tab.new");
+  return eventually("the new tab", async () => { const id = await front(app); return !before.includes(id) && id; });
+}
 /** Another pane beside this one, ready to be typed into. */
 export async function split(app: App, dir: "Right" | "Down" = "Right") {
   const before = (await panes(app)).length;

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { png } from "../services/files";
 import { type App, closeAll, launch } from "./driver";
-import { eventually, front, panes, perform, run, set, sleep } from "./page";
+import { eventually, newTab, front, panes, perform, run, set, sleep } from "./page";
 
 /**
  * The pictures of the README, and the look at three sizes and both themes. Everything in them is made
@@ -125,8 +125,7 @@ describe("pictures", () => {
 
   it("agents: one asks for permission", async () => {
     await app.resize(1440, 900);
-    await perform(app, "tab.new");
-    await app.shows(/\ue0b0/);
+    await app.shows(/\ue0b0/, await newTab(app));
     await start(project("blog"), "edita src/portada.ts");
     await start(project("api"), "usa src/rutas.rs");
     await start(join(work, "tienda"), "permiso pnpm test --run");
@@ -187,9 +186,7 @@ describe("pictures", () => {
   it("a file of the project, beside the terminal", async () => {
     await set(app, "inspector", false);
     await app.click(/^tienda/, { within: ".sidebar-list" });
-    await perform(app, "tab.new");
-    await sleep(300);
-    await app.shows(/╰─❯/, await front(app));
+    await app.shows(/╰─❯/, await newTab(app));
     await run(app, "git --no-pager log --oneline --color=always");
     await app.eval((path) => { const s = window.__cf.workspace.getState(); return window.__cf.openFile(s.panes[s.tabs.find((tab: { id: string }) => tab.id === s.active).focused], path); }, join(work, "tienda", "src", "pago.ts"));
     await app.until("the file", () => document.querySelector(".editor .cm-content")?.textContent?.includes("reduce"), undefined, 10_000);

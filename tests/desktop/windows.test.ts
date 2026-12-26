@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch, newProfile } from "./driver";
-import { eventually, notices, open, panes, perform, run, set, sleep } from "./page";
+import { eventually, newTab, notices, open, panes, perform, run, set, sleep } from "./page";
 
 /** Windows with its own shells: the other suites speak zsh. */
 const work = join(realpathSync.native(mkdtempSync(join(tmpdir(), "consoleflow-windows-"))), "año nuevo");
@@ -14,10 +14,8 @@ let app: App;
 
 const shells = () => app.eval(() => window.__cf.workspace.getState().shells as { id: string; name: string }[]);
 const tab = async (shell: string) => {
-  const before = (await panes(app)).map((pane) => pane.id);
   await set(app, "shell", shell);
-  await perform(app, "tab.new");
-  return eventually("the new tab", async () => (await panes(app)).find((pane) => !before.includes(pane.id))?.id);
+  return newTab(app);
 };
 const waiting = (id: string) => app.eval((id) => window.__cf.terms.get(id)?.snapshot().cwd as string | undefined, id);
 

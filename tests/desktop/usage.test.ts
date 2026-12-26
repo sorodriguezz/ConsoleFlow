@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch } from "./driver";
-import { eventually, front, panes, perform, run, set, sleep } from "./page";
+import { eventually, front, newTab, panes, perform, run, set, sleep } from "./page";
 
 const claude = fileURLToPath(new URL("../services/claude.mjs", import.meta.url));
 const quiet = fileURLToPath(new URL("../services/quiet-agent.mjs", import.meta.url));
@@ -128,8 +128,7 @@ describe("agents at work", () => {
   });
 
   it("one that was typed by hand is recognised too", async () => {
-    await perform(app, "tab.new");
-    await app.shows(/%/);
+    await app.shows(/%/, await newTab(app));
     writeFileSync(join(work, "claude-falso"), "");
     await run(app, `claude() { sleep 3; }`);
     await app.type("claude --resume\r");
@@ -142,9 +141,8 @@ describe("agents at work", () => {
   it.each(["codex", "agy"])("%s is seen working, though it says nothing", async (name) => {
     const program = join(work, name);
     copyFileSync(quiet, program);
-    await perform(app, "tab.new");
-    await app.shows(/%/);
-    const id = await front(app);
+    const id = await newTab(app);
+    await app.shows(/%/, id);
     const row = () => app.eval((name) => [...document.querySelectorAll(".sidebar .session.agent")].map((one) => ({ text: one.textContent ?? "", working: !!one.querySelector(".who.working") })).find((one) => one.text.includes(name)) ?? null, name);
     const tab = () => app.eval(() => !!document.querySelector('[role="tab"][aria-selected="true"] .who.working'));
     await app.type(`${program}\r`, id);

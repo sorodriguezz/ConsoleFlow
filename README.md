@@ -89,8 +89,6 @@ Todos se cambian en Ajustes → Atajos.
 
 ## Plataformas
 
-«Compila» no quiere decir que se haya probado.
-
 ConsoleFlow es para macOS y Windows, en ARM y en Intel/AMD.
 
 | | Se instala y abre | Terminal | Se ve bien | Notificaciones |

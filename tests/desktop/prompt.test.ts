@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch, newProfile } from "./driver";
-import { eventually, front, perform, run, set, sleep } from "./page";
+import { eventually, front, newTab, perform, run, set, sleep } from "./page";
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), "consoleflow-prompt-")));
 const servers: Server[] = [];
@@ -54,8 +54,7 @@ describe("the prompt", () => {
     writeFileSync(join(bin, "tarda"), "");
     writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf x >> '${bin}/veces'\n[ -e '${bin}/tarda' ] && sleep 0.6\nexec /usr/bin/git "$@"\n`);
     chmodSync(join(bin, "git"), 0o755);
-    await perform(app, "tab.new");
-    await app.shows(/\ue0b0/);
+    await app.shows(/\ue0b0/, await newTab(app));
     await run(app, `PATH='${bin}':$PATH`);
     await run(app, `cd '${shop}'`);
     await app.shows(/lenta.*main/);
@@ -148,7 +147,7 @@ describe("the prompt", () => {
       await app.type(`cd '${odd}'\r`);
       await app.shows("a$(touch${IFS}corrio)`touch${IFS}corrio`%m");
       if (shell === "zsh") await app.eval(() => window.__cf.settings.getState().set("shell", window.__cf.workspace.getState().shells.find((one: { program: string }) => one.program.endsWith("/bash"))?.id ?? ""));
-      if (shell === "zsh") await perform(app, "tab.new");
+      if (shell === "zsh") await newTab(app);
       await app.shows(/❯/, await front(app));
     }
     expect(readdirSync(odd)).toEqual([".git"]);
