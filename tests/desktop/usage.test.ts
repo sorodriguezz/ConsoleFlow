@@ -42,6 +42,8 @@ beforeAll(async () => {
   app = await launch(undefined, { CLAUDE_CONFIG_DIR: join(work, "claude"), CODEX_HOME: join(work, "codex") });
   await app.shows(/%/);
   await set(app, "agentPaths", { claude, codex: "/nada", agy: "/nada" });
+  // They are looked for again, and until they are found there is no usage to show.
+  await app.until("the agents", () => window.__cf.workspace.getState().clis?.some((cli: { id: string; path: string | null }) => cli.id === "claude" && cli.path?.endsWith("claude.mjs")), undefined, 15_000);
 });
 afterAll(closeAll);
 
@@ -155,6 +157,7 @@ describe("agents at work", () => {
     expect(await row()).toMatchObject({ working: false });
     await app.type("hola\r", id);
     await eventually("at work", async () => (await row())?.working && (await row())?.text.includes("Trabajando") && (await tab()));
+    await app.type("basta\r", id);
     await app.shows("¡Hola!", id);
     await eventually("at rest", async () => !(await row())?.working && !(await tab()));
     expect((await row())?.text).not.toMatch(/[\u2801-\u28ff]/u);
