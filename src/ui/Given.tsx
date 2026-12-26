@@ -5,10 +5,9 @@ import type { Attachment } from "../lib/contracts";
 import { bytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { forget, useGiven } from "../state/given";
-import { termOf } from "../term/term";
+import { useGiven } from "../state/given";
 import { IconButton } from "./bits";
-import { show } from "./files";
+import { show, takeBack } from "./files";
 
 const NONE: Attachment[] = [];
 
@@ -25,7 +24,7 @@ export function Given({ id }: { id: string }) {
           key={one.id}
           file={one}
           onLook={(url, box) => setSeen(url && box ? { file: one, url, left: box.left, bottom: window.innerHeight - box.top + 8 } : null)}
-          onHide={() => (forget(id, one.id), termOf(id).focus())}
+          onRemove={() => void takeBack(id, one)}
         />
       ))}
       {seen &&
@@ -45,7 +44,7 @@ export function Given({ id }: { id: string }) {
   );
 }
 
-function Thumb({ file, onLook, onHide }: { file: Attachment; onLook: (url: string | null, box?: DOMRect) => void; onHide: () => void }) {
+function Thumb({ file, onLook, onRemove }: { file: Attachment; onLook: (url: string | null, box?: DOMRect) => void; onRemove: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     if (file.kind !== "image" || file.problem) return;
@@ -79,7 +78,7 @@ function Thumb({ file, onLook, onHide }: { file: Attachment; onLook: (url: strin
           </span>
         )}
       </button>
-      <IconButton label={t("Quitar la vista previa. Lo escrito se borra en la terminal", "Remove the preview. What was typed is deleted in the terminal")} onClick={onHide}>
+      <IconButton label={t("Quitar del mensaje", "Remove from the message")} onClick={onRemove}>
         <X size={11} />
       </IconButton>
     </li>

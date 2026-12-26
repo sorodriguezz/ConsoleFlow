@@ -84,12 +84,22 @@ fn table(text: &str) -> Vec<(u32, u16)> {
         .collect()
 }
 
+/// An agent itself, by itself or run by Node: `codex`, `node /opt/bin/gemini`. It listens to speak with its own
+/// parts, and nobody else has anything to do there. What it starts is another matter.
+fn is_agent(command: &[String]) -> bool {
+    command.iter().take(2).any(|word| {
+        let name = word.rsplit(['/', '\\']).next().unwrap_or_default().to_lowercase();
+        let name = [".exe", ".cmd", ".js"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(&name);
+        ["claude", "codex", "opencode", "agy", "gemini"].contains(&name.trim_start_matches('.'))
+    })
+}
+
 /// By session, the ports of its shell and of everything it started, in order.
 pub fn of(sessions: &[(String, u32)]) -> HashMap<String, Vec<u16>> {
     if sessions.is_empty() {
         return HashMap::new();
     }
-    let processes = Table::read();
+    let mut processes = Table::read();
     let mut owner = HashMap::new();
     for (id, root) in sessions {
         for one in processes.tree(*root) {
@@ -97,7 +107,12 @@ pub fn of(sessions: &[(String, u32)]) -> HashMap<String, Vec<u16>> {
         }
     }
     let mut found: HashMap<String, Vec<u16>> = HashMap::new();
-    for (pid, port) in listening(&owner.keys().copied().collect()) {
+    let all = listening(&owner.keys().copied().collect());
+    let commands = processes.commands(&all.iter().map(|(pid, _)| *pid).collect::<Vec<_>>());
+    for (pid, port) in all {
+        if commands.get(&pid).is_some_and(|words| is_agent(words)) {
+            continue;
+        }
         if let Some(id) = owner.get(&pid) {
             found.entry((*id).clone()).or_default().push(port);
         }
@@ -118,6 +133,19 @@ mod tests {
         assert_eq!(fields("p12\nf3\nn127.0.0.1:5173\nn[::1]:5173\np40\nn*:80\n"), [(12, 5173), (12, 5173), (40, 80)]);
         let windows = "\r\nConexiones activas\r\n\r\n  Proto  Dirección local  Dirección remota  Estado  PID\r\n  TCP    0.0.0.0:3000   0.0.0.0:0   LISTENING   77\r\n  TCP    127.0.0.1:3000   127.0.0.1:50000   ESTABLISHED   77\r\n  TCP    [::1]:8080   [::]:0   ABHÖREN   9\r\n";
         assert_eq!(table(windows), [(77, 3000), (9, 8080)]);
+    }
+
+    #[test]
+    fn an_agent_is_not_a_server_of_somebody() {
+        let agent = |line: &str| is_agent(&line.split(' ').map(String::from).collect::<Vec<_>>());
+        for line in
+            ["codex", "/opt/bin/codex app-server", "claude --resume x", "node /opt/bin/gemini", r"C:\bin\opencode.exe"]
+        {
+            assert!(agent(line), "{line}");
+        }
+        for line in ["node server.js codex", "python3 -m http.server", "node /src/codex/vite.js", "-zsh", ""] {
+            assert!(!agent(line), "{line}");
+        }
     }
 
     #[test]

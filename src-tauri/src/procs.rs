@@ -1,8 +1,9 @@
 //! The processes a session started, and how they are ended.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// A process named by pid *and* start time: a pid reused in the meantime is never signalled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +31,18 @@ impl Table {
 
     pub fn name(&self, pid: u32) -> Option<String> {
         self.0.process(Pid::from_u32(pid)).map(|p| p.name().to_string_lossy().into_owned())
+    }
+
+    /// How each of these was started, word by word. Asked only for the few that matter: reading it for all is slow.
+    pub fn commands(&mut self, pids: &[u32]) -> HashMap<u32, Vec<String>> {
+        let pids: Vec<_> = pids.iter().map(|&pid| Pid::from_u32(pid)).collect();
+        let kind = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
+        self.0.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), false, kind);
+        let words = |pid: &Pid| {
+            let process = self.0.process(*pid)?;
+            Some((pid.as_u32(), process.cmd().iter().map(|word| word.to_string_lossy().into_owned()).collect()))
+        };
+        pids.iter().filter_map(words).collect()
     }
 
     /// `root` and everything below it, plus whatever still belongs to its terminal session although its

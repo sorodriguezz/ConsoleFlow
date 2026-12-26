@@ -240,6 +240,80 @@ describe("blocks", () => {
   });
 });
 
+describe("copying what is selected", () => {
+  it("says so, only when somebody selects and only when it is asked for", async () => {
+    const id = await front(app);
+    await run(app, "echo palabra-copiada");
+    // The clipboard is that of whoever is at the machine: here it is only listened to.
+    await app.eval(() => {
+      const heard = ((window as unknown as { __copied: string[] }).__copied = []) as string[];
+      Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: async (text: string) => (text.includes("falla") ? Promise.reject(new Error("no")) : void heard.push(text)) });
+    });
+    const copied = () => app.eval(() => (window as unknown as { __copied: string[] }).__copied);
+    const said = () => app.eval(() => [...document.querySelectorAll(".toasts > div > span")].map((one) => one.textContent));
+    /** Twice on a word of the terminal, as with the mouse. */
+    const pick = (word: string) =>
+      app.eval(
+        ({ id, word }) => {
+          const { xterm } = window.__cf.terms.get(id);
+          const buffer = xterm.buffer.active;
+          let row = -1;
+          for (let at = 0; at < xterm.rows; at++) if (buffer.getLine(buffer.viewportY + at)?.translateToString(true).startsWith(word)) row = at;
+          const screen = xterm.element.querySelector(".xterm-screen") as HTMLElement;
+          const box = screen.getBoundingClientRect();
+          const at = { bubbles: true, cancelable: true, view: window, button: 0, clientX: box.x + (box.width / xterm.cols) * 2.5, clientY: box.y + (box.height / xterm.rows) * (row + 0.5) };
+          for (const detail of [1, 2]) {
+            screen.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1, detail }));
+            screen.dispatchEvent(new MouseEvent("mouseup", { ...at, detail }));
+          }
+          return xterm.getSelection() as string;
+        },
+        { id, word },
+      );
+    const drop = () => app.eval((id) => window.__cf.terms.get(id).xterm.clearSelection(), id);
+
+    expect(await pick("palabra-copiada")).toContain("palabra");
+    await sleep(200);
+    expect(await copied()).toEqual([]);
+    await drop();
+
+    await set(app, "copyOnSelect", true);
+    const chosen = await pick("palabra-copiada");
+    await app.until("it is said", () => document.querySelector(".toasts")?.textContent?.includes("Copiado."));
+    expect(await copied()).toEqual([chosen]);
+    await app.until("it goes away soon", () => !document.querySelector(".toasts")?.textContent?.includes("Copiado."), undefined, 3_000);
+    await drop();
+
+    // Finding selects what it finds: the clipboard is left as it was.
+    await perform(app, "terminal.find");
+    await app.fill(".find input", "copiada");
+    await app.until("it is found", (id) => window.__cf.terms.get(id).xterm.getSelection() === "copiada", id);
+    await sleep(200);
+    expect(await copied()).toEqual([chosen]);
+    expect(await said()).not.toContain("Copiado.");
+    await app.press("Escape");
+    await drop();
+
+    await run(app, "echo falla");
+    await pick("falla");
+    await app.until("it is said when it could not", () => document.querySelector(".toasts")?.textContent?.includes("No se pudo copiar."));
+    await drop();
+    await set(app, "copyOnSelect", false);
+  });
+});
+
+describe("a pane that covers the others", () => {
+  it("says how many there are, in sight, and gives them back", async () => {
+    expect(await app.eval(() => document.querySelector(".covered"))).toBeNull();
+    await split(app);
+    await perform(app, "pane.maximize");
+    await app.until("one alone", () => document.querySelectorAll(".pane").length === 1);
+    await app.click("Ver los 2 paneles");
+    await app.until("the two", () => document.querySelectorAll(".pane").length === 2 && !document.querySelector(".covered"));
+    await closePane(app);
+  });
+});
+
 describe("text that comes from elsewhere", () => {
   it("is never run by being put at the prompt", async () => {
     const marker = join(work, "no-debe-existir");

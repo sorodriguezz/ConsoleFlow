@@ -107,10 +107,10 @@ export const visiblePanes = (s = get()): string[] => {
 };
 
 export const openDialog = (dialog: Dialog | null) => set({ dialog });
-export function toast(text: string, action?: Toast["action"]) {
+export function toast(text: string, action?: Toast["action"], ms = action ? 9000 : 5000) {
   const id = crypto.randomUUID();
   set((s) => ({ toasts: [...s.toasts.filter((one) => one.text !== text), { id, text, action }].slice(-3) }));
-  setTimeout(() => dismissToast(id), action ? 9000 : 5000);
+  setTimeout(() => dismissToast(id), ms);
 }
 export const dismissToast = (id: string) => set((s) => ({ toasts: s.toasts.filter((one) => one.id !== id) }));
 export const confirm = (ask: Omit<Extract<Dialog, { type: "confirm" }>, "type" | "done">) =>
@@ -298,6 +298,8 @@ function wire(id: string) {
     files: when((one, files: File[]) => listeners.files(one, files)),
     input: when((one, data: string) => listeners.input(one, data)),
     open: when((one, text: string) => listeners.open(one, text)),
+    // Said often, so it does not stay for long.
+    copied: (done) => (done ? toast(t("Copiado.", "Copied."), undefined, 1800) : toast(t("No se pudo copiar.", "It could not be copied."))),
     confirmPaste: (text) =>
       confirm({
         title: t("¿Pegar varias líneas?", "Paste several lines?"),

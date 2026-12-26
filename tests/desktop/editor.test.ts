@@ -180,6 +180,8 @@ it("a new file, a new name, and never over one that is there", async () => {
   };
   await rename("manual.md");
   await eventually("its tab follows", async () => (await names()).includes("manual.md"));
+  // The tree is read again after that.
+  await app.until("its row too", () => document.querySelector('.tree [title^="docs/manual.md"]') !== null);
   writeFileSync(file("docs/otro.md"), "no me pises");
   await rename("otro.md");
   await eventually("why not", async () => (await app.text()).includes("Ya existe «otro.md»."));

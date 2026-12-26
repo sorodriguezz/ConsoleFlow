@@ -71,7 +71,7 @@ Qué puede hacer cada agente, y con qué se probó, está en [CAPACIDADES.md](CA
   agente».
 - Subir y bajar usan la sesión de Git que ya tengas en el equipo. Si el servidor pide una contraseña, hazlo una vez en la
   terminal. «Bajar» solo avanza: si las dos partes cambiaron, se resuelve en la terminal.
-- Quitar una miniatura no borra lo escrito: la ruta se borra en la terminal, como cualquier texto.
+- Quitar una miniatura borra su `[Image #1]` o su ruta si se ve en pantalla; si el mensaje es más alto que el panel, se borra a mano.
 - El prompt se acorta para caber, pero uno ya dibujado no se rehace al estrechar la ventana.
 - En reposo y con el teclado en la terminal gasta entre 1,4 % y 3,2 % de un núcleo; la meta era menos de 1 %. Sin el teclado, casi
   cero ([RENDIMIENTO.md](RENDIMIENTO.md)).

@@ -9,7 +9,7 @@ Lo que las suites no pueden dar por probado, porque necesita tus cuentas, otro e
 2. Con otra aplicación delante, repite. Debe llegar la notificación del sistema; al pulsarla vuelve al panel exacto.
 3. Niega las notificaciones en Ajustes del Sistema y repite: la bandeja interna sigue funcionando.
 4. Pega una captura en Claude Code (`⌘V`) y arrastra otra. Debe aparecer `[Image #1]`, `[Image #2]` y sus miniaturas. Al
-   enviar, las miniaturas se van y el agente las describe.
+   enviar, las miniaturas se van y el agente las describe. Quita una con su ✕ antes de enviar: su texto también se va.
 5. Lo mismo con Codex, OpenCode y Antigravity: anota cuáles leen la ruta como imagen.
 6. Escribe algo a cada uno, cierra la aplicación, ábrela y pulsa «Continuar la conversación»: debe volver la misma.
 7. Comenta dos líneas en «Cambios» y pásalas: deben quedar en su mensaje, en varias líneas y sin enviarse.

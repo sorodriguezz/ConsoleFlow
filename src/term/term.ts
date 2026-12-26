@@ -11,6 +11,7 @@ import { terminalTheme } from "../lib/theme";
 import { agentIn } from "../lib/usage";
 import { canInterrupt, plainTitle, spinner, titleSpins } from "../lib/working";
 import { accentIn, settings, shownTheme, useSettings } from "../state/settings";
+import { compare, type Piece, type Screen, steps, traceOf } from "./message";
 import { readCommand, readCwd, readNotification } from "./osc";
 import { Typing } from "./typing";
 
@@ -62,6 +63,8 @@ export interface TermEvents {
   files: (files: File[]) => void;
   confirmPaste: (text: string) => Promise<boolean>;
   open: (text: string) => void;
+  /** What was selected is in the clipboard, or could not be left there. */
+  copied: (done: boolean) => void;
 }
 
 export interface Spec {
@@ -155,7 +158,10 @@ export class Term {
     xterm.buffer.onBufferChange((buffer) => this.update({ alternate: buffer.type === "alternate" }));
     xterm.onScroll(() => this.scrolled());
     xterm.onSelectionChange(() => {
-      if (settings().copyOnSelect && xterm.hasSelection()) void navigator.clipboard.writeText(xterm.getSelection()).catch(() => {});
+      // Finding selects too, with the keyboard in its own field: that is not somebody choosing what to copy.
+      if (!settings().copyOnSelect || !this.host.contains(document.activeElement)) return;
+      const text = xterm.getSelection();
+      if (text.trim()) void navigator.clipboard.writeText(text).then(() => this.events.copied?.(true), () => this.events.copied?.(false));
     });
     xterm.attachCustomKeyEventHandler((event) => this.key(event));
     xterm.registerLinkProvider({ provideLinks: (line, done) => done(this.links(line)) });
@@ -309,6 +315,73 @@ export class Term {
     this.xterm.paste(clean.replace(/[^\P{C}\t\n\r]/gu, ""));
     this.focus();
     return true;
+  }
+  private drawn(): Screen {
+    const buffer = this.xterm.buffer.active;
+    const cells = Array.from({ length: this.xterm.rows }, (_, y) => {
+      const line = buffer.getLine(buffer.baseY + y);
+      return Array.from({ length: this.xterm.cols }, (_, x) => {
+        const cell = line?.getCell(x);
+        return cell?.getWidth() === 0 ? "" : cell?.getChars() || " ";
+      });
+    });
+    return { cells, x: buffer.cursorX, y: buffer.cursorY };
+  }
+  /** Keys for its message, until what they do is seen. Says `false` when they did nothing. */
+  private async strike(keys: string): Promise<boolean> {
+    const before = traceOf(this.drawn());
+    this.send(keys);
+    let last = before;
+    for (let still = 0, end = Date.now() + 700; Date.now() < end && still < 2; ) {
+      await new Promise((done) => setTimeout(done, 25));
+      const now = traceOf(this.drawn());
+      still = now !== before && now === last ? still + 1 : 0;
+      last = now;
+    }
+    return last !== before;
+  }
+  /** Takes a piece away from the message being written the way a person would: to it with the arrows, deleting it, and
+   *  back. It looks after each step, and what it cannot find or reach stays as it was. */
+  async erase(find: (screen: Screen) => Piece | "unsure" | null): Promise<"gone" | "absent" | "stuck"> {
+    const arrow = this.xterm.modes.applicationCursorKeysMode ? "\x1bO" : "\x1b[";
+    /** How far from where it was, to the left. */
+    let away = 0;
+    const move = (by: number) => ((away += by), this.strike(`${arrow}${by > 0 ? "D" : "C"}`.repeat(Math.abs(by))));
+    const back = async (deleted = 0) => {
+      const by = away > 0 ? -away : Math.max(0, -away - deleted);
+      if (by) await move(by);
+    };
+    /** The last step was a single one, from this side of the place, and it went over it. */
+    let from = 0;
+    let by = 0;
+    for (let tries = 0; tries < 30; tries++) {
+      const screen = this.drawn();
+      const piece = find(screen);
+      if (!piece || piece === "unsure") return (await back(), piece || tries > 0 ? "stuck" : "absent");
+      const target = { y: piece.end.y, x: piece.end.x + (piece.spaced ? 1 : 0) };
+      const side = compare(screen, target);
+      // Where a line is broken there may be no such place: then, the first one after it.
+      if (side === 0 || (side > 0 && from < 0 && by === -1)) {
+        const went = () => {
+          const left = find(this.drawn());
+          return left === null || left === "unsure" || left.of < piece.of;
+        };
+        let deleted = 0;
+        const strike = async (keys: number) => (await this.strike("\x7f".repeat(keys)), (deleted += keys));
+        // The space first. Where the line was broken there may have been none, and then that was already part of it.
+        if (piece.spaced || side > 0) await strike(1);
+        if (deleted === 0 || !went()) await strike(piece.keys);
+        else if (piece.keys > 1) await strike(piece.keys - 1);
+        const gone = went();
+        return (await back(deleted), gone ? "gone" : "stuck");
+      }
+      const count = steps(screen, screen, target);
+      // Over it with one step back: with one forward it is on the good side.
+      by = side > 0 ? count : from > 0 && by === 1 ? -1 : -count;
+      from = side;
+      if (!(await move(by))) break;
+    }
+    return (await back(), "stuck");
   }
   /** What the user wrote in the editor and sent on purpose. */
   run(text: string) {

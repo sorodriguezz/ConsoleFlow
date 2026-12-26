@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pdf, png } from "../services/files";
 import { type App, closeAll, launch } from "./driver";
-import { eventually, front, panes, perform, run, set, sleep } from "./page";
+import { closePane, eventually, front, panes, perform, run, set, sleep, split } from "./page";
 
 /** What is given to an agent, and the panel at the right: the files, and Git from a change to the server. */
 // Not in the folder of temporary files, whose pictures are copied: they may go at any time.
@@ -94,9 +94,52 @@ describe("what is given to an agent", () => {
     expect(await app.eval(() => document.querySelector(".given"))).toBeNull();
     await drop([join(work, "manual.pdf")]);
     await eventually("one", async () => (await given()).length === 1);
-    await app.click(/^Quitar la vista previa/);
+    await app.click("Quitar del mensaje");
     await eventually("none again", async () => (await given()).length === 0);
+    await eventually("nor its path", async () => (await app.screen(agent)).split("manual.pdf").length === 2);
     await app.type("\r", agent);
+  });
+
+  it("one taken away leaves the message too, wherever it is in it, and the keyboard stays where it was", async () => {
+    const shell = await split(app);
+    await app.type(`node ${fileURLToPath(new URL("../services/message.mjs", import.meta.url))}\r`, shell);
+    await app.shows("❯", shell);
+    // Without spaces: the pane is narrow, and a line may break anywhere.
+    const bare = (text: string) => text.replace(/[\s─]/g, "");
+    const says = (text: string) => eventually(text, async () => bare((await app.screen(shell)).split("❯ ").at(-1)!) === bare(text));
+    const give = (name: string) => app.eval(({ id, path }) => window.__cf.attachPaths(window.__cf.workspace.getState().panes[id], [path]), { id: shell, path: join(work, name) });
+    // One that was sent looks the same as the one being written.
+    await give("la captura.png");
+    await app.type("antes", shell);
+    await app.type("\r", shell);
+    await app.type("hola ", shell);
+    await give("la captura.png");
+    await app.type("y esta otra, que va después de la primera y rompe la línea ", shell);
+    await give("la captura.png");
+    await give("manual.pdf");
+    await app.type("fin", shell);
+    await app.until("the three", () => document.querySelectorAll(".given li").length === 3);
+    /** It is done when its thumbnail goes, with the cursor back. */
+    const take = async (nth: number, left: number) => {
+      await app.click("Quitar del mensaje", { nth });
+      await app.until("it goes", (left) => document.querySelectorAll(".given li").length === left, left);
+    };
+    const pdf = join(work, "manual.pdf");
+    await says(`hola [Image #2] y esta otra, que va después de la primera y rompe la línea [Image #3] ${pdf} fin`);
+    await take(0, 2);
+    await says(`hola y esta otra, que va después de la primera y rompe la línea [Image #3] ${pdf} fin`);
+    await app.type("al", shell);
+    await says(`hola y esta otra, que va después de la primera y rompe la línea [Image #3] ${pdf} final`);
+    await take(1, 1);
+    await says("hola y esta otra, que va después de la primera y rompe la línea [Image #3] final");
+    await take(0, 0);
+    await says("hola y esta otra, que va después de la primera y rompe la línea final");
+    expect(await app.eval(() => document.querySelector(".given"))).toBeNull();
+    expect(await app.screen(shell)).toContain("[Image #1] antes");
+    expect(await app.eval(() => document.querySelector(".toasts")?.textContent ?? "")).toBe("");
+    await app.type("\u0003", shell);
+    await app.shows(/% $|%$/, shell);
+    await closePane(app);
   });
 
   it("the last error of a terminal goes in its message, and waits there", async () => {

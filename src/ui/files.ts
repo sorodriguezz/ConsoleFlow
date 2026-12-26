@@ -3,10 +3,11 @@ import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { isWindows } from "../lib/platform";
 import { openInEditor, within } from "../state/editor";
-import { remember } from "../state/given";
+import { forget, remember, useGiven } from "../state/given";
 import { hasAgents } from "../state/installed";
 import { agentOf } from "../state/plans";
 import { activePane, activeProject, focusPane, openDialog, type Pane, projectOf, toast, useWorkspace, visiblePanes } from "../state/workspace";
+import { pieceOf } from "../term/message";
 import { terms } from "../term/term";
 
 export const showInFolder = {
@@ -55,6 +56,21 @@ async function give(pane: Pane, files: (Attachment | string)[]) {
   const seen = files.filter((one): one is Attachment => typeof one !== "string");
   if (await insertPaths(pane, paths)) remember(pane.id, seen);
   else for (const one of seen) void ipc.attachRemove(one.id);
+}
+let taking = Promise.resolve();
+/** Out of the message again, with what stands for it there. One at a time: each looks at where the others are. */
+export const takeBack = (id: string, file: Attachment) => (taking = taking.then(() => take(id, file)).catch(() => {}));
+async function take(id: string, file: Attachment) {
+  const pane = useWorkspace.getState().panes[id];
+  const term = terms.get(id);
+  const all = useGiven.getState().by[id] ?? [];
+  if (!pane || !term || !all.includes(file)) return;
+  term.focus();
+  const how = agentOf(pane) ? "agent" : pane.profile.program;
+  const given = await Promise.all(all.map(async (one) => ({ typed: one.path && (await ipc.quotePaths(how, [one.path]).catch(() => null)), kind: one.kind })));
+  const done = await term.erase((screen) => pieceOf(screen, given, all.indexOf(file)));
+  forget(id, file.id);
+  if (done === "stuck") toast(t("No se pudo quitar del mensaje. Bórralo ahí.", "It could not be taken out of the message. Delete it there."));
 }
 /** Files put in what is being written in that pane, and seen under it. A folder is only its path. */
 export const attachPaths = async (pane: Pane, paths: string[]) => give(pane, await Promise.all(paths.map((path) => ipc.attachPath(path, true).catch(() => path))));

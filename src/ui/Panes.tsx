@@ -69,7 +69,8 @@ const STATES = {
 function PaneView({ id, many }: { id: string; many: boolean }) {
   const pane = useWorkspace((s) => s.panes[id]);
   const focused = useWorkspace((s) => activeTab(s)?.focused === id);
-  const maximized = useWorkspace((s) => activeTab(s)?.maximized === true);
+  /** How many there are when this one covers the others; none otherwise. */
+  const covered = useWorkspace((s) => (activeTab(s)?.maximized ? panesOf(activeTab(s)!.root).length : 0));
   const status = useWorkspace((s) => s.statuses[id]);
   const folded = useWorkspace((s) => s.folded === id);
   const finding = useWorkspace((s) => s.finding === id);
@@ -128,9 +129,9 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
           <IconButton label={t("Dividir hacia abajo", "Split down")} shortcut={keyFor("pane.splitDown")} onClick={() => (focusPane(id, false), void splitPane("column"))}>
             <Rows2 size={14} />
           </IconButton>
-          {many && (
-            <IconButton label={maximized ? t("Devolver a su tamaño", "Restore size") : t("Maximizar", "Maximize")} shortcut={keyFor("pane.maximize")} onClick={() => (focusPane(id, false), toggleMaximize())}>
-              {maximized ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+          {many && !covered && (
+            <IconButton label={t("Maximizar", "Maximize")} shortcut={keyFor("pane.maximize")} onClick={() => (focusPane(id, false), toggleMaximize())}>
+              <Maximize2 size={14} />
             </IconButton>
           )}
           {(many || pane.agent) && (
@@ -139,6 +140,12 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
             </IconButton>
           )}
         </span>
+        {covered > 1 && (
+          <button type="button" className="covered" title={keyFor("pane.maximize") ?? undefined} onClick={() => (focusPane(id, false), toggleMaximize())}>
+            <Minimize2 size={13} />
+            {t(`Ver los ${covered} paneles`, `Show ${covered} panes`)}
+          </button>
+        )}
       </header>
       <div className="pane-body">
         <div
@@ -262,7 +269,7 @@ function terminalEntries(id: string): Entry[] {
   return [
     { label: t("Copiar", "Copy"), disabled: !chosen, run: () => void navigator.clipboard.writeText(chosen) },
     { label: t("Pegar", "Paste"), run: () => (termOf(id).focus(), void paste()) },
-    { label: t("Seleccionar todo", "Select all"), run: () => xterm.selectAll() },
+    { label: t("Seleccionar todo", "Select all"), run: () => (termOf(id).focus(), xterm.selectAll()) },
     "-",
     ...(canTell() ? [{ label: t("Pasar la selección al agente", "Give the selection to the agent"), disabled: !chosen, run: () => tellAgent(`${chosen}\n`) }] : []),
     { label: t("Adjuntar un archivo…", "Attach a file…"), key: keyFor("file.attach"), run: () => perform("file.attach") },

@@ -56,8 +56,8 @@ actividad por día, hora y modelo. Se lo pregunta a cada programa; no lee sus cr
 ![Consumo de las suscripciones](docs/img/consumo-claro.png)
 
 **Adjunta y mira lo que adjuntas.** Pega una captura o arrastra un archivo sobre un agente: entra en el mensaje que estás
-escribiendo, igual que en su propia terminal, y debajo queda una miniatura. Pasa por encima para verla grande. No se envía
-nada hasta que tú pulsas Intro.
+escribiendo, igual que en su propia terminal, y debajo queda una miniatura. Pasa por encima para verla grande; con
+su ✕ la quitas también del mensaje. No se envía nada hasta que tú pulsas Intro.
 
 ![Una captura adjunta al mensaje para un agente](docs/img/adjuntar-claro.png)
 

@@ -54,6 +54,10 @@ de la aplicación, que se vacía al abrir y al salir. Lo que venía de una carpe
 puede desaparecer.
 
 - La miniatura es un recordatorio, no un envío. Se va al pulsar Intro o `Ctrl+C`.
+- Quitarla con la ✕ también quita del mensaje lo que la representa: `[Image #1]` o la ruta. No hay una orden para eso, así
+  que se hace como lo haría una persona (`message.ts`): se busca en pantalla dentro del mensaje que se está escribiendo, se
+  llega con las flechas, se borra y se vuelve, mirando después de cada paso. Si no se encuentra o hay duda de cuál es, no se
+  borra nada y se dice. Probado con Claude Code, Codex y OpenCode; Antigravity no.
 - La ruta se escribe entre comillas como la leen los agentes, no como la leería el shell: con `'\''` Claude Code no la reconoce.
 - Nunca se pulsa Intro por la persona.
 
@@ -104,6 +108,9 @@ barra de estado. Se rehízo. Ahora hay un solo fondo, y cada terminal y el panel
   varias. El consumo son unos anillos junto a «Ajustes», uno por
   suscripción: por fuera el límite que se acabará antes, por dentro el siguiente; al pasar por encima salen todos.
 - Dividir, maximizar y cerrar aparecen al pasar por la cabecera de cada terminal, y en la paleta y los atajos.
+- Un panel maximizado tapa a los demás y parecería el único: «Ver los 2 paneles» queda siempre a la vista en su cabecera.
+- «Copiar al seleccionar» lo dice cada vez, porque nada más en la pantalla cambia. Buscar en la terminal también selecciona,
+  y eso no se copia.
 - Una línea fina separa un comando del siguiente. A la derecha queda su duración, si pasó de un segundo, o su error.
 - Los grises son neutros. El color de acento marca lo elegido, lo que está al frente, los interruptores y los medidores.
 - Las listas para elegir son de la aplicación, no del sistema. Quedan del sistema el selector de «Otro color» y las horas.
@@ -209,3 +216,6 @@ sigue entre las opciones.
 
 La barra lateral dice en qué puerto escucha lo que corre en cada terminal. Se le pregunta al sistema solo por los procesos
 de las sesiones (`ports.rs`), cada cinco segundos si algo corre y cada treinta si no, y solo con la barra a la vista.
+
+Los que abre el propio agente no se dicen: Codex escucha en uno para hablar con otra parte de sí mismo, y ahí no hay nada que
+abrir. Los de un servidor que el agente arranca sí.

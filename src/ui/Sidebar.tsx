@@ -270,7 +270,7 @@ function SessionRow({ pane }: { pane: Pane }) {
   ];
   const since = working ?? (status ? status.lastActivity : (view.busy?.startedAt ?? null));
   const tall = agent !== null || last !== undefined;
-  const heard = ports && ports.length > 0 && <span className="ports">{ports.slice(0, 2).map((port) => `:${port}`).join(" ")}{ports.length > 2 ? "…" : ""}</span>;
+  const heard = ports && ports.length > 0 && <span className="ports" title={ports.map((port) => t(`Servidor en localhost:${port}`, `Server on localhost:${port}`)).join("\n")}>{ports.slice(0, 2).map((port) => `:${port}`).join(" ")}{ports.length > 2 ? "…" : ""}</span>;
   return (
     <li className={`entry ${front ? "active" : ""}`}>
       <button

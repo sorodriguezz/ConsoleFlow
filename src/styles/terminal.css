@@ -24,6 +24,9 @@
 .pane-tools { display: flex; opacity: 0; transition: opacity var(--quick); }
 .pane:hover .pane-tools, .pane-head:focus-within .pane-tools { opacity: 1; }
 .pane-tools .icon { width: 26px; height: 26px; border-radius: var(--inner); }
+/* In sight all the time: one that covers the others looks like the only one. */
+.covered { display: flex; align-items: center; gap: 6px; flex: none; height: 26px; margin-left: 4px; padding: 0 10px; border-radius: var(--inner); background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 550; white-space: nowrap; }
+.covered:hover { background: color-mix(in srgb, var(--accent) 22%, var(--bg)); }
 /* The border says which one has the keys; the others are only a little quieter, to be read all the same. */
 .pane.many:not(.focused) :is(.pane-head, .term-slot) { opacity: .88; }
 .pane.many:not(.focused):hover .pane-head { opacity: 1; }
