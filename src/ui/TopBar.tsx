@@ -1,4 +1,4 @@
-import { Bell, HardDrive, PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
+import { Bell, PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { t } from "../lib/i18n";
 import { isMac } from "../lib/platform";
@@ -6,7 +6,7 @@ import { needsAnswer, useNotices } from "../state/attention";
 import { type Tab, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
-import { closeTab, moveTab, openTab, paneTitle, openDialog, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
+import { closeTab, moveTab, openTab, paneTitle, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { IconButton } from "./bits";
@@ -117,7 +117,7 @@ export function TopBar() {
   const tabs = useWorkspace((s) => s.tabs);
   const notices = useNotices((s) => s.all);
   const inspectorTab = useWorkspace((s) => s.inspectorTab);
-  const { sidebar, inspector, localOnly } = useSettings((s) => s.settings);
+  const { sidebar, inspector } = useSettings((s) => s.settings);
   const open = notices.filter((n) => n.state === "open");
   const asks = open.filter(needsAnswer).length;
   return (
@@ -147,11 +147,6 @@ export function TopBar() {
         <span>{t("Buscar o ejecutar", "Search or run")}</span>
         <kbd>{keyFor("app.palette")}</kbd>
       </button>
-      {localOnly && (
-        <IconButton label={t("Solo local", "Local only")} className="local" onClick={() => openDialog({ type: "settings", section: "privacy" })}>
-          <HardDrive size={15} />
-        </IconButton>
-      )}
       <IconButton
         label={asks > 0 ? t(`Avisos: ${asks} por responder`, `Notices: ${asks} to answer`) : t("Avisos", "Notices")}
         shortcut={keyFor("attention.show")}

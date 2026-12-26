@@ -3,7 +3,7 @@
 //! would swallow keys that belong to the program in the terminal.
 
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Emitter, Wry};
 
 fn build(app: &AppHandle, english: bool) -> tauri::Result<Menu<Wry>> {
     let t = |es: &str, en: &str| if english { en.to_string() } else { es.to_string() };
@@ -73,12 +73,23 @@ fn build(app: &AppHandle, english: bool) -> tauri::Result<Menu<Wry>> {
     menu.build()
 }
 
+/// One of ours was chosen, here or in the icon beside the clock.
+pub fn chosen(app: &AppHandle, action: &str) {
+    // Leaving may ask something, and nobody answers a window that is not seen.
+    if matches!(action, "window.open" | "app.quit") {
+        crate::window::bring_up(app);
+    }
+    let _ = app.emit("menu:action", action);
+}
+
 /// `Alt` and the arrows belong to the shell: off macOS there is no menu bar to steal them, and the same
 /// actions are in the palette.
 pub fn install(app: &AppHandle, english: bool) -> tauri::Result<()> {
     if cfg!(target_os = "macos") {
         app.set_menu(build(app, english)?)?;
     }
+    #[cfg(windows)]
+    crate::window::tray::install(app, english)?;
     Ok(())
 }
 

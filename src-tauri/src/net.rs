@@ -1,21 +1,10 @@
-//! The only door to the network. Every request this app makes goes through [`Net::client`], which knows
-//! whether the user asked for "Local only".
-//!
-//! It governs this app's own connections. What a command, an agent's program or a separate server does
-//! with the network is theirs, and the app says so instead of promising an isolation it does not have.
+//! The only door to the network. Every request this app makes goes through [`client`]. What a command, an
+//! agent's program or the user's own Git does with the network is theirs.
 
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use url::{Host, Url};
-
-pub const LOCAL_ONLY: &str = "LOCAL_ONLY";
-
-#[derive(Default)]
-pub struct Net {
-    local_only: AtomicBool,
-}
 
 /// This machine and no other: a name on the local network is already somewhere else.
 pub fn is_loopback(url: &Url) -> bool {
@@ -41,36 +30,24 @@ pub fn parse(address: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-impl Net {
-    pub fn set_local_only(&self, on: bool) {
-        self.local_only.store(on, Ordering::SeqCst);
+/// A client for this address and only for it: redirects are not followed, so a server cannot send the
+/// request on to another.
+pub fn client(url: &Url) -> Result<reqwest::Client, String> {
+    let local = is_loopback(url);
+    let mut builder = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(Duration::from_secs(if local { 3 } else { 15 }))
+        .user_agent(concat!("ConsoleFlow/", env!("CARGO_PKG_VERSION")));
+    if local {
+        builder = builder.no_proxy();
     }
-    pub fn local_only(&self) -> bool {
-        self.local_only.load(Ordering::SeqCst)
-    }
-
-    /// A client for this address and only for it: redirects are not followed, so a server cannot send
-    /// the request on to another.
-    pub fn client(&self, url: &Url) -> Result<reqwest::Client, String> {
-        let local = is_loopback(url);
-        if self.local_only() && !local {
-            return Err(LOCAL_ONLY.into());
-        }
-        let mut builder = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(if local { 3 } else { 15 }))
-            .user_agent(concat!("ConsoleFlow/", env!("CARGO_PKG_VERSION")));
-        if local {
-            builder = builder.no_proxy();
-        }
-        builder.build().map_err(|e| e.to_string())
-    }
+    builder.build().map_err(|e| e.to_string())
 }
 
 /// What went wrong with something brought from the network, by the name the window explains.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Failure {
-    /// `local_only`, `unreachable`, `busy`, `server`…
+    /// `unreachable`, `busy`, `server`…
     pub code: &'static str,
     pub message: String,
 }
@@ -102,9 +79,5 @@ mod tests {
         for bad in ["file:///etc/passwd", "http://192.168.1.5:1", "https://user:pass@x.com", "nonsense"] {
             assert!(parse(bad).is_err(), "{bad}");
         }
-        let net = Net::default();
-        net.set_local_only(true);
-        assert_eq!(net.client(&parse("https://api.openai.com").unwrap()).unwrap_err(), LOCAL_ONLY);
-        assert!(net.client(&parse("http://127.0.0.1:1").unwrap()).is_ok());
     }
 }

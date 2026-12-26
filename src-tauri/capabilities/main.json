@@ -21,6 +21,7 @@
     "allow-boot",
     "allow-set-setting",
     "allow-app-quit",
+    "allow-window-hide",
     "allow-open-external",
     "allow-reveal-path",
     "allow-diagnostics",

@@ -18,7 +18,7 @@ export const agentOf = (pane: Pane | undefined) => (pane ? (pane.agent ?? agentI
 
 /** Asks the programs named, or all. What one of them could not say does not erase what it said before. */
 export async function readPlans(ids: string[] | null = null) {
-  if (usePlans.getState().reading || settings().localOnly) return;
+  if (usePlans.getState().reading) return;
   usePlans.setState({ reading: true, problem: null });
   try {
     const found = await ipc.plansRead(ids);

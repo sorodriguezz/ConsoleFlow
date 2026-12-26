@@ -136,13 +136,49 @@ describe("what is not a request", () => {
 });
 
 describe("agents at once", () => {
-  it("over the limit they wait, and start by themselves when there is room", async () => {
-    await set(app, "terminalAgentsAtOnce", 3);
+  it("one more starts at once, however many there are", async () => {
     const fourth = await start(join(work, "api"));
-    await app.until("it to be waiting", (id) => window.__cf.terms.get(id).snapshot().phase === "queued", fourth);
-    await app.eval((id) => window.__cf.terms.get(id).xterm.input("\u0004", true), at.blog);
     await app.shows("claude de prueba", fourth);
-    await set(app, "terminalAgentsAtOnce", 8);
+  });
+
+  it("Shift and Enter is another line for the agent, and not its message sent", async () => {
+    const id = await start(join(work, "api"));
+    await app.shows("claude de prueba", id);
+    const sent = await app.eval((id) => {
+      const term = window.__cf.terms.get(id);
+      const all: string[] = [];
+      const send = term.send.bind(term);
+      term.send = (data: string) => void all.push(data);
+      term.xterm.write("\x1b[?2004h");
+      return new Promise<string[]>((done) => term.xterm.write("", () => {
+        term.xterm.textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, shiftKey: true, bubbles: true, cancelable: true }));
+        term.send = send;
+        done(all);
+      }));
+    }, id);
+    expect(sent).toEqual(["\x1b\r"]);
+  });
+
+  it("beginning again asks before stopping it, and is no news", async () => {
+    const id = await start(join(work, "api"));
+    await app.shows("claude de prueba", id);
+    const failed = async () => (await notices(app)).filter((n) => n.sessionId === id && n.kind === "failed").length;
+    await perform(app, "pane.restart");
+    await app.until("the question", () => /^¿Reiniciar y detener/.test(document.querySelector('[role="dialog"] h2')?.textContent ?? ""));
+    await app.click("Reiniciar", { within: '[role="dialog"]' });
+    await app.until("it again", (id) => window.__cf.terms.get(id).snapshot().phase === "running", id);
+    await sleep(600);
+    expect(await failed()).toBe(0);
+  });
+
+  it("what ended while nobody looked is seen on coming back", async () => {
+    const id = await front(app);
+    await app.eval(() => window.__cf.workspace.setState({ windowFocused: false }));
+    await app.eval((id) => window.__cf.terms.get(id).xterm.input("\u0004", true), id);
+    const mine = async () => (await notices(app)).filter((n) => n.sessionId === id && n.state === "open");
+    await eventually("the notice", async () => (await mine()).length > 0);
+    await app.eval(() => window.__cf.cameBack(true));
+    await eventually("it seen", async () => (await mine()).length === 0);
   });
 
   it("says when another one is already in the same folder, and offers a copy apart", async () => {

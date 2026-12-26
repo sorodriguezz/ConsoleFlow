@@ -65,9 +65,12 @@ puede desaparecer.
 
 ## 8. Una sola puerta a la red
 
-Todo lo que pide la aplicación pasa por `net.rs`. Con «Solo local» no sale nada de este equipo, y el
-panel de Git no sube ni baja. No alcanza a los comandos ni a los agentes de una terminal, y la
-aplicación lo dice.
+Todo lo que pide la aplicación pasa por `net.rs`. Por su cuenta solo hace dos preguntas, y cada una tiene su interruptor:
+si hay otra versión (Ajustes › General) y cuánto queda de una suscripción (Ajustes › Agentes y Git).
+
+Hubo un interruptor, «Solo local», que apagaba las dos y además subir y bajar con Git. Se quitó: no alcanzaba a los comandos
+ni a los agentes, que son casi todo lo que sale del equipo, y su nombre prometía lo contrario. A quien lo tenía puesto se le
+dejan apagadas las dos preguntas.
 
 ## 9. No guarda claves
 
@@ -92,7 +95,8 @@ pregunta antes, y no se ofrece para archivos nuevos, porque Git no podría devol
 ## 12. Reabrir no repite
 
 Se restauran carpetas, perfiles, pestañas y divisiones con shells nuevos. Los comandos y los agentes no vuelven a
-ejecutarse. Reconectar con procesos vivos necesitaría un supervisor aparte; no está hecho.
+ejecutarse. Reconectar con procesos vivos después de salir necesitaría un supervisor aparte; no está hecho. Para no perderlos
+basta con cerrar la ventana en vez de salir (sección 26).
 
 Lo que sí vuelve, si se pide, es la conversación de un agente (sección 22).
 
@@ -142,7 +146,7 @@ colores y las formas ya resueltos; por eso un cambio en Ajustes se ve en la lín
 Si hay un Git, se usa ese. Si no, se ofrece una vez descargar el paquete portátil del proyecto dugite, que mantiene
 GitHub Desktop, para el sistema y procesador exactos. Se compara su suma con la que trae la aplicación y se guarda en
 la carpeta de esta, sin permisos de administrador ni cambios en el sistema. Git es GPLv2: no va dentro de ConsoleFlow, se
-descarga a petición. Con «Solo local» no se descarga nada.
+descarga a petición.
 
 ## 17. Un editor para el proyecto, no un IDE
 
@@ -165,7 +169,7 @@ llega a la terminal (`installed.ts`). Al abrir solo se buscan los archivos: no s
 pregunta al ir a iniciar uno, en Ajustes y, una vez al día, para saber si hay otra más nueva. Se vuelve a mirar al regresar a la ventana. Lo último visto se guarda, para
 arrancar ya con los botones que tocan.
 
-- Para traerlos queda un sitio: Ajustes › Terminal, con Git y con los agentes que estén en otra carpeta.
+- Para traerlos queda un sitio, que se ve siempre: Ajustes › Agentes y Git.
 - Una ruta escrita a mano que ya no tiene nada sigue a la vista, para corregirla. No se usa otro programa en su lugar.
 - La pieza de Git del prompt se puede elegir aunque no haya Git: la rama se lee sin él.
 
@@ -210,8 +214,7 @@ desde el último Intro, que se enviaba otra vez. Ahora la letra se lee del propi
 ## 23. Saber que hay otra versión
 
 Una vez al día se lee un número público: el de ConsoleFlow en GitHub y el de cada agente que esté en el equipo, donde lo
-publica (`versions.rs`). De uno que no está no se pregunta. No se envía nada, no se descarga nada, y con «Solo local» no se
-pregunta. Cada versión se avisa una sola vez.
+publica (`versions.rs`). De uno que no está no se pregunta. No se envía nada ni se descarga nada. Cada versión se avisa una sola vez.
 
 - OpenCode se mira en GitHub: en npm sigue la primera versión, y saldría siempre «nueva» una más vieja.
 - «Actualizar» abre una terminal y ejecuta ahí la orden del propio programa, a la vista.
@@ -228,3 +231,26 @@ de las sesiones (`ports.rs`), cada cinco segundos si algo corre y cada treinta s
 
 Los que abre el propio agente no se dicen: Codex escucha en uno para hablar con otra parte de sí mismo, y ahí no hay nada que
 abrir. Los de un servidor que el agente arranca sí.
+
+## 26. Cerrar la ventana no es salir
+
+Un agente puede trabajar una hora, y cerrar la ventana se hace sin pensar. Así que solo la quita de la vista: los procesos
+son del programa y no de la ventana, y la página sigue leyendo lo que escriben (`window.rs`).
+
+- En macOS se oculta la aplicación entera, como con `⌘H`: funciona también a pantalla completa y `⌘Tab` la trae de vuelta.
+- En Windows sale un icono junto al reloj, solo mientras la ventana no está. Si no se puede poner, se minimiza.
+- En Linux se minimiza: no todos los escritorios tienen dónde poner un icono, y algo que sigue en marcha debe estar en alguna parte.
+- Salir pregunta si hay algo en marcha, también desde el Dock. Al cerrar la sesión o apagar no: ahí espera el sistema entero.
+- En Windows, la primera vez se dice cómo volver: los iconos nuevos empiezan escondidos. Quien prefiera que cerrar sea salir lo cambia en Ajustes › General.
+
+Se midió con tres millones de líneas: con la ventana oculta tardan lo mismo que a la vista.
+
+## 27. Ajustes: grupos de filas
+
+Cada sección es una lista de grupos; cada grupo, una tarjeta con un título; cada fila, lo que es a la izquierda y lo que se
+elige a la derecha (`Group`, `Item`, `Field` y `Switch` en `bits.tsx`). Una explicación va dentro de su fila, y solo si el
+nombre no basta. Una cosa se cambia en un solo sitio.
+
+- Lo que se escribe se aplica al terminar, no a cada tecla: a medias, «20000» pasa por «200» y recortaba lo recordado.
+- Lo que borra algo pregunta antes.
+- No hay un límite de agentes a la vez. Contaba los abiertos y no los que trabajan, y dejaba en cola uno pedido a propósito.

@@ -4,7 +4,7 @@ import { t } from "../lib/i18n";
 import { drawPrompt, PIECES, PROMPT, type PromptChoice, type PromptPiece, type PromptScheme, type PromptStyle, promptColors, type Sample, SCHEMES, SIGNS, type Stretch, STYLES } from "../lib/prompt";
 import { accentIn, themeOf, useSettings } from "../state/settings";
 import { fontFamily } from "../term/term";
-import { Button, Field, Segmented, Switch } from "./bits";
+import { Button, Field, Group, Segmented, Switch } from "./bits";
 import { Select } from "./Select";
 
 const styleNames = (): Record<PromptStyle, string> => ({
@@ -86,6 +86,7 @@ export function PromptPart() {
         </div>
       </div>
 
+      <Group>
       <Field label={t("Usar el de ConsoleFlow", "Use ConsoleFlow's")} note={t("No cambia ningún archivo tuyo. Las terminales abiertas lo toman en su próxima línea.", "It changes none of your files. The terminals that are open take it on their next line.")}>
         {(id) => (
           <Select
@@ -100,6 +101,7 @@ export function PromptPart() {
           />
         )}
       </Field>
+      </Group>
 
       <h3>{t("Estilo", "Style")}</h3>
       <Segmented
@@ -151,7 +153,7 @@ export function PromptPart() {
       <h3>{t("Qué muestra", "What it shows")}</h3>
       <Pieces shown={prompt.pieces} onChange={(pieces) => change({ pieces })} />
 
-      <h3>{t("Detalles", "Details")}</h3>
+      <Group title={t("Detalles", "Details")}>
       <Field label={t("Carpeta", "Folder")}>
         {() => (
           <Segmented
@@ -186,6 +188,7 @@ export function PromptPart() {
       <Switch label={t("Iconos", "Icons")} checked={prompt.icons} onChange={(icons) => change({ icons })} />
       <Switch label={t("Contar los cambios de Git", "Count the changes in Git")} note={t("Cuántos archivos cambiaron y cuántos commits faltan por subir ↑ o por traer ↓.", "How many files changed, and how many commits are left to push ↑ or to pull ↓.")} checked={prompt.count} onChange={(count) => change({ count })} />
       <Switch label={t("Una línea en blanco entre comandos", "An empty line between commands")} checked={prompt.gap} onChange={(gap) => change({ gap })} />
+      </Group>
       <Button disabled={same} onClick={() => change({ ...PROMPT, when: prompt.when })}>
         {t("Volver al original", "Back to the original")}
       </Button>

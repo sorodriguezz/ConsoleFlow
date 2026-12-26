@@ -51,14 +51,38 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
   );
 }
 
-export function Switch({ checked, onChange, label, note }: { checked: boolean; onChange: (on: boolean) => void; label: string; note?: ReactNode }) {
+/** Things that go together, in a card: a title over it, a row for each one, and what is chosen at its right. */
+export function Group({ title, note, children }: { title?: string; note?: ReactNode; children: ReactNode }) {
   return (
-    <label className="switch">
+    <section className="group">
+      {title && <h3>{title}</h3>}
+      {note && <p className="dim">{note}</p>}
+      <div className="items">{children}</div>
+    </section>
+  );
+}
+/** A row that has no field: something there is, or something that is done. */
+export function Item({ label, note, icon, children }: { label: ReactNode; note?: ReactNode; icon?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="item">
+      {icon}
       <span>
         {label}
         {note && <small>{note}</small>}
       </span>
-      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      {children}
+    </div>
+  );
+}
+
+export function Switch({ checked, onChange, label, note, disabled }: { checked: boolean; onChange: (on: boolean) => void; label: string; note?: ReactNode; disabled?: boolean }) {
+  return (
+    <label className={`switch ${disabled ? "off" : ""}`}>
+      <span>
+        {label}
+        {note && <small>{note}</small>}
+      </span>
+      <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
     </label>
   );
 }

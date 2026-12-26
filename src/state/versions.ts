@@ -26,7 +26,7 @@ export function newerOf(id: string, installed: string | null, s = settings()): s
 export const newerApp = (s = settings()) => newerOf(APP, platform.version, s);
 
 export async function checkVersions(): Promise<void> {
-  if (useVersions.getState().asking || settings().localOnly) return;
+  if (useVersions.getState().asking) return;
   useVersions.setState({ asking: true, problem: null });
   try {
     const here = (await detectAgents()).filter((cli) => cli.path && !cli.custom);
@@ -53,7 +53,7 @@ export async function checkVersions(): Promise<void> {
 /** Once a day, and not while the window is opening: to know which one is installed, each has to be run. */
 export function startVersions() {
   const look = () => {
-    if (settings().checkVersions && !settings().localOnly && !document.hidden && Date.now() - settings().versions.at > DAY) void checkVersions();
+    if (settings().checkVersions && !document.hidden && Date.now() - settings().versions.at > DAY) void checkVersions();
   };
   setTimeout(look, 20_000);
   setInterval(look, 30 * 60_000);

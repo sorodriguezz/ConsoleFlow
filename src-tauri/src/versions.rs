@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::net::{self, Net};
+use crate::net;
 
 pub const APP: &str = "app";
 
@@ -58,7 +58,7 @@ fn read(says: &Says, body: &str) -> Option<String> {
     }
 }
 
-async fn ask(net: &Net, id: &str) -> Option<String> {
+async fn ask(id: &str) -> Option<String> {
     let (public, says) = source(id)?;
     #[cfg(not(feature = "test-bridge"))]
     let address = public;
@@ -69,7 +69,7 @@ async fn ask(net: &Net, id: &str) -> Option<String> {
         format!("{}/{id}", std::env::var("CONSOLEFLOW_TEST_VERSIONS").ok()?)
     };
     let url = net::parse(address).ok()?;
-    let mut answer = net.client(&url).ok()?.get(url).timeout(Duration::from_secs(15)).send().await.ok()?;
+    let mut answer = net::client(&url).ok()?.get(url).timeout(Duration::from_secs(15)).send().await.ok()?;
     if !answer.status().is_success() {
         return None;
     }
@@ -84,8 +84,8 @@ async fn ask(net: &Net, id: &str) -> Option<String> {
 }
 
 /// The latest of each one that answered. One that did not is not an error: it is asked another day.
-pub async fn latest(net: &Net, ids: &[String]) -> HashMap<String, String> {
-    let asked = ids.iter().map(|id| async move { Some((id.clone(), ask(net, id).await?)) });
+pub async fn latest(ids: &[String]) -> HashMap<String, String> {
+    let asked = ids.iter().map(|id| async move { Some((id.clone(), ask(id).await?)) });
     futures_util::future::join_all(asked).await.into_iter().flatten().collect()
 }
 
@@ -113,21 +113,13 @@ mod tests {
         assert!(source("custom:mine").is_none());
     }
 
-    #[tokio::test]
-    async fn local_only_asks_nobody() {
-        crate::install_tls();
-        let net = Net::default();
-        net.set_local_only(true);
-        assert!(latest(&net, &[APP.into(), "claude".into()]).await.is_empty());
-    }
-
     /// Asks the real ones: `cargo test versions::tests::the_real_ones -- --ignored --nocapture`.
     #[tokio::test]
     #[ignore]
     async fn the_real_ones() {
         crate::install_tls();
         let ids: Vec<String> = [APP, "claude", "codex", "opencode", "agy", "gemini"].map(String::from).into();
-        let found = latest(&Net::default(), &ids).await;
+        let found = latest(&ids).await;
         println!("{found:?}");
         assert_eq!(found.len(), ids.len());
     }

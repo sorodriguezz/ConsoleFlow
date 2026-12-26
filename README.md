@@ -64,8 +64,9 @@ su ✕ la quitas también del mensaje. No se envía nada hasta que tú pulsas In
 **Te dice cuándo hay algo nuevo.** Una vez al día mira si salió otra versión de ConsoleFlow o de los agentes que tengas
 instalados, y solo de esos. No instala nada por su cuenta: tú pulsas «Descargar» o «Actualizar». Se apaga en Ajustes → General.
 
-**«Solo local».** Un interruptor que impide que la aplicación salga de tu equipo. Tampoco sube ni baja con Git desde
-el panel. No alcanza a los comandos ni a los agentes que ejecutes en una terminal: esos usan la red por su cuenta.
+**Cierra la ventana y todo sigue.** Las terminales y los agentes continúan en segundo plano, y te avisa si uno te necesita.
+En Mac vuelves desde el Dock; en Windows, desde el icono junto al reloj. En Linux la ventana se minimiza. Si prefieres
+que cerrar sea salir, se cambia en Ajustes → General.
 
 Tema claro, oscuro, alto contraste y colores propios, por aplicación o por proyecto. En inglés y en español: se abre en
 inglés, y se cambia en Settings → General → Language.
@@ -105,7 +106,8 @@ Todos se cambian en Ajustes → Atajos.
   los demás se ve cuándo trabajan y cuándo terminan.
 - Subir y bajar usan la sesión de Git que ya tengas en el equipo. Si el servidor pide una contraseña, hazlo una vez en la
   terminal.
-- Al cerrar la aplicación terminan sus procesos.
+- Cerrar la ventana no detiene nada; **salir** (`⌘Q`) sí, y también apagar o reiniciar el equipo. Antes de salir pregunta si
+  hay algo en marcha.
 - El editor crea, cambia y renombra archivos, pero no los borra.
 
 Qué ofrece cada agente está en [CAPACIDADES.md](docs/CAPACIDADES.md). Si quieres compilarla o colaborar, empieza por

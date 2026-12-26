@@ -42,7 +42,8 @@ export function Sidebar() {
   const main = useSettings(hasAgents) ? ("agent.launch" as const) : ("tab.new" as const);
   const metered = useSettings(hasMeter);
   const clis = useWorkspace((s) => s.clis);
-  const news = useSettings((s) => newerApp(s.settings) !== null || !!clis?.some((cli) => cli.path && newerOf(cli.id, cli.version, s.settings)));
+  const newApp = useSettings((s) => newerApp(s.settings) !== null);
+  const news = useSettings((s) => newApp || !!clis?.some((cli) => cli.path && newerOf(cli.id, cli.version, s.settings)));
   const [only, setOnly] = useState<"all" | "waiting" | "working">("all");
   const agents = Object.values(panes).filter((pane) => pane.agent || pane.id in observed);
   const waiting = agents.filter((pane) => asking.includes(pane.id));
@@ -98,7 +99,7 @@ export function Sidebar() {
           )}
         </div>
         <footer>
-          <button type="button" className="new-agent" title={`${t("Ajustes", "Settings")}  ${keyFor("app.settings")}`} aria-label={t("Ajustes", "Settings")} onClick={() => perform("app.settings")}>
+          <button type="button" className="new-agent" title={`${t("Ajustes", "Settings")}  ${keyFor("app.settings")}`} aria-label={t("Ajustes", "Settings")} onClick={() => (news && !newApp ? openDialog({ type: "settings", section: "agents" }) : perform("app.settings"))}>
             <Settings2 size={15} />
             <span>{t("Ajustes", "Settings")}</span>
             {news && <i className="news" role="img" aria-label={t("Hay versiones nuevas", "There are new versions")} title={t("Hay versiones nuevas", "There are new versions")} />}
@@ -224,7 +225,7 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const title = paneTitle(pane, view.title);
   const name = title === project ? pane.profile.name : title;
   const last = agent ? undefined : (view.busy ?? view.blocks.at(-1));
-  const phase = view.phase === "queued" ? t("En cola", "Queued") : view.phase === "restored" ? t("Sin iniciar", "Not started") : over ? t("Terminó", "Ended") : "";
+  const phase = view.phase === "restored" ? t("Sin iniciar", "Not started") : over ? t("Terminó", "Ended") : "";
   const wrote = status?.edits.reduce((sum, one) => [sum[0] + one.added, sum[1] + one.removed], [0, 0]);
   const says =
     phase ||
@@ -243,7 +244,7 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
                 : t("En uso", "In use"));
   const resumes = view.phase === "restored" && canResume(pane);
   const label = agent && !pane.agent && !pane.title ? view.busy?.command.split("\n")[0] : name;
-  const start = view.phase === "restored" || view.phase === "queued" ? () => launch(pane, true, resumes) : over ? () => void restartPane(pane.id) : null;
+  const start = view.phase === "restored" ? () => launch(pane, true, resumes) : over ? () => void restartPane(pane.id) : null;
   const beside = (dir: "row" | "column") => {
     focusPane(pane.id, false);
     void splitPane(dir, {}, pane.id);

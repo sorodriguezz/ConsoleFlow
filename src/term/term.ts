@@ -33,8 +33,8 @@ export interface Block {
   decoration: IDecoration | null;
 }
 
-/** `queued`: starts by itself when there is room. `restored`: waits for the user to start it. */
-export type Phase = "starting" | "running" | "exited" | "failed" | "queued" | "restored";
+/** `restored`: waits for the user to start it. */
+export type Phase = "starting" | "running" | "exited" | "failed" | "restored";
 export interface TermView {
   phase: Phase;
   title: string;
@@ -257,8 +257,9 @@ export class Term {
       if (generation === this.generation) this.update({ phase: "failed", problem: String(error) });
     }
   }
-  hold(phase: "queued" | "restored", cwd: string) {
-    this.update({ phase, cwd });
+  /** As it was left, until somebody starts it. */
+  hold(cwd: string) {
+    this.update({ phase: "restored", cwd });
   }
 
   private receive(bytes: Uint8Array) {
@@ -531,7 +532,7 @@ export class Term {
     }
     if (event.key === "Enter" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
       // Agents take it for "another line"; a shell, for Enter.
-      if (this.xterm.modes.bracketedPasteMode && this.view.busy) {
+      if (this.xterm.modes.bracketedPasteMode && (this.view.busy || this.agent)) {
         event.preventDefault();
         this.send("\x1b\r");
         return false;

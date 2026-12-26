@@ -60,6 +60,29 @@ enum Ask {
         width: f64,
         height: f64,
     },
+    /// The button that closes the window.
+    Close {
+        id: u64,
+    },
+    /// What the Dock, the icon beside the clock or a notification do.
+    BringUp {
+        id: u64,
+    },
+    Seen {
+        id: u64,
+    },
+    /// Out of sight for good, and not only minimized: on Windows, only if there is where to put its icon.
+    Hidden {
+        id: u64,
+    },
+    /// Whether Windows says where the icon beside the clock is.
+    Icon {
+        id: u64,
+    },
+    /// "Quit" from the Dock.
+    Terminate {
+        id: u64,
+    },
     Quit,
 }
 
@@ -108,7 +131,7 @@ pub fn start(app: &mut App, window: &WebviewWindow) {
 /// A page only paints while its window is on screen. On macOS that is done without taking the focus from
 /// whoever is at the machine: the window goes behind every other one, and being covered does not count.
 #[cfg(target_os = "macos")]
-fn reveal(window: &WebviewWindow) {
+pub fn reveal(window: &WebviewWindow) {
     use objc2::{msg_send, runtime::AnyObject};
     let _ = window.with_webview(|webview| {
         // SAFETY: both are tauri's live objects, on the main thread; the first selector is WebKit's own
@@ -123,7 +146,8 @@ fn reveal(window: &WebviewWindow) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn reveal(window: &WebviewWindow) {
+pub fn reveal(window: &WebviewWindow) {
+    let _ = window.unminimize();
     let _ = window.show();
 }
 
@@ -143,8 +167,7 @@ fn answer(app: &tauri::AppHandle, window: &WebviewWindow, ask: Ask) {
             say(json!({ "id": id, "ok": true, "value": null }));
         }
         Ask::Menu { id, item } => {
-            use tauri::Emitter;
-            let _ = app.emit("menu:action", item);
+            crate::menu::chosen(app, &item);
             say(json!({ "id": id, "ok": true, "value": null }));
         }
         Ask::Resize { id, width, height } => {
@@ -163,6 +186,35 @@ fn answer(app: &tauri::AppHandle, window: &WebviewWindow, ask: Ask) {
         Ask::Keys { id, keys } => type_keys(window, id, keys),
         Ask::Replace { id, text, from, length } => replace(window, id, text, from, length),
         Ask::Mark { id, text, offered } => mark(window, id, text, offered),
+        Ask::Close { id } => say(json!({ "id": id, "ok": window.close().is_ok(), "value": null })),
+        Ask::BringUp { id } => {
+            crate::window::bring_up(app);
+            say(json!({ "id": id, "ok": true, "value": null }));
+        }
+        Ask::Terminate { id } => {
+            #[cfg(target_os = "macos")]
+            let _ = app.run_on_main_thread(|| {
+                use objc2::{class, msg_send, runtime::AnyObject};
+                // SAFETY: the running application, on the main thread.
+                unsafe {
+                    let shared: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+                    let () = msg_send![shared, terminate: std::ptr::null::<AnyObject>()];
+                }
+            });
+            say(json!({ "id": id, "ok": true, "value": null }));
+        }
+        Ask::Seen { id } => {
+            let seen = window.is_visible().unwrap_or(false) && !window.is_minimized().unwrap_or(false);
+            say(json!({ "id": id, "ok": true, "value": seen }));
+        }
+        Ask::Hidden { id } => say(json!({ "id": id, "ok": true, "value": !window.is_visible().unwrap_or(true) })),
+        Ask::Icon { id } => {
+            #[cfg(windows)]
+            let there = app.tray_by_id("main").is_some_and(|tray| matches!(tray.rect(), Ok(Some(_))));
+            #[cfg(not(windows))]
+            let there = false;
+            say(json!({ "id": id, "ok": true, "value": there }));
+        }
         Ask::Quit => app.exit(0),
     }
 }

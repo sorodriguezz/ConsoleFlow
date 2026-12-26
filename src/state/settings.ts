@@ -28,9 +28,12 @@ export interface Settings {
   prompt: PromptChoice;
   /** It was already said that there is no Git here. */
   gitOffered: boolean;
+  /** Closing the window leaves everything running behind it, instead of quitting. */
+  background: boolean;
+  /** It was already said where it goes. */
+  backgroundTold: boolean;
   shell: string;
   profiles: Profile[];
-  localOnly: boolean;
   /** Asks once a day which are the latest versions of this app and of the agents that are here. */
   checkVersions: boolean;
   /** What was answered, when, and which ones were already told. */
@@ -49,7 +52,6 @@ export interface Settings {
   customAgents: [string, string][];
   /** The agents this computer had the last time it was looked at, to start with the right buttons. */
   agentsHere: string[];
-  terminalAgentsAtOnce: number;
   /** Asks each subscription how much is used, while its agent is being used. */
   planMeter: boolean;
   /** The last answer of each, to show something before asking again. */
@@ -86,9 +88,10 @@ export const DEFAULTS: Settings = {
   blocks: true,
   prompt: PROMPT,
   gitOffered: false,
+  background: true,
+  backgroundTold: false,
   shell: "",
   profiles: [],
-  localOnly: false,
   checkVersions: true,
   versions: { at: 0, latest: {}, told: {} },
   keys: {},
@@ -104,7 +107,6 @@ export const DEFAULTS: Settings = {
   agentPaths: {},
   customAgents: [],
   agentsHere: [],
-  terminalAgentsAtOnce: 4,
   planMeter: true,
   plans: [],
   usageLogs: false,
@@ -129,10 +131,7 @@ const saving = new Map<string, ReturnType<typeof setTimeout>>();
 /** A slider moves a hundred times a second; the database hears where it stopped. */
 function save(key: keyof Settings, value: unknown) {
   clearTimeout(saving.get(key));
-  // What decides about the network is told at once.
-  const wait = key === "localOnly" ? 0 : 250;
-  if (wait === 0) return void ipc.setSetting(key, value);
-  saving.set(key, setTimeout(() => (saving.delete(key), void ipc.setSetting(key, value)), wait));
+  saving.set(key, setTimeout(() => (saving.delete(key), void ipc.setSetting(key, value)), 250));
 }
 /** Before leaving: whatever was still waiting to be saved. */
 export async function flushSettings() {
@@ -174,6 +173,12 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   merged.quiet = { ...DEFAULTS.quiet, ...merged.quiet };
   setLanguage(merged.language, locale);
   useSettings.setState({ settings: merged });
+  // There was a switch, "Local only", that kept the app from asking anything outside. Whoever had it on still
+  // has everything it asks by itself off, and turns on what they want.
+  if (stored.localOnly === true) {
+    for (const key of ["checkVersions", "planMeter"] as const) useSettings.getState().set(key, false);
+    void ipc.setSetting("localOnly", false);
+  }
 }
 
 export function themeOf({ settings, systemDark }: Pick<Store, "settings" | "systemDark">): Theme {

@@ -168,12 +168,10 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         <Drop id={id} />
       </div>
       <Given id={id} />
-      {(view.phase === "exited" || view.phase === "failed" || view.phase === "queued" || view.phase === "restored") && (
+      {(view.phase === "exited" || view.phase === "failed" || view.phase === "restored") && (
         <div className="ended" role="status">
           <span>
-            {view.phase === "queued"
-              ? t("En cola: empezará cuando termine otro agente.", "Queued: it will start when another agent finishes.")
-              : view.phase === "restored"
+            {view.phase === "restored"
                 ? t(`${pane.profile.name} no se reinicia solo.`, `${pane.profile.name} does not start again by itself.`)
                 : view.phase === "failed"
                   ? t("No se pudo abrir: ", "It could not be opened: ") + view.problem
@@ -188,8 +186,8 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
               {t("Continuar la conversación", "Continue the conversation")}
             </Button>
           )}
-          {view.phase === "queued" || view.phase === "restored" ? (
-            <Button onClick={() => launch(pane)}>{view.phase === "restored" && canResume(pane) ? t("Empezar otra", "Start a new one") : t("Iniciar", "Start")}</Button>
+          {view.phase === "restored" ? (
+            <Button onClick={() => launch(pane)}>{canResume(pane) ? t("Empezar otra", "Start a new one") : t("Iniciar", "Start")}</Button>
           ) : (
             <Button onClick={() => void restartPane(id)}>{t("Abrir de nuevo", "Open again")}</Button>
           )}

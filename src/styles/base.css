@@ -52,7 +52,6 @@ button:focus-visible, summary:focus-visible { background-color: var(--accent-sof
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .icon[aria-pressed="true"] { color: var(--accent); }
 .icon.asks { color: var(--warn); }
-.icon.local { color: var(--ok); }
 .badge { min-width: 17px; padding: 0 5px; border-radius: 9px; background: var(--accent-fill); color: var(--on-accent); font-size: 11px; font-weight: 600; line-height: 17px; text-align: center; font-variant-numeric: tabular-nums; }
 .icon .badge { position: absolute; top: 1px; right: 0; min-width: 14px; padding: 0 4px; line-height: 14px; font-size: 9.5px; }
 .icon.asks .badge { background: var(--warn); color: var(--on-ink); }

@@ -18,7 +18,6 @@ const day = (at: number, long = false) => new Date(at).toLocaleDateString(lang()
 const time = (ms: number) => (ms >= 3_600_000 ? `${number(ms / 3_600_000, ms < 36_000_000 ? 1 : 0)} h` : `${Math.round(ms / 60_000)} min`);
 
 export function Usage() {
-  const localOnly = useSettings((s) => s.settings.localOnly);
   const plans = useSettings((s) => s.settings.plans);
   const logs = useSettings((s) => s.settings.usageLogs);
   const logged = useSettings(hasLogs);
@@ -54,11 +53,10 @@ export function Usage() {
           <header>
             <h3>{t("Suscripciones", "Subscriptions")}</h3>
             <span className="dim">{reading ? t("Preguntando…", "Asking…") : plans.length > 0 && t(`Leído a las ${clock(Math.min(...plans.map((p) => p.readAt)))}`, `Read at ${clock(Math.min(...plans.map((p) => p.readAt)))}`)}</span>
-            <IconButton label={t("Actualizar", "Refresh")} disabled={reading || localOnly} onClick={() => void readPlans()}>
+            <IconButton label={t("Actualizar", "Refresh")} disabled={reading} onClick={() => void readPlans()}>
               <RefreshCw size={14} />
             </IconButton>
           </header>
-          {localOnly && <p className="dim">{t("Con «Solo local» no se pregunta a nadie; esto es lo último que se supo.", "With “Local only” nobody is asked; this is the last that was known.")}</p>}
           {problem && <p className="problem">{errorText(problem)}</p>}
           <div className="plans">
             {plans.map((plan) => (

@@ -60,8 +60,8 @@ describe("the history", () => {
     await run(app, "echo antes-de-permitir");
     expect(await kept(id)).toEqual([]);
     await perform(app, "app.settings");
-    await app.click("Privacidad y red", { within: '[role="dialog"]' });
-    await app.click(/^Recordar los comandos(?! en)/, { within: '[role="dialog"]' });
+    await app.click("Historial", { within: '[role="dialog"]' });
+    await app.click(/^Recordar los de este proyecto/, { within: '[role="dialog"]' });
     await app.eval(() => window.__cf.workspace.setState({ dialog: null }));
     await eventually("it allowed", async () => (await here()).prefs.history === true);
     await set(app, "historyExclude", ["vault "]);

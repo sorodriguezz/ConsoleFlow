@@ -338,12 +338,4 @@ describe("Git, at the right", () => {
     git("checkout", "-q", "probando");
     await app.eval((id) => window.__cf.workspace.setState((s: { tabs: { id: string; focused: string }[] }) => ({ active: s.tabs.find((tab) => tab.focused === id)?.id })), agent);
   });
-
-  it("with «Solo local» nothing is asked to a server", async () => {
-    await set(app, "localOnly", true);
-    await app.click(/^Publicar|^Subir/, { within: ".git-branch" });
-    await eventually("why", async () => /Solo local/.test(await said()));
-    expect(execFileSync("git", ["-C", server, "branch", "--list"], { encoding: "utf8" })).not.toContain("probando");
-    await set(app, "localOnly", false);
-  });
 });

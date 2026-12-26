@@ -23,6 +23,15 @@ En una rama, «Abrir un PR» debe abrir la página con las dos ramas puestas. Pr
 
 `ssh`, `tmux`, `fish`, `nvim`, `less`, y un editor con ratón. Con tildes, emoji, y al cambiar el tamaño.
 
+## Cerrar la ventana
+
+Con un agente trabajando, cierra la ventana.
+
+1. En Mac: también a pantalla completa. Vuelve con el Dock y con `⌘Tab`: el agente siguió. Con ella cerrada, pide un permiso:
+   llega la notificación, y al pulsarla vuelve al panel. Dock → Salir: pregunta antes.
+2. En Mac, reinicia el equipo con algo en marcha: no debe quedarse esperando por ConsoleFlow.
+3. En Windows: aparece el icono junto al reloj. Un clic abre la ventana y el icono se va; con el botón derecho, «Salir» pregunta.
+
 ## En Windows y en un Mac con Intel
 
 Instala el paquete, abre, escribe un comando, divide, cierra, vuelve a abrir. En Windows con PowerShell 7, Windows
@@ -39,4 +48,4 @@ a su lugar al salir.
 
 ## Con lector de pantalla
 
-Ajustes → General → «Lector de pantalla en la terminal». VoiceOver: recorre la barra lateral, abre una solicitud, responde.
+Ajustes → Terminal → «Lector de pantalla». VoiceOver: recorre la barra lateral, abre una solicitud, responde.

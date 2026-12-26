@@ -1,20 +1,21 @@
-import { Activity, Bell, Bot, ChevronRight, Keyboard, type LucideIcon, Palette, ShieldCheck, SlidersHorizontal, SquareTerminal, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Bell, Bot, ChevronRight, Ellipsis, History, Keyboard, type LucideIcon, Palette, SlidersHorizontal, SquareTerminal, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Cli, Profile } from "../lib/contracts";
 import { bytes } from "../lib/format";
-import { platform } from "../lib/platform";
+import { isMac, platform, shortPath } from "../lib/platform";
 import { lang, setLanguage, t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { type Action, ACTIONS, defaultKey, isReserved, keyOf, normal, showKey } from "../lib/keys";
 import { ACCENTS, accentOf, exportTheme, importTheme, type Theme } from "../lib/theme";
-import { hasAgents, hasLogs, hasMeter, isPossible, LOGGED, namesOf } from "../state/installed";
+import { hasLogs, hasMeter, isPossible, LOGGED, namesOf } from "../state/installed";
 import { installGit, lookForGit, removeGit, useGitTool } from "../state/git";
-import { type Settings as Values, themeOf, tryTheme, useSettings } from "../state/settings";
+import { DEFAULTS, type Settings as Values, themeOf, tryTheme, useSettings } from "../state/settings";
 import { canUpdate, checkVersions, newerApp, newerOf, RELEASES, updateAgent, useVersions } from "../state/versions";
-import { activeProject, detectAgents, openDialog, profiles, setPrefs, toast, useWorkspace } from "../state/workspace";
+import { activeProject, confirm, detectAgents, openDialog, profiles, setPrefs, toast, useWorkspace } from "../state/workspace";
 import { actionName } from "./actions";
-import { Button, Field, Modal, Segmented, Switch } from "./bits";
+import { Button, Field, Group, IconButton, Item, Modal, Segmented, Switch } from "./bits";
 import { AgentMark } from "./Marks";
+import { type Entry, menuBelow } from "./Menu";
 import { PromptPart } from "./Prompt";
 import { Select } from "./Select";
 
@@ -23,35 +24,37 @@ const SECTIONS = {
   appearance: () => t("Apariencia", "Appearance"),
   terminal: () => t("Terminal", "Terminal"),
   prompt: () => "Prompt",
-  keys: () => t("Atajos", "Shortcuts"),
+  agents: () => t("Agentes y Git", "Agents and Git"),
   notices: () => t("Avisos", "Notices"),
-  agents: () => t("Agentes", "Agents"),
-  privacy: () => t("Privacidad y red", "Privacy and network"),
-  diagnostics: () => t("Diagnóstico", "Diagnostics"),
+  history: () => t("Historial", "History"),
+  keys: () => t("Atajos", "Shortcuts"),
 };
 type Section = keyof typeof SECTIONS;
-const ICONS: Record<Section, LucideIcon> = { general: SlidersHorizontal, appearance: Palette, terminal: SquareTerminal, prompt: ChevronRight, keys: Keyboard, notices: Bell, agents: Bot, privacy: ShieldCheck, diagnostics: Activity };
-/** The one of the agents is there when there is one; until then, adding it by hand is with the terminal. */
-const shown = () => (Object.keys(SECTIONS) as Section[]).filter((id) => id !== "agents" || hasAgents());
-export const sections = () => shown().map((id) => ({ id, name: SECTIONS[id]() }));
+const ALL = Object.keys(SECTIONS) as Section[];
+const ICONS: Record<Section, LucideIcon> = { general: SlidersHorizontal, appearance: Palette, terminal: SquareTerminal, prompt: ChevronRight, agents: Bot, notices: Bell, history: History, keys: Keyboard };
+const PARTS: Record<Section, () => React.ReactNode> = { general: General, appearance: Appearance, terminal: TerminalPart, prompt: PromptPart, agents: Agents, notices: NoticesPart, history: HistoryPart, keys: Keys };
+export const sections = () => ALL.map((id) => ({ id, name: SECTIONS[id]() }));
 
+/** Every section is made of groups (`Group`), and every group of rows: `Field`, `Switch` and `Item`. What is done is a
+ *  row too. Under them there is only the button that gives back what the section had. */
 export function Settings({ section }: { section?: string }) {
-  const [chosen, setAt] = useState<Section>((section as Section) ?? "general");
+  const [at, setAt] = useState<Section>("general");
   // Asked for another one while it is open: a notice may do it.
-  useEffect(() => void (section && setAt(section as Section)), [section]);
-  useSettings(hasAgents);
-  const at = shown().includes(chosen) ? chosen : "terminal";
+  useEffect(() => {
+    if (section && section in SECTIONS) setAt(section as Section);
+  }, [section]);
   useEffect(() => () => tryTheme(null), []);
-  const Part = { general: General, appearance: Appearance, terminal: TerminalPart, prompt: PromptPart, keys: Keys, notices: NoticesPart, agents: Agents, privacy: Privacy, diagnostics: Diagnostics }[at];
+  const Part = PARTS[at];
   return (
     <Modal title={t("Ajustes", "Settings")} className="settings" onClose={() => openDialog(null)} bare>
       <div className="columns">
         <nav aria-label={t("Secciones", "Sections")}>
           <h2>{t("Ajustes", "Settings")}</h2>
-          {shown().map((id) => {
+          {ALL.map((id) => {
             const Icon = ICONS[id];
+            // WebKit leaves the keyboard where it was on a click, and two would look chosen.
             return (
-              <button key={id} type="button" data-first={id === at || undefined} aria-current={id === at ? "page" : undefined} onClick={() => setAt(id)}>
+              <button key={id} type="button" data-first={id === at || undefined} aria-current={id === at ? "page" : undefined} onClick={(e) => (e.currentTarget.focus(), setAt(id))}>
                 <Icon size={15} />
                 <span>{SECTIONS[id]()}</span>
               </button>
@@ -65,8 +68,8 @@ export function Settings({ section }: { section?: string }) {
               <X size={16} />
             </button>
           </header>
-          <div className="section">
-            <Part key={at} />
+          <div className="section" key={at}>
+            <Part />
           </div>
         </div>
       </div>
@@ -74,29 +77,66 @@ export function Settings({ section }: { section?: string }) {
   );
 }
 const useValues = () => [useSettings((s) => s.settings), useSettings((s) => s.set)] as const;
-function Numeric({ label, note, name, min, max, step = 1 }: { label: string; note?: string; name: keyof Values; min: number; max: number; step?: number }) {
+
+/** The question takes the place of this window, which comes back with the answer. */
+async function sure(section: Section, ask: Parameters<typeof confirm>[0]) {
+  const yes = await confirm(ask);
+  openDialog({ type: "settings", section });
+  return yes;
+}
+
+function Numeric({ label, note, name, min, max, step = 1, unit, times = 1 }: { label: string; note?: string; name: keyof Values; min: number; max: number; step?: number; unit?: string; /** What is written, for each one that is kept. */ times?: number }) {
   const [values, set] = useValues();
-  const [text, setText] = useState(String(values[name]));
-  useEffect(() => setText(String(values[name])), [values[name]]);
+  const said = String(Math.round((values[name] as number) * times * 100) / 100);
+  const [text, setText] = useState(said);
+  useEffect(() => setText(said), [said]);
+  // Half a number is another number: with "20000" on its way, "200" would already cut what the terminals remember.
+  const waiting = useRef<string | null>(null);
+  const take = (text: string) => {
+    waiting.current = null;
+    const value = Number(text);
+    if (text && value >= min && value <= max) set(name, (value / times) as never);
+  };
+  useEffect(() => () => void (waiting.current !== null && take(waiting.current)), []);
   return (
     <Field label={label} note={note}>
       {(id) => (
-        <input
-          id={id}
-          type="number"
-          min={min}
-          max={max}
-          step={step}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            const value = Number(e.target.value);
-            if (e.target.value && value >= min && value <= max) set(name, value as never);
-          }}
-          onBlur={() => setText(String(values[name]))}
-        />
+        <span className="measure">
+          <input
+            id={id}
+            type="number"
+            min={min}
+            max={max}
+            step={step}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              // The arrows go from one whole value to the next: those are seen at once.
+              if ((e.nativeEvent as InputEvent).inputType) waiting.current = e.target.value;
+              else take(e.target.value);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && take(text)}
+            onBlur={() => {
+              if (waiting.current !== null) take(waiting.current);
+              const now = useSettings.getState().settings[name] as number;
+              setText(String(Math.round(now * times * 100) / 100));
+            }}
+          />
+          {unit && <small>{unit}</small>}
+        </span>
       )}
     </Field>
+  );
+}
+
+/** What this section had at the beginning. */
+function Reset({ keys }: { keys: (keyof Values)[] }) {
+  const same = useSettings((s) => keys.every((key) => s.settings[key] === DEFAULTS[key]));
+  const reset = useSettings((s) => s.reset);
+  return (
+    <Button disabled={same} onClick={() => reset(keys)}>
+      {t("Volver al original", "Back to the original")}
+    </Button>
   );
 }
 
@@ -104,29 +144,30 @@ function General() {
   const [values, set] = useValues();
   return (
     <>
-      <Field label={t("Idioma", "Language")} note={t("Los comandos y lo que imprimen no se traducen.", "Commands and what they print are not translated.")}>
-        {(id) => (
-          <Select
-            id={id}
-            value={values.language}
-            options={[
-              { value: "en", label: "English" },
-              { value: "es", label: "Español" },
-              { value: "auto", label: t("El del sistema", "The system's") },
-            ]}
-            onChange={(language) => {
-              void ipc.boot().then(({ locale }) => {
-                void ipc.setMenuLanguage(setLanguage(language, locale));
-                set("language", language);
-              });
-            }}
-          />
-        )}
-      </Field>
-      <Switch label={t("Solo local", "Local only")} note={t("La aplicación no se conecta a nada fuera de este equipo. No alcanza a los comandos ni a los agentes que ejecutes en una terminal.", "The app connects to nothing outside this machine. It does not reach the commands or agents you run in a terminal.")} checked={values.localOnly} onChange={(on) => set("localOnly", on)} />
-      <Switch label={t("Lector de pantalla en la terminal", "Screen reader in the terminal")} note={t("Hace que la terminal diga lo que aparece. Consume algo más.", "Makes the terminal say what appears. Uses a little more.")} checked={values.screenReader} onChange={(on) => set("screenReader", on)} />
-      <h3>{t("Versiones", "Versions")}</h3>
+      <Group>
+        <Field label={t("Idioma", "Language")}>
+          {(id) => (
+            <Select
+              id={id}
+              value={values.language}
+              options={[
+                { value: "en", label: "English" },
+                { value: "es", label: "Español" },
+                { value: "auto", label: t("El del sistema", "The system's") },
+              ]}
+              onChange={(language) => {
+                void ipc.boot().then(({ locale }) => {
+                  void ipc.setMenuLanguage(setLanguage(language, locale));
+                  set("language", language);
+                });
+              }}
+            />
+          )}
+        </Field>
+        <Switch label={t("Seguir en segundo plano al cerrar la ventana", "Keep running when the window is closed")} note={t("Las terminales y los agentes continúan. Para detenerlos, usa «Salir».", "Terminals and agents go on. To stop them, use “Quit”.")} checked={values.background} onChange={(on) => set("background", on)} />
+      </Group>
       <Versions />
+      <Help />
     </>
   );
 }
@@ -137,48 +178,50 @@ function Versions() {
   const { asking, problem } = useVersions();
   const newer = newerApp(values);
   const { at } = values.versions;
+  const when = new Date(at).toLocaleString(lang(), { dateStyle: "medium", timeStyle: "short" });
+  const said = asking
+    ? t("Preguntando…", "Asking…")
+    : (problem ??
+      (newer ? t(`Hay una versión nueva: ${newer}.`, `There is a new version: ${newer}.`) : at ? t(`Es la última. Se miró el ${when}.`, `It is the latest. Checked on ${when}.`) : t("Todavía no se ha preguntado.", "Not asked yet.")));
   return (
-    <>
-      <ul className="list">
-        <li>
-          <span>
-            ConsoleFlow {platform.version}
-            <small>
-              {asking
-                ? t("Preguntando…", "Asking…")
-                : problem ?? (values.localOnly
-                  ? t("Con «Solo local» no se pregunta.", "With “Local only” nobody is asked.")
-                  : newer
-                    ? t(`Hay una versión nueva: ${newer}.`, `There is a new version: ${newer}.`)
-                    : at
-                      ? t(`Es la última. Se miró el ${new Date(at).toLocaleString(lang(), { dateStyle: "medium", timeStyle: "short" })}.`, `It is the latest. Checked on ${new Date(at).toLocaleString(lang(), { dateStyle: "medium", timeStyle: "short" })}.`)
-                      : t("Todavía no se ha preguntado.", "Not asked yet."))}
-            </small>
-          </span>
-          {newer && (
-            <Button kind="main" onClick={() => void ipc.openExternal(RELEASES)}>
-              {t("Descargar", "Download")}
-            </Button>
-          )}
-          <Button kind="quiet" disabled={asking || values.localOnly} onClick={() => void checkVersions()}>
-            {t("Buscar ahora", "Check now")}
+    <Group title={t("Versiones", "Versions")}>
+      <Item label={`ConsoleFlow ${platform.version}`} note={said}>
+        <Button disabled={asking} onClick={() => void checkVersions()}>
+          {t("Buscar ahora", "Check now")}
+        </Button>
+        {newer && (
+          <Button kind="main" onClick={() => void ipc.openExternal(RELEASES)}>
+            {t("Descargar", "Download")}
           </Button>
-        </li>
-      </ul>
+        )}
+      </Item>
       <Switch
         label={t("Buscar versiones nuevas", "Check for new versions")}
-        note={t("Una vez al día, de ConsoleFlow y solo de los agentes que tengas instalados. Lee un número público en GitHub, npm o el sitio de cada uno; no envía datos tuyos ni instala nada.", "Once a day, of ConsoleFlow and only of the agents you have installed. It reads a public number from GitHub, npm or each one's own site; it sends none of your data and installs nothing.")}
+        note={t("Una vez al día, de ConsoleFlow y de los agentes que tengas. No envía datos ni instala nada.", "Once a day, of ConsoleFlow and of the agents you have. It sends no data and installs nothing.")}
         checked={values.checkVersions}
         onChange={(on) => set("checkVersions", on)}
       />
-    </>
+    </Group>
+  );
+}
+
+function Help() {
+  const [data, setData] = useState<string | null>(null);
+  const read = () => ipc.diagnostics().then((found) => JSON.stringify(found, null, 2), errorText);
+  return (
+    <Group title={t("Ayuda", "Help")}>
+      <Item label={t("Diagnóstico", "Diagnostics")} note={t("Para contar un problema. Sin rutas, comandos ni claves, y no se envía a ningún sitio.", "To report a problem. Without paths, commands or keys, and it is not sent anywhere.")}>
+        <Button onClick={() => (data === null ? void read().then(setData) : setData(null))}>{data === null ? t("Ver", "See") : t("Ocultar", "Hide")}</Button>
+        <Button onClick={() => void read().then((text) => navigator.clipboard.writeText(text)).then(() => toast(t("Copiado.", "Copied.")))}>{t("Copiar", "Copy")}</Button>
+      </Item>
+      {data !== null && <pre className="report">{data}</pre>}
+    </Group>
   );
 }
 
 function Appearance() {
   const [values, set] = useValues();
   const systemDark = useSettings((s) => s.systemDark);
-  const reset = useSettings((s) => s.reset);
   const [trying, setTrying] = useState<Theme | null>(null);
   const theme = themeOf({ settings: values, systemDark });
   const names: Record<string, string> = { blue: t("Azul", "Blue"), violet: t("Violeta", "Violet"), turquoise: t("Turquesa", "Turquoise"), amber: t("Ámbar", "Amber"), pink: t("Rosa", "Pink") };
@@ -205,75 +248,81 @@ function Appearance() {
     setTrying(null);
   };
   const own = values.themes.find((one) => one.id === values.theme);
+  const project = useWorkspace(activeProject);
   return (
     <>
-      <Field label={t("Tema", "Theme")} note={t("También se importan los de Ghostty, Alacritty e iTerm2. Un tema solo trae colores.", "Those of Ghostty, Alacritty and iTerm2 can be imported too. A theme only brings colours.")}>
-        {(id) => (
-          <Select
-            id={id}
-            value={values.theme}
-            options={[{ value: "system", label: t("Como el sistema", "Like the system") }, { value: "dark", label: t("Oscuro", "Dark") }, { value: "light", label: t("Claro", "Light") }, ...values.themes.map((one) => ({ value: one.id, label: one.name }))]}
-            onChange={(theme) => set("theme", theme)}
-          />
+      <Group title={t("Colores", "Colours")}>
+        <Field label={t("Tema", "Theme")}>
+          {(id) => (
+            <Select
+              id={id}
+              value={values.theme}
+              options={[{ value: "system", label: t("Como el sistema", "Like the system") }, { value: "dark", label: t("Oscuro", "Dark") }, { value: "light", label: t("Claro", "Light") }, ...values.themes.map((one) => ({ value: one.id, label: one.name }))]}
+              onChange={(theme) => set("theme", theme)}
+            />
+          )}
+        </Field>
+        {trying ? (
+          <Item label={t(`Así se ve «${trying.name}».`, `This is how “${trying.name}” looks.`)}>
+            <Button onClick={() => decide(false)}>{t("Descartar", "Discard")}</Button>
+            <Button kind="main" onClick={() => decide(true)}>
+              {t("Usar este tema", "Use this theme")}
+            </Button>
+          </Item>
+        ) : (
+          <Item label={t("Temas de otras terminales", "Themes of other terminals")} note={t("De Ghostty, Alacritty e iTerm2.", "Of Ghostty, Alacritty and iTerm2.")}>
+            {own && (
+              <Button
+                kind="quiet"
+                onClick={() => {
+                  set("theme", "system");
+                  set("themes", values.themes.filter((one) => one.id !== own.id));
+                }}
+              >
+                {t("Quitar este tema", "Remove this theme")}
+              </Button>
+            )}
+            <Button onClick={() => void ipc.saveText(`${theme.id}.consoleflow-theme.json`, exportTheme(theme))}>{t("Exportar…", "Export…")}</Button>
+            <Button onClick={() => void bring()}>{t("Importar…", "Import…")}</Button>
+          </Item>
         )}
-      </Field>
-      {trying && (
-        <div className="trying" role="status">
-          <span>{t(`Así se ve «${trying.name}».`, `This is how “${trying.name}” looks.`)}</span>
-          <Button onClick={() => decide(false)}>{t("Descartar", "Discard")}</Button>
-          <Button kind="main" onClick={() => decide(true)}>
-            {t("Usar este tema", "Use this theme")}
-          </Button>
-        </div>
-      )}
-      <div className="row wrap">
-        <Button onClick={() => void bring()}>{t("Importar tema…", "Import theme…")}</Button>
-        <Button onClick={() => void ipc.saveText(`${theme.id}.consoleflow-theme.json`, exportTheme(theme))}>{t("Exportar este tema…", "Export this theme…")}</Button>
-        {own && (
-          <Button
-            onClick={() => {
-              set("theme", "system");
-              set("themes", values.themes.filter((one) => one.id !== own.id));
-            }}
-          >
-            {t("Quitar este tema", "Remove this theme")}
-          </Button>
+        <Field label={t("Color de acento", "Accent colour")}>
+          {() => (
+            <div className="accents" role="radiogroup" aria-label={t("Color de acento", "Accent colour")}>
+              {ACCENTS.map((one) => (
+                <button key={one.id} type="button" role="radio" aria-checked={values.accent === one.id} aria-label={names[one.id]} title={names[one.id]} style={{ background: theme.dark ? one.dark : one.light }} onClick={() => set("accent", one.id)} />
+              ))}
+              <label title={t("Otro color", "Another colour")} className={values.accent.startsWith("#") ? "on" : ""}>
+                <input type="color" aria-label={t("Otro color", "Another colour")} value={accentOf(values.accent, theme.dark)} onChange={(e) => set("accent", e.target.value)} />
+              </label>
+            </div>
+          )}
+        </Field>
+        {project?.prefs.accent && (
+          <Item label={t(`${project.name} usa otro acento`, `${project.name} uses another accent`)} note={t("Mientras estés en ese proyecto se ve el suyo.", "While you are in that project, its own is shown.")}>
+            <Button onClick={() => setPrefs(project.id, { accent: undefined })}>{t("Usar el general", "Use the general one")}</Button>
+          </Item>
         )}
-      </div>
-      <Field label={t("Color de acento", "Accent colour")}>
-        {() => (
-          <div className="accents" role="radiogroup" aria-label={t("Color de acento", "Accent colour")}>
-            {ACCENTS.map((one) => (
-              <button key={one.id} type="button" role="radio" aria-checked={values.accent === one.id} aria-label={names[one.id]} title={names[one.id]} style={{ background: theme.dark ? one.dark : one.light }} onClick={() => set("accent", one.id)} />
-            ))}
-            <label title={t("Otro color", "Another colour")} className={values.accent.startsWith("#") ? "on" : ""}>
-              <input type="color" aria-label={t("Otro color", "Another colour")} value={accentOf(values.accent, theme.dark)} onChange={(e) => set("accent", e.target.value)} />
-            </label>
-          </div>
-        )}
-      </Field>
-      <Switch label={t("Alto contraste", "High contrast")} checked={values.highContrast} onChange={(on) => set("highContrast", on)} />
-      <Field label={t("Movimiento", "Motion")}>
-        {(id) => (
-          <Select
-            id={id}
-            value={values.motion}
-            options={[
-              { value: "system", label: t("Como el sistema", "Like the system") },
-              { value: "less", label: t("Reducido", "Reduced") },
-              { value: "full", label: t("Normal", "Normal") },
-            ]}
-            onChange={(motion) => set("motion", motion)}
-          />
-        )}
-      </Field>
-      <Numeric label={t("Tamaño de la interfaz", "Interface size")} name="zoom" min={0.7} max={2} step={0.1} />
-      <Field label={t("Fuente de la terminal", "Terminal font")} note={t("Vacío para JetBrains Mono, que viene incluida.", "Empty for JetBrains Mono, which is included.")}>
-        {(id) => <input id={id} value={values.fontFamily} placeholder="JetBrains Mono" onChange={(e) => set("fontFamily", e.target.value)} />}
-      </Field>
-      <Numeric label={t("Tamaño de letra", "Font size")} name="fontSize" min={8} max={32} />
-      <Numeric label={t("Alto de línea", "Line height")} name="lineHeight" min={1} max={2} step={0.05} />
-      <Button onClick={() => reset(["theme", "accent", "highContrast", "motion", "zoom", "fontFamily", "fontSize", "lineHeight"])}>{t("Restablecer la apariencia", "Reset appearance")}</Button>
+        <Switch label={t("Alto contraste", "High contrast")} checked={values.highContrast} onChange={(on) => set("highContrast", on)} />
+      </Group>
+      <Group title={t("Interfaz", "Interface")}>
+        <Numeric label={t("Tamaño", "Size")} name="zoom" min={70} max={200} step={10} times={100} unit="%" />
+        <Field label={t("Movimiento", "Motion")}>
+          {() => (
+            <Segmented
+              label={t("Movimiento", "Motion")}
+              value={values.motion}
+              options={[
+                { value: "system", text: t("Como el sistema", "Like the system") },
+                { value: "less", text: t("Reducido", "Reduced") },
+                { value: "full", text: t("Normal", "Normal") },
+              ]}
+              onChange={(motion) => set("motion", motion)}
+            />
+          )}
+        </Field>
+      </Group>
+      <Reset keys={["theme", "accent", "highContrast", "zoom", "motion"]} />
     </>
   );
 }
@@ -281,39 +330,33 @@ function Appearance() {
 function TerminalPart() {
   const [values, set] = useValues();
   const [editing, setEditing] = useState<Profile | null>(null);
-  const agents = useSettings(hasAgents);
+  const remove = async (one: Profile) => {
+    const yes = await sure("terminal", { title: t(`¿Quitar el perfil ${one.name}?`, `Remove the profile ${one.name}?`), body: t("El programa sigue en tu equipo; se olvida cómo abrirlo desde aquí.", "The program stays on your computer; how to open it from here is forgotten."), action: t("Quitar", "Remove"), danger: true });
+    if (yes) set("profiles", values.profiles.filter((other) => other.id !== one.id));
+  };
   return (
     <>
-      <Field label={t("Shell al abrir", "Shell to open")}>
-        {(id) => (
-          <Select id={id} value={values.shell || profiles()[0]?.id || ""} options={profiles().map((one) => ({ value: one.id, label: one.name, note: one.program }))} onChange={(shell) => set("shell", shell)} />
-        )}
-      </Field>
-      <GitPart />
-      {!agents && (
-        <>
-          <h3>{t("Agentes", "Agents")}</h3>
-          <p className="dim">{t("No hay ninguno en este equipo. Al instalar uno aparece solo; si está en otra carpeta, di dónde.", "There is none on this computer. When one is installed it shows up by itself; if it is in another folder, say where.")}</p>
-          <AddAgent onDone={() => openDialog({ type: "settings", section: "agents" })} />
-        </>
-      )}
-      <h3>{t("Perfiles propios", "Own profiles")}</h3>
-      <ul className="list">
+      <Group title="Shell">
+        <Field label={t("Al abrir una terminal", "When a terminal opens")}>
+          {(id) => (
+            <Select id={id} value={values.shell || profiles()[0]?.id || ""} options={profiles().map((one) => ({ value: one.id, label: one.name, note: one.program }))} onChange={(shell) => set("shell", shell)} />
+          )}
+        </Field>
         {values.profiles.map((one) => (
-          <li key={one.id}>
-            <span>
-              {one.name} <small>{[one.program, ...one.args].join(" ")}</small>
-            </span>
-            <Button kind="quiet" onClick={() => setEditing(one)}>
-              {t("Editar", "Edit")}
-            </Button>
-            <Button kind="quiet" onClick={() => set("profiles", values.profiles.filter((other) => other.id !== one.id))}>
+          <Item key={one.id} label={one.name} note={[one.program, ...one.args].join(" ")}>
+            <Button kind="quiet" onClick={() => void remove(one)}>
               {t("Quitar", "Remove")}
             </Button>
-          </li>
+            <Button onClick={() => setEditing(one)}>{t("Editar", "Edit")}</Button>
+          </Item>
         ))}
-      </ul>
-      {editing ? (
+        {!editing && (
+          <Item label={t("Perfiles propios", "Own profiles")} note={t("Otro shell, o un programa con sus argumentos y variables.", "Another shell, or a program with its arguments and variables.")}>
+            <Button onClick={() => setEditing({ id: crypto.randomUUID(), name: "", program: "", args: [], cwd: "", env: [], custom: true })}>{t("Añadir…", "Add…")}</Button>
+          </Item>
+        )}
+      </Group>
+      {editing && (
         <ProfileForm
           key={editing.id}
           profile={editing}
@@ -322,83 +365,39 @@ function TerminalPart() {
             setEditing(null);
           }}
         />
-      ) : (
-        <Button onClick={() => setEditing({ id: crypto.randomUUID(), name: "", program: "", args: [], cwd: "", env: [], custom: true })}>{t("Añadir un perfil", "Add a profile")}</Button>
       )}
-      <h3>{t("Comportamiento", "Behaviour")}</h3>
-      <Field label={t("Cursor", "Cursor")}>
-        {() => (
-          <Segmented
-            label={t("Cursor", "Cursor")}
-            value={values.cursorStyle}
-            options={[
-              { value: "bar", text: t("Barra", "Bar") },
-              { value: "block", text: t("Bloque", "Block") },
-              { value: "underline", text: t("Subrayado", "Underline") },
-            ]}
-            onChange={(value) => set("cursorStyle", value)}
-          />
-        )}
-      </Field>
-      <Switch label={t("Cursor parpadeante", "Blinking cursor")} checked={values.cursorBlink} onChange={(on) => set("cursorBlink", on)} />
-      <Switch label={t("Copiar al seleccionar", "Copy on select")} checked={values.copyOnSelect} onChange={(on) => set("copyOnSelect", on)} />
-      <Switch label={t("Índice de bloques", "Block index")} note={t("Una marca por comando al borde de la terminal.", "A mark per command at the edge of the terminal.")} checked={values.blocks} onChange={(on) => set("blocks", on)} />
-      <Switch label={t("⌥ como tecla Meta", "⌥ as Meta")} note={t("Con un teclado en español, ⌥ escribe @, # y |: déjalo apagado si los necesitas.", "On many keyboards ⌥ types @, # and |: leave it off if you need them.")} checked={values.optionIsMeta} onChange={(on) => set("optionIsMeta", on)} />
-      <Numeric label={t("Líneas que se recuerdan", "Lines remembered")} note={t("Por terminal.", "Per terminal.")} name="scrollback" min={100} max={200_000} step={1000} />
-    </>
-  );
-}
-function GitPart() {
-  const { tool, progress } = useGitTool();
-  const localOnly = useSettings((s) => s.settings.localOnly);
-  useEffect(() => void lookForGit(), []);
-  if (!tool) return null;
-  const size = tool.downloadBytes ? bytes(tool.downloadBytes) : "";
-  const install = (label: string) => (
-    <Button kind={tool.found ? "plain" : "main"} disabled={localOnly} onClick={() => void installGit()}>
-      {label}
-    </Button>
-  );
-  return (
-    <>
-      <h3>Git</h3>
-      <ul className="list">
-        <li>
-          <span>
-            {tool.found ? `Git ${tool.version}` : t("No hay Git en este equipo", "There is no Git on this machine")}
-            <small>
-              {tool.found
-                ? tool.own
-                  ? t("El que trajo ConsoleFlow, en su carpeta.", "The one ConsoleFlow brought, in its folder.")
-                  : tool.path
-                : !tool.downloadBytes
-                  ? t("No hay uno preparado para este equipo: instálalo desde git-scm.com.", "There is none ready for this machine: install it from git-scm.com.")
-                  : localOnly
-                    ? t("Con «Solo local» no se descarga nada.", "With “Local only” nothing is downloaded.")
-                    : t(`Se descargan ${size} de GitHub y queda en la carpeta de la aplicación.`, `${size} are downloaded from GitHub and kept in the app's folder.`)}
-            </small>
-          </span>
-          {progress ? (
-            <>
-              <progress max={progress[1] || 1} value={progress[0]} aria-label={t("Descarga", "Download")} />
-              <small className="count">{`${bytes(progress[0])} / ${bytes(progress[1])}`}</small>
-              <Button kind="quiet" onClick={() => void ipc.gitToolCancel()}>
-                {t("Cancelar", "Cancel")}
-              </Button>
-            </>
-          ) : (
-            <>
-              {!tool.found && tool.downloadBytes && install(t("Instalar Git", "Install Git"))}
-              {tool.own && tool.version !== tool.offered && install(t(`Actualizar a ${tool.offered}`, `Update to ${tool.offered}`))}
-              {tool.own && (
-                <Button kind="quiet" onClick={() => void removeGit().then(() => openDialog({ type: "settings", section: "terminal" }))}>
-                  {t("Quitar", "Remove")}
-                </Button>
-              )}
-            </>
+      <Group title={t("Texto", "Text")}>
+        <Field label={t("Fuente", "Font")} note={t("Vacío para JetBrains Mono, que viene incluida.", "Empty for JetBrains Mono, which is included.")}>
+          {(id) => <input id={id} value={values.fontFamily} placeholder="JetBrains Mono" onChange={(e) => set("fontFamily", e.target.value)} />}
+        </Field>
+        <Numeric label={t("Tamaño de letra", "Font size")} name="fontSize" min={8} max={32} unit="px" />
+        <Numeric label={t("Alto de línea", "Line height")} name="lineHeight" min={1} max={2} step={0.05} unit="×" />
+      </Group>
+      <Group title={t("Cursor", "Cursor")}>
+        <Field label={t("Forma", "Shape")}>
+          {() => (
+            <Segmented
+              label={t("Forma del cursor", "Shape of the cursor")}
+              value={values.cursorStyle}
+              options={[
+                { value: "bar", text: t("Barra", "Bar") },
+                { value: "block", text: t("Bloque", "Block") },
+                { value: "underline", text: t("Subrayado", "Underline") },
+              ]}
+              onChange={(value) => set("cursorStyle", value)}
+            />
           )}
-        </li>
-      </ul>
+        </Field>
+        <Switch label={t("Parpadea", "Blinks")} checked={values.cursorBlink} onChange={(on) => set("cursorBlink", on)} />
+      </Group>
+      <Group title={t("Uso", "Use")}>
+        <Switch label={t("Copiar al seleccionar", "Copy on select")} checked={values.copyOnSelect} onChange={(on) => set("copyOnSelect", on)} />
+        <Switch label={t("Índice de bloques", "Block index")} note={t("Una marca por comando al borde de la terminal.", "A mark per command at the edge of the terminal.")} checked={values.blocks} onChange={(on) => set("blocks", on)} />
+        <Numeric label={t("Líneas que se recuerdan", "Lines remembered")} note={t("En cada terminal.", "In each terminal.")} name="scrollback" min={100} max={200_000} step={1000} />
+        {isMac() && <Switch label={t("⌥ como tecla Meta", "⌥ as Meta")} note={t("Con un teclado en español, ⌥ escribe @, # y |: déjalo apagado si los necesitas.", "On many keyboards ⌥ types @, # and |: leave it off if you need them.")} checked={values.optionIsMeta} onChange={(on) => set("optionIsMeta", on)} />}
+        <Switch label={t("Lector de pantalla", "Screen reader")} note={t("La terminal dice lo que aparece. Consume algo más.", "The terminal says what appears. Uses a little more.")} checked={values.screenReader} onChange={(on) => set("screenReader", on)} />
+      </Group>
+      <Reset keys={["fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "copyOnSelect", "blocks", "scrollback", "optionIsMeta", "screenReader"]} />
     </>
   );
 }
@@ -409,15 +408,13 @@ function ProfileForm({ profile, onDone }: { profile: Profile; onDone: (profile: 
   const [env, setEnv] = useState(profile.env.map((pair) => pair.join("=")).join("\n"));
   const lines = (text: string) => text.split("\n").filter((line) => line.trim() !== "");
   return (
-    <fieldset>
-      <legend>{t("Perfil", "Profile")}</legend>
-      <Field label={t("Nombre", "Name")}>{(id) => <input id={id} value={one.name} onChange={(e) => setOne({ ...one, name: e.target.value })} />}</Field>
+    <Group title={profile.name ? t(`Perfil ${profile.name}`, `Profile ${profile.name}`) : t("Perfil nuevo", "New profile")}>
+      <Field label={t("Nombre", "Name")}>{(id) => <input id={id} autoFocus value={one.name} onChange={(e) => setOne({ ...one, name: e.target.value })} />}</Field>
       <Field label={t("Programa", "Program")}>{(id) => <input id={id} className="mono" spellCheck={false} value={one.program} placeholder="/bin/zsh" onChange={(e) => setOne({ ...one, program: e.target.value })} />}</Field>
       <Field label={t("Argumentos", "Arguments")} note={t("Uno por línea.", "One per line.")}>{(id) => <textarea id={id} className="mono" rows={2} spellCheck={false} value={args} onChange={(e) => setArgs(e.target.value)} />}</Field>
       <Field label={t("Carpeta", "Folder")} note={t("Vacía para abrir donde estés.", "Empty to open where you are.")}>{(id) => <input id={id} className="mono" spellCheck={false} value={one.cwd} onChange={(e) => setOne({ ...one, cwd: e.target.value })} />}</Field>
       <Field label={t("Variables", "Variables")} note={t("NOMBRE=valor, una por línea. No guardes claves aquí.", "NAME=value, one per line. Do not keep keys here.")}>{(id) => <textarea id={id} className="mono" rows={2} spellCheck={false} value={env} onChange={(e) => setEnv(e.target.value)} />}</Field>
-      <div className="row">
-        <span className="spacer" />
+      <Item label="">
         <Button onClick={() => onDone(null)}>{t("Cancelar", "Cancel")}</Button>
         <Button
           kind="main"
@@ -426,85 +423,8 @@ function ProfileForm({ profile, onDone }: { profile: Profile; onDone: (profile: 
         >
           {t("Guardar", "Save")}
         </Button>
-      </div>
-    </fieldset>
-  );
-}
-
-function Keys() {
-  const [values, set] = useValues();
-  const [recording, setRecording] = useState<Action | null>(null);
-  const keyOfAction = (action: Action) => values.keys[action] ?? defaultKey(action);
-  const press = (action: Action, event: React.KeyboardEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === "Escape") return setRecording(null);
-    const key = event.key === "Backspace" ? "" : keyOf(event.nativeEvent);
-    if (!key && event.key !== "Backspace") return;
-    if (key && isReserved(key)) return toast(t(`${showKey(key)} es del programa que corre en la terminal. Añade otra tecla.`, `${showKey(key)} belongs to the program in the terminal. Add another key.`));
-    const taken = key && (Object.keys(ACTIONS) as Action[]).find((other) => other !== action && keyOfAction(other) && normal(keyOfAction(other)) === normal(key));
-    if (taken) return toast(t(`${showKey(key)} ya es «${actionName(taken)}».`, `${showKey(key)} is already “${actionName(taken)}”.`));
-    set("keys", { ...values.keys, [action]: key });
-    setRecording(null);
-  };
-  return (
-    <>
-      <p className="dim">{t("Pulsa un atajo para cambiarlo y Retroceso para quitarlo. Ctrl+C, Ctrl+D, Ctrl+R y Tab son siempre de la terminal.", "Click a shortcut to change it, and Backspace to remove it. Ctrl+C, Ctrl+D, Ctrl+R and Tab always belong to the terminal.")}</p>
-      <ul className="list keys">
-        {(Object.keys(ACTIONS) as Action[]).filter(isPossible).map((action) => (
-          <li key={action}>
-            <span>{actionName(action)}</span>
-            <button type="button" className={`key ${recording === action ? "recording" : ""}`} aria-label={t(`Atajo de ${actionName(action)}`, `Shortcut for ${actionName(action)}`)} onClick={() => setRecording(action)} onBlur={() => setRecording(null)} onKeyDown={(e) => recording === action && press(action, e)}>
-              {recording === action ? t("Pulsa las teclas", "Press the keys") : showKey(keyOfAction(action)) || "—"}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Button onClick={() => set("keys", {})}>{t("Restablecer los atajos", "Reset shortcuts")}</Button>
-    </>
-  );
-}
-
-function NoticesPart() {
-  const [values, set] = useValues();
-  return (
-    <>
-      <Switch label={t("Avisar cuando no estoy mirando", "Notify me when I am not looking")} note={t("Permisos, tareas que terminan y comandos largos. Un aviso nunca aprueba nada: lleva al panel.", "Permissions, tasks that finish and long commands. A notification never approves anything: it leads to the pane.")} checked={values.notify} onChange={(on) => set("notify", on)} />
-      <Switch label={t("Mostrar el detalle", "Show the detail")} note={t("Apagado, solo dice quién y en qué proyecto. Encendido, también el comando.", "Off, it only says who and in which project. On, the command too.")} checked={values.notifyDetail} onChange={(on) => set("notifyDetail", on)} />
-      <Switch label={t("Con sonido", "With sound")} checked={values.sound} onChange={(on) => set("sound", on)} />
-      <Numeric label={t("Un comando es largo a partir de (segundos)", "A command is long from (seconds)")} name="longCommandSeconds" min={1} max={3600} />
-      <Switch label={t("Horario de silencio", "Quiet hours")} checked={values.quiet.on} onChange={(on) => set("quiet", { ...values.quiet, on })} />
-      {values.quiet.on && (
-        <div className="row">
-          <Field label={t("Desde", "From")}>{(id) => <input id={id} type="time" value={values.quiet.from} onChange={(e) => e.target.value && set("quiet", { ...values.quiet, from: e.target.value })} />}</Field>
-          <Field label={t("Hasta", "To")}>{(id) => <input id={id} type="time" value={values.quiet.to} onChange={(e) => e.target.value && set("quiet", { ...values.quiet, to: e.target.value })} />}</Field>
-        </div>
-      )}
-    </>
-  );
-}
-
-/** By its file. The ones that are known are known by their name; any other is called like its file, or as it is said. */
-function AddAgent({ onDone }: { onDone: () => void }) {
-  const [values, set] = useValues();
-  const [name, setName] = useState("");
-  const add = async () => {
-    const path = await ipc.pickFile();
-    if (!path) return;
-    const file = (path.split(/[\\/]/).pop() ?? path).replace(/\.(exe|cmd|bat)$/i, "");
-    const known = useWorkspace.getState().clis?.find((cli) => !cli.custom && cli.id === file);
-    const called = name.trim() || file;
-    if (known && !name.trim()) set("agentPaths", { ...values.agentPaths, [known.id]: path });
-    else set("customAgents", [...values.customAgents.filter(([other]) => other !== called), [called, path]]);
-    setName("");
-    await detectAgents(false);
-    onDone();
-  };
-  return (
-    <div className="row">
-      <input aria-label={t("Nombre de otro agente", "Name of another agent")} placeholder={t("Nombre (opcional)", "Name (optional)")} value={name} onChange={(e) => setName(e.target.value)} />
-      <Button onClick={() => void add()}>{t("Elegir su programa…", "Choose its program…")}</Button>
-    </div>
+      </Item>
+    </Group>
   );
 }
 
@@ -523,65 +443,72 @@ function Agents() {
     set("agentPaths", { ...values.agentPaths, [id]: path });
     look();
   };
+  const entries = (cli: Cli): Entry[] => {
+    if (cli.custom)
+      return [
+        {
+          label: t("Quitar", "Remove"),
+          run: () => {
+            set("customAgents", values.customAgents.filter(([other]) => `custom:${other}` !== cli.id));
+            look();
+          },
+        },
+      ];
+    const { [cli.id]: chosen, ...rest } = values.agentPaths;
+    const back = {
+      label: t("Volver a buscarlo solo", "Find it by itself again"),
+      run: () => {
+        set("agentPaths", rest);
+        look();
+      },
+    };
+    return [{ label: t("Elegir la ruta…", "Choose the path…"), run: () => void choosePath(cli.id) }, ...(chosen ? [back] : [])];
+  };
   return (
     <>
-      <p className="dim">{t("Cada agente usa su propia sesión y su propia configuración: ConsoleFlow no lee sus credenciales ni cambia sus archivos.", "Each agent uses its own sign-in and settings: ConsoleFlow does not read its credentials or change its files.")}</p>
-      <ul className="list agents">
-        {listed?.map((cli) => (
-          <li key={cli.id}>
-            <AgentMark agent={cli.id} size={18} />
-            <span>
-              {cli.name} <small>{cli.path ? `${cli.version ?? t("versión desconocida", "unknown version")} · ${cli.path}` : t(`no está en ${cli.custom ? "su ruta" : values.agentPaths[cli.id]}`, `not at ${cli.custom ? "its path" : values.agentPaths[cli.id]}`)}</small>
-              {cli.path && (
-                <small>
-                  {cli.terminal === "hooks" ? t("Avisos y permisos por sus hooks, solo en las sesiones abiertas aquí.", "Notices and permissions through its hooks, only in sessions opened here.") : t("En la terminal solo se sabe cuándo empieza y cuándo termina.", "In the terminal only its start and its end are known.")}
-                </small>
-              )}
-            </span>
-            {cli.path && newerOf(cli.id, cli.version, values) && canUpdate(cli.id) && (
-              <Button kind="main" title={t("Abre una terminal y ejecuta ahí su propia actualización", "Opens a terminal and runs its own update there")} onClick={() => void updateAgent(cli.id)}>
-                {t(`Actualizar a ${newerOf(cli.id, cli.version, values)}`, `Update to ${newerOf(cli.id, cli.version, values)}`)}
-              </Button>
-            )}
-            {cli.custom ? (
-              <Button
-                kind="quiet"
-                onClick={() => {
-                  set("customAgents", values.customAgents.filter(([other]) => `custom:${other}` !== cli.id));
-                  look();
-                }}
-              >
-                {t("Quitar", "Remove")}
-              </Button>
-            ) : (
-              <>
-                {values.agentPaths[cli.id] && (
-                  <Button
-                    kind="quiet"
-                    onClick={() => {
-                      const { [cli.id]: _, ...rest } = values.agentPaths;
-                      set("agentPaths", rest);
-                      look();
-                    }}
-                  >
-                    {t("Quitar la ruta", "Remove the path")}
-                  </Button>
-                )}
-                <Button kind="quiet" onClick={() => void choosePath(cli.id)}>
-                  {t("Elegir la ruta…", "Choose the path…")}
+      <Group title={t("Agentes", "Agents")} note={t("Cada uno usa su propia sesión y configuración: ConsoleFlow no lee sus credenciales ni cambia sus archivos.", "Each one uses its own sign-in and settings: ConsoleFlow does not read its credentials or change its files.")}>
+        {!listed && <Item label={<span className="dim">{t("Buscando los que tienes instalados…", "Looking for the ones you have installed…")}</span>} />}
+        {listed?.length === 0 && <Item label={t("No hay ninguno en este equipo", "There is none on this computer")} note={t("Al instalar uno aparece solo.", "When one is installed it shows up by itself.")} />}
+        {listed?.map((cli) => {
+          const newer = cli.path && canUpdate(cli.id) ? newerOf(cli.id, cli.version, values) : null;
+          const version = cli.version && (/\d+(\.\d+)+\S*/.exec(cli.version)?.[0] ?? cli.version);
+          return (
+            <Item
+              key={cli.id}
+              icon={<AgentMark agent={cli.id} size={18} />}
+              label={
+                <>
+                  {cli.name} {cli.path && <em>{version ?? t("versión desconocida", "unknown version")}</em>}
+                </>
+              }
+              note={
+                cli.path ? (
+                  <>
+                    {cli.terminal === "hooks" ? t("Avisa cuando te necesita", "Tells when it needs you") : t("Se avisa cuando termina", "You are told when it ends")} · <span title={cli.path}>{shortPath(cli.path)}</span>
+                  </>
+                ) : (
+                  t(`No está en ${cli.custom ? "su ruta" : shortPath(values.agentPaths[cli.id])}`, `Not at ${cli.custom ? "its path" : shortPath(values.agentPaths[cli.id])}`)
+                )
+              }
+            >
+              {newer && (
+                <Button kind="main" title={t("Abre una terminal y ejecuta ahí su propia actualización", "Opens a terminal and runs its own update there")} onClick={() => void updateAgent(cli.id)}>
+                  {t(`Actualizar a ${newer}`, `Update to ${newer}`)}
                 </Button>
-              </>
-            )}
-          </li>
-        ))}
-      </ul>
-      <h3>{t("Añadir otro", "Add another")}</h3>
-      <AddAgent onDone={look} />
+              )}
+              <IconButton label={t(`Más acciones de ${cli.name}`, `More actions for ${cli.name}`)} aria-haspopup="menu" onClick={(e) => void menuBelow(e.currentTarget, entries(cli))}>
+                <Ellipsis size={16} />
+              </IconButton>
+            </Item>
+          );
+        })}
+        <AddAgent onDone={look} />
+      </Group>
+      <GitPart />
       {meter && (
-        <>
-          <h3>{t("Consumo", "Usage")}</h3>
+        <Group title={t("Consumo", "Usage")}>
           <Switch
-            label={t("Mostrar el consumo mientras uso un agente", "Show usage while I use an agent")}
+            label={t("Mostrarlo mientras uso un agente", "Show it while I use an agent")}
             note={t("Le pregunta a su propio programa, cada cinco minutos como mucho. No gasta tokens.", "Asks its own program, every five minutes at most. It spends no tokens.")}
             checked={values.planMeter}
             onChange={(on) => set("planMeter", on)}
@@ -594,53 +521,192 @@ function Agents() {
               onChange={(on) => set("usageLogs", on)}
             />
           )}
-          <Button onClick={() => openDialog({ type: "usage" })}>{t("Ver el consumo", "See usage")}</Button>
-        </>
+          <Item label={t("Consumo de las suscripciones", "Subscription usage")}>
+            <Button onClick={() => openDialog({ type: "usage" })}>{t("Ver", "See")}</Button>
+          </Item>
+        </Group>
       )}
-      <h3>{t("Límites", "Limits")}</h3>
-      <Numeric label={t("Agentes a la vez en terminales", "Agents at once in terminals")} note={t("Los demás esperan en cola.", "The rest wait in line.")} name="terminalAgentsAtOnce" min={1} max={32} />
     </>
   );
 }
 
-function Privacy() {
+/** By its file. The ones that are known are known by their name; any other is called like its file, or as it is said. */
+function AddAgent({ onDone }: { onDone: () => void }) {
+  const [values, set] = useValues();
+  const [name, setName] = useState("");
+  const add = async () => {
+    const path = await ipc.pickFile();
+    if (!path) return;
+    const file = (path.split(/[\\/]/).pop() ?? path).replace(/\.(exe|cmd|bat)$/i, "");
+    const known = useWorkspace.getState().clis?.find((cli) => !cli.custom && cli.id === file);
+    const called = name.trim() || file;
+    if (known && !name.trim()) set("agentPaths", { ...values.agentPaths, [known.id]: path });
+    else set("customAgents", [...values.customAgents.filter(([other]) => other !== called), [called, path]]);
+    setName("");
+    onDone();
+  };
+  return (
+    <Item label={t("Añadir otro", "Add another")} note={t("Si no sale solo, di dónde está.", "If it does not show up, say where it is.")}>
+      <input aria-label={t("Nombre de otro agente", "Name of another agent")} placeholder={t("Nombre (opcional)", "Name (optional)")} value={name} onChange={(e) => setName(e.target.value)} />
+      <Button onClick={() => void add()}>{t("Elegir…", "Choose…")}</Button>
+    </Item>
+  );
+}
+
+function GitPart() {
+  const { tool, progress } = useGitTool();
+  useEffect(() => void lookForGit(), []);
+  if (!tool) return null;
+  const size = tool.downloadBytes ? bytes(tool.downloadBytes) : "";
+  const install = (label: string) => (
+    <Button kind={tool.found ? "plain" : "main"} onClick={() => void installGit()}>
+      {label}
+    </Button>
+  );
+  const note = tool.found
+    ? tool.own
+      ? t("El que trajo ConsoleFlow, en su carpeta.", "The one ConsoleFlow brought, in its folder.")
+      : tool.path && shortPath(tool.path)
+    : tool.downloadBytes
+      ? t(`Se descargan ${size} de GitHub y queda en la carpeta de la aplicación.`, `${size} are downloaded from GitHub and kept in the app's folder.`)
+      : t("No hay uno preparado para este equipo: instálalo desde git-scm.com.", "There is none ready for this machine: install it from git-scm.com.");
+  return (
+    <Group title="Git">
+      <Item label={tool.found ? `Git ${tool.version}` : t("No hay Git en este equipo", "There is no Git on this machine")} note={note}>
+        {progress ? (
+          <>
+            <progress max={progress[1] || 1} value={progress[0]} aria-label={t("Descarga", "Download")} />
+            <small className="count">{`${bytes(progress[0])} / ${bytes(progress[1])}`}</small>
+            <Button kind="quiet" onClick={() => void ipc.gitToolCancel()}>
+              {t("Cancelar", "Cancel")}
+            </Button>
+          </>
+        ) : (
+          <>
+            {tool.own && (
+              <Button kind="quiet" onClick={() => void removeGit().then(() => openDialog({ type: "settings", section: "agents" }))}>
+                {t("Quitar", "Remove")}
+              </Button>
+            )}
+            {!tool.found && tool.downloadBytes && install(t("Instalar Git", "Install Git"))}
+            {tool.own && tool.version !== tool.offered && install(t(`Actualizar a ${tool.offered}`, `Update to ${tool.offered}`))}
+          </>
+        )}
+      </Item>
+    </Group>
+  );
+}
+
+function NoticesPart() {
+  const [values, set] = useValues();
+  const { notify, quiet } = values;
+  return (
+    <>
+      <Group title={t("Fuera de la aplicación", "Outside the app")}>
+        <Switch label={t("Avisar cuando no estoy mirando", "Notify me when I am not looking")} note={t("Permisos, tareas que terminan y comandos largos. Un aviso nunca aprueba nada: lleva al panel.", "Permissions, tasks that finish and long commands. A notification never approves anything: it leads to the pane.")} checked={notify} onChange={(on) => set("notify", on)} />
+        <Switch disabled={!notify} label={t("Mostrar el detalle", "Show the detail")} note={t("También el comando, y no solo quién y en qué proyecto.", "The command too, and not only who and in which project.")} checked={values.notifyDetail} onChange={(on) => set("notifyDetail", on)} />
+        <Switch disabled={!notify} label={t("Con sonido", "With sound")} checked={values.sound} onChange={(on) => set("sound", on)} />
+        <Switch disabled={!notify} label={t("Horario de silencio", "Quiet hours")} checked={quiet.on} onChange={(on) => set("quiet", { ...quiet, on })} />
+        {notify && quiet.on && (
+          <>
+            <Field label={t("Desde", "From")}>{(id) => <input id={id} type="time" value={quiet.from} onChange={(e) => e.target.value && set("quiet", { ...quiet, from: e.target.value })} />}</Field>
+            <Field label={t("Hasta", "To")}>{(id) => <input id={id} type="time" value={quiet.to} onChange={(e) => e.target.value && set("quiet", { ...quiet, to: e.target.value })} />}</Field>
+          </>
+        )}
+      </Group>
+      <Group title={t("Comandos largos", "Long commands")}>
+        <Numeric label={t("Avisar si tardan más de", "Tell me if they take over")} name="longCommandSeconds" min={1} max={3600} unit="s" />
+      </Group>
+    </>
+  );
+}
+
+function HistoryPart() {
   const [values, set] = useValues();
   const project = useWorkspace(activeProject);
-  const keeps = project?.prefs.history ?? values.historyDefault;
+  const clear = async () => {
+    if (!project) return;
+    const yes = await sure("history", { title: t(`¿Borrar los comandos de ${project.name}?`, `Delete the commands of ${project.name}?`), body: t("Los que se guardaron en este proyecto. No se pueden recuperar.", "The ones kept in this project. They cannot be brought back."), action: t("Borrar", "Delete"), danger: true });
+    if (yes) toast(await ipc.historyClear(project.id).then((count) => t(`${count} comandos borrados.`, `${count} commands deleted.`), errorText));
+  };
   return (
     <>
-      <Switch label={t("Solo local", "Local only")} note={t("La aplicación no se conecta a nada: ni sube o baja con Git, ni lo descarga, ni consulta el consumo, ni busca versiones nuevas. No aísla a los comandos ni a los agentes de una terminal.", "The app connects to nothing: it does not push or pull with Git, download it, ask about usage or check for new versions. It does not isolate the commands or agents in a terminal.")} checked={values.localOnly} onChange={(on) => set("localOnly", on)} />
+      <Group title={t("En todos los proyectos", "In all projects")}>
+        <Switch label={t("Recordar los comandos", "Remember commands")} note={t("Para sugerirlos y buscarlos. Lo que parece una clave se oculta antes de guardarse.", "To suggest and search them. What looks like a key is hidden before it is saved.")} checked={values.historyDefault} onChange={(on) => set("historyDefault", on)} />
+        <Numeric label={t("Se guardan durante", "They are kept for")} name="historyDays" min={1} max={3650} unit={t("días", "days")} />
+        <Field label={t("Nunca se guardan", "Never saved")} note={t("Uno por línea; basta con el principio. Tampoco los que empiezan por un espacio.", "One per line; the beginning is enough. Nor the ones that start with a space.")}>
+          {(id) => <textarea id={id} className="mono" rows={3} spellCheck={false} defaultValue={values.historyExclude.join("\n")} onChange={(e) => set("historyExclude", e.target.value.split("\n").map((line) => line.trim()).filter(Boolean))} />}
+        </Field>
+      </Group>
       {project && (
-        <>
-          <h3>{t(`En el proyecto ${project.name}`, `In the project ${project.name}`)}</h3>
-          <Switch label={t("Recordar los comandos", "Remember commands")} note={t("Para sugerirlos y buscarlos. Lo que parece una clave se oculta antes de guardarse.", "To suggest and search them. What looks like a key is hidden before it is saved.")} checked={keeps} onChange={(history) => setPrefs(project.id, { history })} />
-          <div className="row wrap">
-            <Button onClick={() => void ipc.historyClear(project.id).then((count) => toast(t(`${count} comandos borrados.`, `${count} commands deleted.`)))}>{t("Borrar los comandos guardados", "Delete saved commands")}</Button>
-          </div>
-        </>
+        <Group title={t(`En ${project.name}`, `In ${project.name}`)}>
+          <Switch label={t("Recordar los de este proyecto", "Remember the ones of this project")} note={t("Lo que elijas aquí manda sobre lo de arriba.", "What you choose here goes over the one above.")} checked={project.prefs.history ?? values.historyDefault} onChange={(history) => setPrefs(project.id, { history })} />
+          <Item label={t("Comandos guardados", "Saved commands")}>
+            <Button kind="danger" onClick={() => void clear()}>
+              {t("Borrar…", "Delete…")}
+            </Button>
+          </Item>
+        </Group>
       )}
-      <h3>{t("En todos", "In all of them")}</h3>
-      <Switch label={t("Recordar los comandos en los proyectos nuevos", "Remember commands in new projects")} checked={values.historyDefault} onChange={(on) => set("historyDefault", on)} />
-      <Numeric label={t("Días que se guardan los comandos", "Days commands are kept")} name="historyDays" min={1} max={3650} />
-      <Field label={t("Comandos que nunca se guardan", "Commands never saved")} note={t("Uno por línea; basta con el principio. Tampoco se guarda lo que empieza por un espacio.", "One per line; the beginning is enough. What starts with a space is not saved either.")}>
-        {(id) => <textarea id={id} className="mono" rows={3} spellCheck={false} defaultValue={values.historyExclude.join("\n")} onChange={(e) => set("historyExclude", e.target.value.split("\n").map((line) => line.trim()).filter(Boolean))} />}
-      </Field>
     </>
   );
 }
 
-function Diagnostics() {
-  const [data, setData] = useState("");
-  const load = () => void ipc.diagnostics().then((found) => setData(JSON.stringify(found, null, 2)), (error) => setData(errorText(error)));
-  useEffect(load, []);
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+/** By what each one is about. The first that knows it has it. */
+const KINDS: [() => string, RegExp][] = [
+  [() => t("Aplicación", "Application"), /^(app|window|project|zoom)\./],
+  [() => t("Pestañas y paneles", "Tabs and panes"), /^(tab|pane|layout)\./],
+  [() => t("Vista", "View"), /^view\./],
+  [() => t("Terminal", "Terminal"), /^(terminal|block|history|draft)\./],
+  [() => t("Archivos", "Files"), /^file\./],
+  [() => t("Agentes y Git", "Agents and Git"), /./],
+];
+
+function Keys() {
+  const [values, set] = useValues();
+  const [recording, setRecording] = useState<Action | null>(null);
+  const [wanted, setWanted] = useState("");
+  const keyOfAction = (action: Action) => values.keys[action] ?? defaultKey(action);
+  const press = (action: Action, event: React.KeyboardEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") return setRecording(null);
+    const key = event.key === "Backspace" ? "" : keyOf(event.nativeEvent);
+    if (!key && event.key !== "Backspace") return;
+    if (key && isReserved(key)) return toast(t(`${showKey(key)} es del programa que corre en la terminal. Añade otra tecla.`, `${showKey(key)} belongs to the program in the terminal. Add another key.`));
+    const taken = key && (Object.keys(ACTIONS) as Action[]).find((other) => other !== action && keyOfAction(other) && normal(keyOfAction(other)) === normal(key));
+    if (taken) return toast(t(`${showKey(key)} ya es «${actionName(taken)}».`, `${showKey(key)} is already “${actionName(taken)}”.`));
+    set("keys", { ...values.keys, [action]: key });
+    setRecording(null);
+  };
+  const found = (Object.keys(ACTIONS) as Action[]).filter((action) => isPossible(action) && plain(`${actionName(action)} ${showKey(keyOfAction(action))}`).includes(plain(wanted.trim())));
+  const kindOf = (action: Action) => KINDS.findIndex(([, is]) => is.test(action));
+  const reset = async () => {
+    if (await sure("keys", { title: t("¿Volver a los atajos originales?", "Back to the original shortcuts?"), body: t("Se pierden los que cambiaste.", "The ones you changed are lost."), action: t("Volver al original", "Back to the original") })) set("keys", {});
+  };
   return (
     <>
-      <p className="dim">{t("Para contar un problema. No incluye rutas, comandos ni claves, y no se envía a ningún sitio.", "To report a problem. It has no paths, commands or keys, and it is not sent anywhere.")}</p>
-      <pre className="detail">{data}</pre>
-      <div className="row">
-        <Button onClick={load}>{t("Actualizar", "Refresh")}</Button>
-        <Button onClick={() => void navigator.clipboard.writeText(data).then(() => toast(t("Copiado.", "Copied.")))}>{t("Copiar", "Copy")}</Button>
-      </div>
+      <input type="search" className="filter" aria-label={t("Buscar un atajo", "Search a shortcut")} placeholder={t("Buscar un atajo", "Search a shortcut")} value={wanted} onChange={(e) => setWanted(e.target.value)} />
+      <p className="dim">{t("Pulsa uno para cambiarlo y Retroceso para quitarlo. Ctrl+C, Ctrl+D, Ctrl+R y Tab son siempre de la terminal.", "Click one to change it, and Backspace to remove it. Ctrl+C, Ctrl+D, Ctrl+R and Tab always belong to the terminal.")}</p>
+      {found.length === 0 && <p className="empty">{t("No hay ninguno así.", "There is none like that.")}</p>}
+      {KINDS.map(([name], kind) => {
+        const these = found.filter((action) => kindOf(action) === kind);
+        return these.length === 0 ? null : (
+          <Group key={name()} title={name()}>
+            {these.map((action) => (
+              <Item key={action} label={actionName(action)}>
+                <button type="button" className={`key ${recording === action ? "recording" : ""}`} aria-label={t(`Atajo de ${actionName(action)}`, `Shortcut for ${actionName(action)}`)} onClick={() => setRecording(action)} onBlur={() => setRecording(null)} onKeyDown={(e) => recording === action && press(action, e)}>
+                  {recording === action ? t("Pulsa las teclas", "Press the keys") : showKey(keyOfAction(action)) || "—"}
+                </button>
+              </Item>
+            ))}
+          </Group>
+        );
+      })}
+      <Button disabled={Object.keys(values.keys).length === 0} onClick={() => void reset()}>
+        {t("Volver al original", "Back to the original")}
+      </Button>
     </>
   );
 }

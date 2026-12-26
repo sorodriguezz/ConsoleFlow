@@ -186,8 +186,8 @@ function Layouts() {
   const { layouts } = useWorkspace.getState();
   return (
     <Chooser
-      title={t("Restaurar distribución", "Restore layout")}
-      placeholder={t("Distribuciones guardadas", "Saved layouts")}
+      title={t("Distribuciones guardadas", "Saved layouts")}
+      placeholder={t("Buscar una distribución", "Search a layout")}
       rows={layouts.map(([id, name, body]) => ({
         id,
         name,
@@ -247,7 +247,7 @@ function History() {
       placeholder={t("Buscar un comando", "Search a command")}
       rows={rows}
       onQuery={setQuery}
-      empty={keeps ? t("Todavía no hay nada.", "Nothing yet.") : t("El historial está desactivado en este proyecto. Actívalo en Ajustes › Privacidad.", "History is off in this project. Turn it on in Settings › Privacy.")}
+      empty={keeps ? t("Todavía no hay nada.", "Nothing yet.") : t("El historial está desactivado en este proyecto. Actívalo en Ajustes › Historial.", "History is off in this project. Turn it on in Settings › History.")}
       footer={<p className="hint">{t("↩ lo deja en la terminal sin ejecutarlo · ⌘/Ctrl ↩ lo guarda en favoritos o lo quita", "↩ leaves it at the prompt without running it · ⌘/Ctrl ↩ adds it to favourites or removes it")}</p>}
     />
   );
@@ -316,7 +316,6 @@ function LaunchAgent({ root }: { root?: string }) {
   const chosen = there.find((cli) => cli.id === id) ?? there[0];
   // Two that would change the same files, if they start in the same folder.
   const beside = busyAgents().filter((one) => useWorkspace.getState().projects.find((p) => p.id === one.projectId)?.path === folder);
-  const full = busyAgents().length >= settings().terminalAgentsAtOnce;
   const repo = hasGit() && (root ? true : git?.info.root === folder);
   const start = async () => {
     if (!chosen?.path) return;
@@ -341,7 +340,7 @@ function LaunchAgent({ root }: { root?: string }) {
         <>
           <Button onClick={close}>{t("Cancelar", "Cancel")}</Button>
           <Button kind="main" disabled={!chosen || busy || (apart && !branch.trim())} onClick={() => void start()}>
-            {full ? t("Poner en cola", "Queue") : t("Iniciar", "Start")}
+            {t("Iniciar", "Start")}
           </Button>
         </>
       }
@@ -393,7 +392,6 @@ function LaunchAgent({ root }: { root?: string }) {
           />
         )}
       </Field>
-      {settings().localOnly && <p className="dim">{t("«Solo local» no alcanza a los programas que ejecutas en una terminal: este agente usará la red.", "“Local only” does not reach the programs you run in a terminal: this agent will use the network.")}</p>}
       {problem && <p className="problem">{problem}</p>}
     </Modal>
   );

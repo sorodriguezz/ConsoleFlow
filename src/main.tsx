@@ -12,8 +12,8 @@ import { ipc } from "./lib/ipc";
 import type { Action } from "./lib/keys";
 import { ACTIONS } from "./lib/keys";
 import { platform } from "./lib/platform";
-import { startAttention, useNotices } from "./state/attention";
-import { settleAll } from "./state/editor";
+import { cameBack, startAttention, useNotices } from "./state/attention";
+import { settleAll, useEditor } from "./state/editor";
 import { offerGit } from "./state/git";
 import { forget, useGiven } from "./state/given";
 import { startHistory } from "./state/history";
@@ -66,6 +66,7 @@ async function start() {
   listeners.input = (pane, data) => (data === "\r" || data === "\x03") && forget(pane.id);
   listeners.closed = (id) => forget(id);
   listeners.leaving = settleAll;
+  listeners.shown = () => useEditor.setState({ large: false });
   listeners.open = (pane, text) => void openFile(pane, text);
   void listen<string>("menu:action", ({ payload }) => {
     if (payload in ACTIONS) perform(payload as Action);
@@ -74,7 +75,7 @@ async function start() {
   await Promise.all([document.fonts.load('14px "JetBrains Mono Variable"'), document.fonts.load('14px "ConsoleFlow Symbols"', "\ue0b0")]).catch(() => {});
   await startWorkspace(boot.layouts);
   // Only in the builds that `tests/desktop` drives: a release has no such thing.
-  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, given: useGiven, ipc, openFile, attachPaths } });
+  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, given: useGiven, ipc, cameBack, openFile, attachPaths } });
   const root = document.getElementById("root");
   if (root)
     createRoot(root).render(

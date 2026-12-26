@@ -66,31 +66,34 @@
 .settings .page { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .settings .page > header { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 14px 14px 10px 28px; }
 .settings .section { flex: 1; min-width: 0; overflow: hidden scroll; padding: 4px 17px 32px 28px; }
-/* The things to choose, together in a card, with a line between one and the next. */
-.section > :is(.field, .switch) { min-height: 48px; padding: 9px 14px 9px 16px; background: var(--hover); }
-.section > :is(.field, .switch):not(:is(.field, .switch) + *) { border-top-left-radius: var(--card); border-top-right-radius: var(--card); }
-.section > :is(.field, .switch):not(:has(+ :is(.field, .switch))) { border-bottom-right-radius: var(--card); border-bottom-left-radius: var(--card); }
-.section > :is(.field, .switch) + :is(.field, .switch) { box-shadow: inset 0 1px 0 var(--card-active); }
-.section > * + :is(.field, .switch):not(:is(.field, .switch) + *) { margin-top: 12px; }
-.section > h3 + :is(.field, .switch) { margin-top: 8px !important; }
-.section :is(.field, fieldset) :is(input:not([type="checkbox"], [type="color"]), .select, textarea) { background-color: var(--active); }
-.section > .button { margin-top: 12px; }
-.section > .row { margin: 12px 0; }
-.section > .dim { margin: 8px 2px; }
-.section > h3 { margin: 28px 2px 8px; }
-.section fieldset { margin-top: 12px; padding: 8px 16px 16px; border: 0; border-radius: var(--card); background: var(--hover); }
-.section legend { float: left; width: 100%; padding: 6px 0 4px; font-weight: 600; }
-.section legend + * { clear: both; }
-.section details { margin: 10px 0; }
-.section .list { overflow: hidden; margin-top: 12px; border-radius: var(--card); background: var(--hover); }
-.section .list:empty { display: none; }
-.list li { display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 9px 10px 9px 16px; }
-.list li + li { box-shadow: inset 0 1px 0 var(--card-active); }
-.list li > svg { flex: none; margin-right: 10px; }
-.list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.list li small { display: block; }
-.list.agents li { flex-wrap: wrap; justify-content: flex-end; }
-.list.agents li > span { flex-basis: min(320px, calc(100% - 44px)); }
+/* A group is a title and a card, and a card is rows: what it is at the left, what is chosen or done at the right. */
+.group + .group, .section > .gallery + .group, .section > .pieces + .group { margin-top: 28px; }
+.section h3 { margin: 28px 2px 8px; }
+.group > h3 { margin-top: 0; }
+.group > .dim { margin: -4px 2px 10px; }
+.items { overflow: hidden; border-radius: var(--card); background: var(--hover); }
+.items > * { min-height: 48px; padding: 9px 14px 9px 16px; }
+.items > * + * { box-shadow: inset 0 1px 0 var(--card-active); }
+.items > .field { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+.items > .field > :is(input:not([type="time"]), textarea) { width: 296px; }
+.items > .field > .select { width: 240px; }
+.items :is(input:not([type="checkbox"], [type="color"]), .select, textarea) { background-color: var(--active); }
+.items .segmented { background: var(--active); }
+.items > .switch.off { opacity: .45; }
+.item { display: flex; align-items: center; gap: 8px; }
+.item > svg { flex: none; margin-right: 6px; }
+.item > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.item > span > small { display: block; margin-top: 2px; line-height: 1.4; }
+.item em { margin-left: 4px; color: var(--dim); font-size: 12px; font-style: normal; }
+.item > input { width: 150px; }
+.item > .icon { margin-right: -5px; }
+.measure { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.measure > input { width: 88px; text-align: right; }
+.measure > small { min-width: 14px; }
+.items > .report { max-height: 260px; overflow-y: auto; font-size: 12px; user-select: text; -webkit-user-select: text; }
+.section > .button { margin-top: 16px; }
+.section > .dim { margin: 10px 2px 18px; }
+.section > .filter { width: 100%; }
 .key { min-width: 84px; height: 28px; padding: 0 10px; border-radius: 7px; background: var(--active); font-variant-numeric: tabular-nums; letter-spacing: .04em; text-align: center; }
 .key:hover { background: var(--thumb); }
 .key.recording { background: var(--accent-soft); color: var(--accent); }
@@ -99,16 +102,15 @@
 .accents button[aria-checked="true"], .accents label.on { box-shadow: 0 0 0 2.5px var(--hover), 0 0 0 4.5px var(--text); }
 .accents label { background: conic-gradient(#e66, #dd6, #6d6, #6dd, #66e, #d6d, #e66); }
 .accents input { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; opacity: 0; }
-.trying { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 10px 10px 16px; border-radius: var(--card); background: var(--accent-soft); }
-.trying span { flex: 1; }
 progress { flex: 1; height: 4px; accent-color: var(--accent-fill); }
 @media (max-width: 760px) {
   .settings nav { width: 162px; }
   .settings nav svg { display: none; }
-  .settings .field { grid-template-columns: minmax(0, 1fr); }
-  .settings .field > input[type="number"], .settings .field > :is(.segmented, .accents) { justify-self: start; }
+  .items > .field { grid-template-columns: minmax(0, 1fr); }
+  .items > .field > :is(.segmented, .accents, .measure, .select, input, textarea) { justify-self: start; max-width: 100%; }
+  .item { flex-wrap: wrap; }
 }
-.list progress { flex: 0 1 140px; }
+.item progress { flex: 0 1 140px; }
 .center-row { justify-content: center; }
 
 /* The prompt: what it looks like stays in sight while it is being chosen. */
