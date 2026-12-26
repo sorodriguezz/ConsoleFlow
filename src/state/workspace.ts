@@ -179,6 +179,7 @@ export async function openTab(opening: Opening = {}): Promise<string> {
     return { panes: { ...s.panes, [pane.id]: pane }, tabs: [...s.tabs.slice(0, at), tab, ...s.tabs.slice(at)], active: tab.id };
   });
   launch(pane);
+  listeners.shown();
   settle();
   return pane.id;
 }
@@ -194,6 +195,7 @@ export async function splitPane(dir: "row" | "column", opening: Opening = {}, ta
     ),
   }));
   launch(pane);
+  listeners.shown();
   settle();
   return pane.id;
 }
@@ -218,37 +220,25 @@ const RESUME: Record<string, (pane: Pane) => string[]> = {
   gemini: () => ["--resume", "latest"],
 };
 export const canResume = (pane: Pane) => pane.agent !== null && pane.agent in RESUME && !!pane.conversation;
-/** The ones in line that will go on with what they had. */
-const resuming = new Set<string>();
 export function noteConversation(id: string, conversation: string | undefined) {
   if (!get().panes[id] || get().panes[id].conversation === conversation) return;
   set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], conversation } } }));
   settle();
 }
 
-/** Agents running in terminals: how many there may be is the user's to say. */
+/** Agents running in terminals. */
 export const busyAgents = (s = get()) => Object.values(s.panes).filter((pane) => pane.agent && ["starting", "running"].includes(terms.get(pane.id)?.snapshot().phase ?? ""));
 
 export function launch(pane: Pane, fresh = true, resume = false) {
   const term = termOf(pane.id);
   wire(pane.id);
-  if (pane.agent && busyAgents().filter((one) => one.id !== pane.id).length >= settings().terminalAgentsAtOnce) {
-    if (resume) resuming.add(pane.id);
-    term.hold("queued", pane.cwd);
-    return;
-  }
-  const again = (resuming.delete(pane.id) || resume) && canResume(pane);
+  const again = resume && canResume(pane);
   const task = again ? RESUME[pane.agent as string](pane) : pane.agent && pane.task ? (TASK[pane.agent]?.(pane.task) ?? []) : [];
   // Claude Code will say its name with the first message; the others have one from now on.
   if (pane.agent && !again) noteConversation(pane.id, pane.agent in RESUME && pane.agent !== "claude" ? LAST : undefined);
   const { program, args, env } = pane.profile;
   void refreshGit(pane.id, pane.cwd);
   void term.start({ program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent }, fresh);
-}
-/** One ended: the next one in line starts. */
-export function nextInLine() {
-  const waiting = Object.values(get().panes).find((pane) => terms.get(pane.id)?.snapshot().phase === "queued");
-  if (waiting) launch(waiting);
 }
 
 /** What the terminal tells, taken to where it matters. Set once by the parts that listen. */
@@ -263,6 +253,8 @@ export const listeners = {
   /** What was typed in it, as its program gets it. */
   input: (_pane: Pane, _data: string) => {},
   closed: (_id: string) => {},
+  /** Somebody went to a terminal: it has to be in sight. */
+  shown: () => {},
   open: (_pane: Pane, _text: string) => {},
   /** False when what is not saved made somebody stay. */
   leaving: async (): Promise<boolean> => true,
@@ -288,8 +280,9 @@ function wire(id: string) {
         return { observed: since === undefined ? observed : { ...observed, [id]: since } };
       }),
     exit: when((one) => {
+      // It ended because it was asked to begin again: that is no news.
+      if (restarting.has(id)) return;
       listeners.exit(one);
-      nextInLine();
       // `exit` at the prompt is the way to close it; what failed or was an agent stays to be read.
       const { exit } = termOf(id).snapshot();
       if (!one.agent && exit?.exitCode === 0 && !exit.signal) void closePane(id, true);
@@ -422,6 +415,7 @@ function finishTab(tab: Tab) {
 export function focusPane(id: string, takeKeys = true) {
   const tab = get().tabs.find((one) => panesOf(one.root).includes(id));
   if (!tab) return;
+  if (takeKeys) listeners.shown();
   if (tab.focused !== id || get().active !== tab.id) {
     set((s) => ({ active: tab.id, tabs: s.tabs.map((one) => (one.id === tab.id ? { ...one, focused: id } : one)) }));
     settle();
@@ -466,10 +460,23 @@ export const toggleMaximize = () => changeTab((tab) => ({ maximized: !tab.maximi
 export const resizeSplit = (id: string, ratio: number) => changeTab((tab) => ({ root: resize(tab.root, id, ratio) }));
 export const equalizePanes = () => changeTab((tab) => ({ root: equalize(tab.root) }));
 
+const restarting = new Set<string>();
 export async function restartPane(id: string, resume = false) {
   const pane = get().panes[id];
-  if (!pane) return;
+  if (!pane || restarting.has(id)) return;
+  const running = await atWork([id]);
+  if (running.length > 0) {
+    const yes = await confirm({
+      title: t(`¿Reiniciar y detener ${running[0]}?`, `Restart and stop ${running[0]}?`),
+      body: t("Se detendrá junto con todo lo que haya iniciado.", "It will stop, along with everything it started."),
+      action: t("Reiniciar", "Restart"),
+      danger: true,
+    });
+    if (!yes || !get().panes[id]) return;
+  }
+  restarting.add(id);
   await ipc.termClose(id).catch(() => {});
+  restarting.delete(id);
   launch({ ...pane, task: undefined, cwd: terms.get(id)?.snapshot().cwd || pane.cwd }, false, resume);
   focusPane(id);
 }
@@ -530,7 +537,7 @@ function bringBack(saved: Saved) {
   for (const pane of saved.panes) {
     if (pane.agent) {
       wire(pane.id);
-      termOf(pane.id).hold("restored", pane.cwd);
+      termOf(pane.id).hold(pane.cwd);
     } else launch(pane);
   }
 }
@@ -551,13 +558,10 @@ export function openSaved(raw: unknown) {
   bringBack(renamed(saved));
   settle();
 }
-/** The last tab that was closed, or the list of the saved ones. */
-export function restoreLayout() {
+/** The last tab that was closed. */
+export function reopenTab() {
   const last = get().closed.at(-1);
-  if (!last) {
-    openDialog({ type: "layouts" });
-    return;
-  }
+  if (!last) return toast(t("No hay ninguna pestaña cerrada.", "There is no closed tab."));
   set((s) => ({ closed: s.closed.slice(0, -1) }));
   bringBack(renamed({ version: 1, tabs: [last.tab], panes: last.panes, active: last.tab.id }));
   settle();
@@ -597,6 +601,19 @@ export async function requestQuit() {
   }
   await Promise.all([saveNow(), flushSettings()]).catch(() => {});
   await ipc.quit();
+}
+
+/** The window goes; what runs in it stays, and is there on coming back. Nothing is asked: nothing is lost. */
+export async function closeWindow() {
+  if (!settings().background) return requestQuit();
+  // On Windows new icons start out of sight, and who does not know would think it was closed.
+  if (platform.os === "windows" && !settings().backgroundTold) {
+    useSettings.getState().set("backgroundTold", true);
+    void ipc.notifyNative("background", t("ConsoleFlow sigue abierto", "ConsoleFlow is still open"), t("Lo que corre en sus terminales continúa. Vuelve desde su icono, junto al reloj.", "What runs in its terminals goes on. Come back from its icon, beside the clock."), false).catch(() => {});
+  }
+  // As when leaving: the computer may be turned off before anybody comes back.
+  await Promise.all([saveNow(), flushSettings()]).catch(() => {});
+  await ipc.windowHide();
 }
 
 let looking = 0;

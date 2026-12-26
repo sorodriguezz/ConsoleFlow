@@ -4,6 +4,7 @@ import { create } from "zustand";
 import type { AgentStatus, Notice } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
+import { coversTerminals } from "./editor";
 import { type Settings, settings, useSettings } from "./settings";
 import { focusPane, listeners, noteConversation, projectOf, toast, useWorkspace, visiblePanes } from "./workspace";
 
@@ -80,7 +81,7 @@ export function notificationText(n: Notice, project: string, detail: boolean): {
 
 const inFront = (sessionId: string) => {
   const s = useWorkspace.getState();
-  return s.windowFocused && visiblePanes(s).includes(sessionId);
+  return s.windowFocused && !coversTerminals() && visiblePanes(s).includes(sessionId);
 };
 
 async function arrived(n: Notice) {
@@ -94,6 +95,12 @@ async function arrived(n: Notice) {
   const { title, body } = notificationText(n, projectOf(n.projectId)?.name ?? "", s.notifyDetail);
   const shown = !useWorkspace.getState().windowFocused && (await ipc.notifyNative(n.id, title, body, s.sound).catch(() => false));
   if (!shown) toast(describe(n), { label: t("Ir", "Go"), run: () => void goTo(n.id) });
+}
+
+/** What ended meanwhile in the panes that are in sight is seen on coming back. A request stays until it is answered. */
+export function cameBack(focused: boolean) {
+  useWorkspace.setState({ windowFocused: focused });
+  if (focused && !coversTerminals()) for (const id of visiblePanes()) void ipc.noticesSeen(id);
 }
 
 /** To the exact pane it came from, and to the block if there is one. */
@@ -137,7 +144,7 @@ export function startAttention() {
       return { statuses, turns: { ...s.turns, [id]: [payload, ...(s.turns[id] ?? []).filter((one) => one.runId !== payload.runId)].slice(0, 40) } };
     });
   });
-  void getCurrentWindow().onFocusChanged(({ payload }) => useWorkspace.setState({ windowFocused: payload }));
+  void getCurrentWindow().onFocusChanged(({ payload }) => cameBack(payload));
 
   const report = (pane: { id: string; projectId: string }, run: string, kind: Notice["kind"], certainty: Notice["certainty"], title: string, block: string | null, origin: string) =>
     void ipc.noticeReport({ projectId: pane.projectId, sessionId: pane.id, runId: run, requestId: null, origin }, kind, certainty, title, block);

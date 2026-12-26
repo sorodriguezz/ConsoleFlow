@@ -35,11 +35,11 @@ it("the rows of the settings are equally wide, whether or not the bar to scroll 
   await perform(app, "app.settings");
   await app.until("the dialog", () => document.querySelector('[role="dialog"]') !== null);
   const seen = new Set<string>();
-  // General fits and Agentes does not: WebKit laid out again only some of the rows between one and the other.
-  for (const at of [0, 5, 0, 5, 1, 5, 2, 5]) {
+  // General fits and the shortcuts do not: WebKit laid out again only some of the rows between one and the other.
+  for (const at of [0, 7, 0, 7, 1, 7, 2, 7]) {
     await app.eval((at) => document.querySelectorAll<HTMLElement>('[role="dialog"] nav button')[at].click(), at);
     await sleep(120);
-    for (const width of await app.eval(() => [...document.querySelectorAll(".section > :is(.field, .switch)")].map((one) => (one as HTMLElement).offsetWidth))) seen.add(String(width));
+    for (const width of await app.eval(() => [...document.querySelectorAll(".items > *")].map((one) => (one as HTMLElement).offsetWidth))) seen.add(String(width));
   }
   expect([...seen]).toHaveLength(1);
   await shut();
@@ -127,6 +127,9 @@ it("Escape closes a dialog even when what had the keys has gone", async () => {
     document.querySelector<HTMLElement>('[role="dialog"] .page :is(.section input, .section button)')!.focus();
     [...document.querySelectorAll<HTMLElement>('[role="dialog"] nav button')].at(-1)!.click();
   });
+  // The section chosen has them: with the ones of the first, two would look chosen.
+  await app.until("the last section", () => document.activeElement?.matches("nav button:last-child[aria-current]") === true);
+  await app.eval(() => (document.activeElement as HTMLElement).blur());
   await app.until("nobody has the keys", () => document.activeElement === document.body);
   await app.press("Escape");
   await app.until("it closed", () => document.querySelector('[role="dialog"]') === null);
@@ -200,6 +203,27 @@ describe("with the keyboard", () => {
   });
 });
 
+it("half a number written in the settings cuts nothing", async () => {
+  const kept = () => app.eval(() => window.__cf.settings.getState().settings.scrollback as number);
+  const write = (value: string) => app.eval((value) => {
+    const input = [...document.querySelectorAll<HTMLInputElement>('.settings input[type="number"]')].find((one) => one.max === "200000")!;
+    input.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
+  }, value);
+  const before = await kept();
+  await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
+  await app.until("the field", () => document.querySelector('.settings input[max="200000"]') !== null);
+  await write("200");
+  await sleep(100);
+  expect(await kept()).toBe(before);
+  await write("20000");
+  await app.eval(() => (document.activeElement as HTMLElement).blur());
+  await eventually("the whole one", async () => (await kept()) === 20_000);
+  await shut();
+  await set(app, "scrollback", before);
+});
+
 describe("the look", () => {
   it("a theme of another terminal is seen before it is kept, and can be taken away", async () => {
     writeFileSync(join(work, "nord"), "background = 2e3440\nforeground = d8dee9\npalette = 1=#bf616a\n");
@@ -208,15 +232,15 @@ describe("the look", () => {
     await perform(app, "app.settings");
     await app.click("Apariencia", { within: '[role="dialog"]' });
     await app.choose(join(work, "nord"));
-    await app.click("Importar tema…");
+    await app.click("Importar…");
     await eventually("it tried", async () => (await back()) === "#2e3440");
     await app.click("Descartar");
     await eventually("the one before", async () => (await back()) === before);
     await app.choose(join(work, "nord"));
-    await app.click("Importar tema…");
+    await app.click("Importar…");
     await app.click("Usar este tema");
     await app.choose(join(work, "fuera.json"));
-    await app.click("Exportar este tema…");
+    await app.click("Exportar…");
     await eventually("the file", async () => { try { return JSON.parse(readFileSync(join(work, "fuera.json"), "utf8")); } catch { return null; } });
     await app.click("Quitar este tema");
     await eventually("the one before", async () => (await back()) === before);
@@ -283,7 +307,7 @@ describe("in English", () => {
     await look("window");
     for (const action of ["usage.show", "agent.launch", "app.palette", "history.search", "draft.edit", "app.about"]) { await perform(app, action); await look(action); await shut(); }
     await perform(app, "app.settings");
-    for (const at of [0, 1, 2, 3, 4, 5, 6, 7, 8]) { await app.eval((at) => document.querySelectorAll<HTMLElement>('[role="dialog"] nav button')[at]?.click(), at); await look(`settings ${at}`); }
+    for (const at of [0, 1, 2, 3, 4, 5, 6, 7]) { await app.eval((at) => document.querySelectorAll<HTMLElement>('[role="dialog"] nav button')[at]?.click(), at); await look(`settings ${at}`); }
     await shut();
     for (const panel of ["view.files", "changes.show", "attention.show"]) { await perform(app, panel); await look(panel); }
     expect([...new Set(wrong)]).toEqual([]);

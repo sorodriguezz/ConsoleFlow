@@ -16,9 +16,7 @@ export async function lookForGit() {
 }
 
 const problem = ({ code, message }: Partial<Failure>) =>
-  code === "local_only"
-    ? t("«Solo local» está activado: no se descargó nada.", "“Local only” is on: nothing was downloaded.")
-    : code === "unreachable"
+  code === "unreachable"
       ? t("No se pudo llegar a GitHub. Revisa la conexión y prueba de nuevo.", "GitHub could not be reached. Check the connection and try again.")
       : code === "interrupted"
         ? t("La descarga se cortó y no se guardó nada. Prueba de nuevo.", "The download was cut and nothing was kept. Try again.")
@@ -28,7 +26,6 @@ const problem = ({ code, message }: Partial<Failure>) =>
 export function gitProblem(error: unknown): string {
   const said = errorText(error);
   const has = (pattern: RegExp) => pattern.test(said);
-  if (said === "LOCAL_ONLY") return t("«Solo local» está activado: no se habló con el servidor.", "“Local only” is on: the server was not contacted.");
   if (said === "NO_REMOTE") return t("Este repositorio no tiene un servidor. Añádelo en la terminal con git remote add origin y su dirección.", "This repository has no server. Add it in the terminal with git remote add origin and its address.");
   if (said === "DETACHED") return t("No estás en ninguna rama. Crea una para poder subir.", "You are not on any branch. Create one to be able to push.");
   if (said === "UNCOMMITTED") return t("Hay cambios sin confirmar en esta copia. Confírmalos o descártalos antes.", "There are uncommitted changes in this copy. Commit or discard them first.");
@@ -73,7 +70,7 @@ export async function removeGit() {
 /** Asked once, the first time the app starts where there is none. After that it is in the settings. */
 export async function offerGit() {
   const tool = await lookForGit();
-  if (!tool || tool.found || !tool.downloadBytes || settings().localOnly || settings().gitOffered) return;
+  if (!tool || tool.found || !tool.downloadBytes || settings().gitOffered) return;
   useSettings.getState().set("gitOffered", true);
   const yes = await confirm({
     title: t("No hay Git en este equipo. ¿Instalarlo?", "There is no Git on this machine. Install it?"),

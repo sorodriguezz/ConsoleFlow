@@ -50,16 +50,6 @@ afterAll(closeAll);
 describe("the subscriptions", () => {
   it("nobody is asked by opening the app", async () => expect(await plans()).toEqual([]));
 
-  it("with Local only, nor by opening the window", async () => {
-    await set(app, "localOnly", true);
-    await perform(app, "usage.show");
-    await app.until("the reason", () => document.querySelector(".modal.usage")?.textContent?.includes("Solo local"));
-    await sleep(400);
-    expect(await plans()).toEqual([]);
-    await shut();
-    await set(app, "localOnly", false);
-  });
-
   it("say what each program says, and stay in sight", async () => {
     await perform(app, "usage.show");
     await app.until("the limits", () => document.querySelectorAll(".modal.usage .limit").length === 3, undefined, 12_000);

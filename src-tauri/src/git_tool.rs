@@ -11,7 +11,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use crate::net::{self, Failure, Net};
+use crate::net::{self, Failure};
 
 const VERSION: &str = "2.56.1";
 const RELEASE: &str =
@@ -170,13 +170,13 @@ fn trusted(url: &url::Url) -> bool {
 }
 
 /// Brings it, checks it and puts it in its place. `false` when it was cancelled.
-pub async fn install(net: &Net, stop: CancellationToken, tell: impl Fn(u64, u64)) -> Result<bool, Failure> {
+pub async fn install(stop: CancellationToken, tell: impl Fn(u64, u64)) -> Result<bool, Failure> {
     let (address, size, sum) =
         source().ok_or_else(|| Failure::new("unsupported", "there is no build for this machine"))?;
     let disk = |e: std::io::Error| Failure::new("disk", e.to_string());
     std::fs::create_dir_all(home()).map_err(disk)?;
     let package = home().join("download.tar.gz");
-    let brought = bring(net, &address, size, &sum, &package, &stop, tell).await;
+    let brought = bring(&address, size, &sum, &package, &stop, tell).await;
     let done = match brought {
         Ok(true) => {
             let package = package.clone();
@@ -193,7 +193,6 @@ pub async fn install(net: &Net, stop: CancellationToken, tell: impl Fn(u64, u64)
 }
 
 async fn bring(
-    net: &Net,
     address: &str,
     size: u64,
     sum: &str,
@@ -202,7 +201,7 @@ async fn bring(
     tell: impl Fn(u64, u64),
 ) -> Result<bool, Failure> {
     use tokio::io::AsyncWriteExt;
-    let server = |e: String| Failure::new(if e == net::LOCAL_ONLY { "local_only" } else { "server" }, e);
+    let server = |e: String| Failure::new("server", e);
     let mut url = net::parse(address).map_err(server)?;
     // GitHub hands the file over from another of its addresses. No other is followed.
     let mut hops = 0;
@@ -213,7 +212,7 @@ async fn bring(
                 format!("{} is not where Git comes from", url.host_str().unwrap_or("?")),
             ));
         }
-        let ask = net.client(&url).map_err(server)?.get(url.clone()).send();
+        let ask = net::client(&url).map_err(server)?.get(url.clone()).send();
         let response = tokio::select! {
             _ = stop.cancelled() => return Ok(false),
             response = ask => response.map_err(|e| Failure::new("unreachable", e.without_url().to_string()))?,

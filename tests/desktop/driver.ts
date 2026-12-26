@@ -104,6 +104,15 @@ export class App {
   replace = (text: string, from: number, length: number) => this.ask<null>("replace", { text, from, length });
   /** What the system leaves without deciding: what it offers to go on with, in grey, or a letter being made (macOS). */
   mark = (text: string, offered = true) => this.ask<null>("mark", { text, offered });
+  /** The button of the window that closes it, and what brings it back. */
+  close = () => this.ask<null>("close");
+  bringUp = () => this.ask<null>("bring_up");
+  /** "Quit" from the Dock (macOS). */
+  terminate = () => this.ask<null>("terminate");
+  /** Whether it is out of sight altogether, and not only minimized. */
+  hidden = () => this.ask<boolean>("hidden");
+  /** Whether the window is anywhere to be seen. */
+  seen = () => this.ask<boolean>("seen");
   resize = (width: number, height: number) => this.ask<null>("resize", { width, height });
 
   /** Hears the backend's events from here, through a listener of the page's. */

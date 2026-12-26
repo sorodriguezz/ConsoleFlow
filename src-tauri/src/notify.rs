@@ -4,15 +4,11 @@
 //! macOS only delivers them for an app inside its bundle, so a development run says `false` and the
 //! window's own tray is all there is.
 
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 
 /// Raises the window and tells it where to go.
 fn open(app: &AppHandle, notice: &str) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
+    crate::window::bring_up(app);
     let _ = app.emit("notice:open", notice);
 }
 

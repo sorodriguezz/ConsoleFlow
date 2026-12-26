@@ -75,7 +75,7 @@ Qué puede hacer cada agente, y con qué se probó, está en [CAPACIDADES.md](CA
 - El prompt se acorta para caber, pero uno ya dibujado no se rehace al estrechar la ventana.
 - En reposo y con el teclado en la terminal gasta entre 1,4 % y 3,2 % de un núcleo; la meta era menos de 1 %. Sin el teclado, casi
   cero ([RENDIMIENTO.md](RENDIMIENTO.md)).
-- Al cerrar la aplicación terminan sus procesos. No hay reconexión: lo que se retoma es la conversación del agente.
+- Al salir de la aplicación terminan sus procesos; al cerrar la ventana, no. No hay reconexión: lo que se retoma es la conversación del agente.
 - El editor crea, cambia y renombra archivos, pero no los borra. Abre texto de hasta 5 MB.
 - De un DOCX se ven el texto y las tablas, no el diseño.
 - En SSH y en contenedores no hay marcas por comando, salvo que ese shell las emita.

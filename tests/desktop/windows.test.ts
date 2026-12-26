@@ -75,6 +75,37 @@ it("what is running in a pane ends with it", async () => {
   await eventually("it to end", async () => pings() === "0", 15_000);
 });
 
+it("closing the window stops nothing, and leaves an icon to come back from", async () => {
+  const id = await tab("cmd");
+  await app.shows(/>\s*$/, id, 20_000);
+  // Beginning again would count from one.
+  await app.type("for /L %i in (1,1,9999) do @(echo latido %i& ping -n 2 127.0.0.1 >nul)\r", id);
+  await app.shows("latido 2", id);
+  const beats = async () => Math.max(...[...(await app.screen(id)).matchAll(/latido (\d+)/g)].map((one) => Number(one[1])));
+  const asked = () => app.eval(() => document.querySelector('[role="dialog"] h2')?.textContent ?? null);
+  await app.close();
+  // Without the icon it would only be minimized.
+  await eventually("it out of sight", () => app.hidden());
+  expect(await asked()).toBeNull();
+  const before = await beats();
+  await eventually("it going on, and read", async () => (await beats()) >= before + 3, 15_000);
+  expect(await app.hidden()).toBe(true);
+  await app.bringUp();
+  await eventually("the window", () => app.seen());
+  expect(await beats()).toBeGreaterThanOrEqual(before + 3);
+
+  await app.close();
+  await eventually("it out of sight again", () => app.hidden());
+  await app.menu("app.quit");
+  await eventually("the question", async () => (await asked()) === "¿Salir de ConsoleFlow?");
+  await eventually("the window, to answer", () => app.seen());
+  await app.click("Cancelar", { within: '[role="dialog"]' });
+  const then = await beats();
+  await eventually("it still going on", async () => (await beats()) > then, 15_000);
+  await perform(app, "pane.close");
+  await app.click("Cerrar y detener");
+});
+
 it("a file is changed keeping its line endings, and Git sees it", async () => {
   await app.choose(shop);
   await perform(app, "project.open");

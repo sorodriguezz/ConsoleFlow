@@ -8,6 +8,7 @@ export const ipc = {
   setSetting: (key: string, value: unknown) => invoke<void>("set_setting", { key, value }),
   setMenuLanguage: (language: string) => invoke<void>("set_menu_language", { language }),
   quit: () => invoke<void>("app_quit"),
+  windowHide: () => invoke<void>("window_hide"),
   openExternal: (url: string) => invoke<void>("open_external", { url }),
   revealPath: (path: string) => invoke<void>("reveal_path", { path }),
   diagnostics: () => invoke<unknown>("diagnostics"),

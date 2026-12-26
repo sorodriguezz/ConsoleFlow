@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch, newProfile } from "./driver";
-import { eventually, front, newTab, perform, run, set, sleep } from "./page";
+import { eventually, front, newTab, perform, run, sleep } from "./page";
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), "consoleflow-prompt-")));
 const servers: Server[] = [];
@@ -289,7 +289,7 @@ describe.skipIf(process.platform === "win32")("a machine without Git", () => {
     // The branch is read without it; whether something changed is not.
     await app.shows(/tienda.*main/);
     expect(await last(app)).not.toContain("●");
-    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "agents" } }));
     await app.click("Instalar Git");
     await app.until("it is there", () => document.querySelector('[role="dialog"]')?.textContent?.includes("Git 9.9.9"));
     await app.click("Cerrar");
@@ -301,7 +301,7 @@ describe.skipIf(process.platform === "win32")("a machine without Git", () => {
     expect(statSync(join(profile, "git/bin/git")).mode & 0o111).toBeTruthy();
     expect(existsSync(join(profile, "git/download.tar.gz"))).toBe(false);
 
-    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "agents" } }));
     await app.click("Quitar");
     await app.click("Quitar Git");
     await app.until("it is gone", () => document.querySelector('[role="dialog"]')?.textContent?.includes("No hay Git en este equipo"));
@@ -323,22 +323,10 @@ describe.skipIf(process.platform === "win32")("a machine without Git", () => {
     app = await launch(other, { ...stock, CONSOLEFLOW_TEST_GIT: `${slow.url} ${body.length} ${sum(body)}` });
     await app.click(OFFERED, { within: '[role="dialog"]' });
     await eventually("the download", async () => slow.asked() === 1);
-    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
-    await app.click("Cancelar", { within: ".list" });
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "agents" } }));
+    await app.click("Cancelar", { within: ".item:has(progress)" });
     await app.until("it is said", () => document.querySelector(".toasts")?.textContent?.includes("Descarga cancelada"));
     expect(readdirSync(join(other, "git"))).toEqual([]);
-    await app.quit();
-  });
-
-  it("asks nobody for anything with «Solo local»", async () => {
-    const from = await serve(body);
-    const app = await launch(newProfile(), { ...stock, CONSOLEFLOW_TEST_GIT: `${from.url} ${body.length} ${sum(body)}` });
-    await app.click(/^(Cancelar|Cancel)$/, { within: '[role="dialog"]' });
-    await set(app, "localOnly", true);
-    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
-    await app.until("it says so", () => document.querySelector('[role="dialog"]')?.textContent?.includes("Con «Solo local» no se descarga nada."));
-    expect(await app.eval(() => [...document.querySelectorAll<HTMLButtonElement>(".list button")].find((one) => one.textContent === "Instalar Git")?.disabled)).toBe(true);
-    expect(from.asked()).toBe(0);
     await app.quit();
   });
 });

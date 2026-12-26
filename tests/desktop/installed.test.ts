@@ -4,7 +4,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type App, closeAll, launch } from "./driver";
+import { type App, closeAll, launch, newProfile } from "./driver";
 import { eventually, perform, set, sleep } from "./page";
 
 /** Without any agent nor Git: what needs them is not there, and comes when they do. */
@@ -49,7 +49,8 @@ describe("on a computer without agents or Git", () => {
     expect(await body()).not.toMatch(/agente|Consumo|Cambios/i);
     expect(await app.eval(() => document.querySelector('.sidebar [aria-label="Consumo"], .plan-ring'))).toBeNull();
     expect(await app.eval(() => document.querySelector(".sidebar .new-agent")?.textContent)).toContain("Nueva terminal");
-    expect(await rows()).not.toMatch(/agente|consumo|Cambios y Git/i);
+    // Its place in the settings stays: it is where they are brought from.
+    expect((await rows()).replace("Ajustes: Agentes y Git", "")).not.toMatch(/agente|consumo|Cambios y Git/i);
   });
 
   it("the ones that open them do nothing", async () => {
@@ -61,9 +62,8 @@ describe("on a computer without agents or Git", () => {
 
   it("the settings only have how to bring them", async () => {
     await settings("agents");
-    await app.until("the terminal's", () => document.querySelector(".settings .page h2")?.textContent === "Terminal");
-    expect(await app.eval(() => [...document.querySelectorAll(".settings nav button")].map((one) => one.textContent))).not.toContain("Agentes");
-    expect(await app.eval(() => document.querySelector(".settings .section")?.textContent)).toMatch(/Instalar Git.*No hay ninguno en este equipo/);
+    await app.until("where they are not", () => /No está en \/nada.*Instalar Git/.test(document.querySelector(".settings .section")?.textContent ?? ""));
+    expect(await app.eval(() => document.querySelector(".settings .section")?.textContent)).not.toContain("Consumo");
     await settings("keys");
     await shut();
   });
@@ -87,7 +87,7 @@ describe("when one is installed", () => {
     expect(existsSync(`${opencode}.ran`)).toBe(false);
     // A path given by hand that has nothing stays in the settings, to be able to correct it.
     await settings("agents");
-    await app.until("its version", () => document.querySelector(".settings .list")?.textContent?.includes("1.2.3"));
+    await app.until("its version", () => document.querySelector(".settings .items")?.textContent?.includes("1.2.3"));
     expect(await app.eval(() => document.querySelector(".settings .section")?.textContent)).not.toContain("Consumo");
     await shut();
   });
@@ -110,7 +110,7 @@ describe("when one is installed", () => {
 });
 
 describe("new versions", () => {
-  it("are asked only of what is here, told once, and never with «Solo local»", async () => {
+  it("are asked only of what is here, and told once", async () => {
     const asked: string[] = [];
     const server = createServer((request, response) => {
       asked.push(request.url!);
@@ -122,11 +122,8 @@ describe("new versions", () => {
     try {
       await other.shows(/%/);
       await set(other, "agentPaths", { ...NONE, claude: program("claude-nuevo"), codex: program("codex-nuevo") });
-      await set(other, "localOnly", true);
       await other.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "general" } }));
-      await other.until("nobody to ask", () => [...document.querySelectorAll<HTMLButtonElement>("button")].some((one) => one.textContent === "Buscar ahora" && one.disabled));
       expect(asked).toEqual([]);
-      await set(other, "localOnly", false);
       await other.click("Buscar ahora");
       await other.until("the one of the app", () => document.body.innerText.includes("Hay una versión nueva: 99.0.0"));
       expect(asked.sort()).toEqual(["/app", "/claude", "/codex"]);
@@ -144,4 +141,21 @@ describe("new versions", () => {
       server.close();
     }
   });
+});
+
+it("whoever had «Solo local» on still has nothing asked by itself", async () => {
+  const profile = newProfile();
+  const before = await launch(profile);
+  await before.eval(() => window.__cf.ipc.setSetting("localOnly", true));
+  await before.quit();
+  const after = await launch(profile);
+  const asks = () => after.eval(() => { const { checkVersions, planMeter } = window.__cf.settings.getState().settings; return [checkVersions, planMeter]; });
+  expect(await asks()).toEqual([false, false]);
+  // It is told once: turned on again, they stay on.
+  await set(after, "checkVersions", true);
+  await sleep(500);
+  await after.quit();
+  const again = await launch(profile);
+  expect(await again.eval(() => window.__cf.settings.getState().settings.checkVersions)).toBe(true);
+  await again.quit();
 });

@@ -51,6 +51,8 @@ export const markDirty = (id: string, dirty: boolean) => fileOf(id)?.dirty !== d
 export const absolute = (file: Pick<OpenFile, "root" | "path">) => (file.root.includes("\\") ? `${file.root}\\${file.path.replaceAll("/", "\\")}` : `${file.root.replace(/\/$/, "")}/${file.path}`);
 /** The file in front of the project in front. */
 export const fileInFront = () => fileOf(get().active[activeProject()?.path ?? ""]);
+/** The editor takes all the room, and there is no terminal in sight. */
+export const coversTerminals = () => get().large && !useWorkspace.getState().focusMode && fileInFront() !== undefined;
 
 export function fileError(error: unknown, path: string): string {
   const name = baseName(path);
@@ -139,6 +141,8 @@ export async function openInEditor(root: string, path: string, line: number | nu
       set((s) => ({ files: [...s.files, next] }));
     }
   }
+  // An agent may have just written it: the line is one of what is on the disk now.
+  else if (line !== null) await look(file.id);
   bringUp(file.id, line);
 }
 export function bringUp(id: string, line: number | null = null) {

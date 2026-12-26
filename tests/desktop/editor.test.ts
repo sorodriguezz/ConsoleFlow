@@ -153,6 +153,13 @@ it("closing with changes asks, and going back loses nothing", async () => {
   expect(read("src/a.ts")).not.toContain("sin guardar");
   expect((await panes(app)).length).toBe(terminals);
 });
+it("going to a terminal brings it back when the editor takes all the room", async () => {
+  await open("src/a.ts");
+  await app.eval(() => document.querySelector<HTMLElement>('.editor button[aria-label="Ampliar el editor"]')!.click());
+  await app.until("the editor alone", () => document.querySelector(".desk-panes") === null);
+  await app.eval(() => document.querySelector<HTMLElement>(".sidebar .session.active")!.click());
+  await app.until("the terminals", () => document.querySelector(".desk-panes") !== null);
+});
 it("what a command prints opens at its line, and what is not text is only looked at", async () => {
   writeFileSync(file("src/a.ts"), Array.from({ length: 200 }, (_, at) => `linea ${at + 1}`).join("\n"));
   const go = (text: string) => app.eval(({ text }) => { const s = window.__cf.workspace.getState(); window.__cf.openFile(s.panes[s.tabs.find((tab: { id: string }) => tab.id === s.active).focused], text); }, { text });

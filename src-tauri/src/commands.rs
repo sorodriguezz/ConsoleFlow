@@ -20,7 +20,7 @@ use crate::attention::{Attention, Certainty, Kind, Notice, Source};
 use crate::contracts::Approval;
 use crate::db::{Db, HistoryEntry, Project, Snippet, Suggestion};
 use crate::ledger::{self, UsageRow};
-use crate::net::{self, Failure, Net};
+use crate::net::Failure;
 use crate::term::{self, Terminals};
 use crate::{files, git, git_tool, plans, prompt, secret_scan, shell_integration, shells};
 
@@ -79,10 +79,7 @@ pub async fn boot(db: State<'_, Db>) -> Result<Boot> {
 }
 
 #[tauri::command]
-pub async fn set_setting(db: State<'_, Db>, net: State<'_, Arc<Net>>, key: String, value: Value) -> Result<()> {
-    if key == "localOnly" {
-        net.set_local_only(value.as_bool().unwrap_or(true));
-    }
+pub async fn set_setting(db: State<'_, Db>, key: String, value: Value) -> Result<()> {
     db.set_setting(&key, &value)
 }
 
@@ -119,7 +116,6 @@ pub async fn reveal_path(app: AppHandle, path: String) -> Result<()> {
 pub async fn diagnostics(app: AppHandle) -> Result<Value> {
     let terminals = app.state::<Arc<Terminals>>().stats();
     let notices = app.state::<Arc<Attention>>().list();
-    let local_only = app.state::<Arc<Net>>().local_only();
     let pids: Vec<u32> = terminals.iter().filter_map(|t| t.pid).collect();
     let usage = away(move || Ok(crate::procs::usage(&pids))).await?;
     let own = away(|| Ok(crate::procs::usage(&[std::process::id()]))).await?;
@@ -129,7 +125,6 @@ pub async fn diagnostics(app: AppHandle) -> Result<Value> {
         "osVersion": sysinfo::System::os_version(),
         "arch": std::env::consts::ARCH,
         "uptimeMs": started().elapsed().as_millis() as u64,
-        "localOnly": local_only,
         "terminals": terminals.iter().map(|t| json!({ "pending": t.pending, "unacked": t.unacked, "read": t.read })).collect::<Vec<_>>(),
         "terminalsUsage": usage.iter().map(|(_, memory, cpu)| json!({ "memory": memory, "cpu": cpu })).collect::<Vec<_>>(),
         "appUsage": own.first().map(|(_, memory, cpu)| json!({ "memory": memory, "cpu": cpu })),
@@ -432,8 +427,7 @@ pub async fn git_tool_install(app: AppHandle, progress: Channel<(u64, u64)>) -> 
     if lock(&app.state::<Fetching>().0).replace(stop.clone()).is_some() {
         return Err(Failure::new("busy", "Git is already being brought"));
     }
-    let net = app.state::<Arc<Net>>().inner().clone();
-    let result = git_tool::install(&net, stop, |done, total| {
+    let result = git_tool::install(stop, |done, total| {
         let _ = progress.send((done, total));
     })
     .await;
@@ -506,10 +500,7 @@ pub async fn git_commit(root: String, message: String, all: bool) -> Result<()> 
 
 /// `push`, `pull` or `fetch`, with the user's own Git and its own sign-in.
 #[tauri::command]
-pub async fn git_sync(app: AppHandle, root: String, what: git::Sync) -> Result<()> {
-    if app.state::<Arc<Net>>().local_only() {
-        return Err(net::LOCAL_ONLY.into());
-    }
+pub async fn git_sync(root: String, what: git::Sync) -> Result<()> {
     let path = agents::login_path().await;
     git::sync(Path::new(&root), what, path).await
 }
@@ -766,20 +757,13 @@ pub async fn agents_detect(db: State<'_, Db>, versions: bool) -> Result<Vec<agen
 
 /// The latest version of each one asked for: `app`, or an agent that is here.
 #[tauri::command]
-pub async fn versions_latest(app: AppHandle, ids: Vec<String>) -> Result<HashMap<String, String>> {
-    let net = app.state::<Arc<Net>>().inner().clone();
-    if net.local_only() {
-        return Err(net::LOCAL_ONLY.into());
-    }
-    Ok(crate::versions::latest(&net, &ids).await)
+pub async fn versions_latest(ids: Vec<String>) -> Result<HashMap<String, String>> {
+    Ok(crate::versions::latest(&ids).await)
 }
 
 /// How much of each subscription is used. Asks only the ones named, or every one that is installed.
 #[tauri::command]
 pub async fn plans_read(app: AppHandle, ids: Option<Vec<String>>) -> Result<Vec<plans::Plan>> {
-    if app.state::<Arc<Net>>().local_only() {
-        return Err(net::LOCAL_ONLY.into());
-    }
     static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _turn = TURN.lock().await;
     let (chosen, _) = own_agents(&app.state::<Db>());

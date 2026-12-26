@@ -30,6 +30,7 @@ mod term;
 mod test_bridge;
 mod versions;
 mod web_chrome;
+mod window;
 
 use std::sync::Arc;
 
@@ -67,10 +68,7 @@ pub fn run() {
     // disposable profile is meant to run beside the real one, so it does not take part.
     let builder = if paths::profile_dir().is_none() {
         builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            window::bring_up(app);
         }))
     } else {
         builder
@@ -89,8 +87,6 @@ pub fn run() {
                     .kind(MessageDialogKind::Error)
                     .blocking_show();
             })?;
-            let network = Arc::new(net::Net::default());
-            network.set_local_only(db.setting("localOnly").and_then(|v| v.as_bool()).unwrap_or(false));
             let english = match db.setting("language").as_ref().and_then(|v| v.as_str()) {
                 Some("es") => false,
                 Some("auto") => !sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("es")),
@@ -110,13 +106,14 @@ pub fn run() {
             app.manage(Arc::new(term::Terminals::default()));
             app.manage(commands::Fetching::default());
             app.manage(commands::ShownPrompt::default());
-            app.manage(network);
             app.manage(attention);
             app.manage(hooks);
             app.manage(attachments);
             app.manage(db);
             menu::install(app.handle(), english)?;
             notify::start(app.handle());
+            #[cfg(target_os = "macos")]
+            window::ask_before_quitting(app.handle());
 
             let window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .on_navigation(is_app_page)
@@ -141,18 +138,19 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // The window decides: with something running it asks first, and then says `app_quit`.
+            // The page decides: it goes on behind (`window_hide`), or asks and says `app_quit`.
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.emit("menu:action", "app.quit");
+                let _ = window.emit("menu:action", "window.close");
             }
         })
         .on_menu_event(|app, event| {
-            let _ = app.emit("menu:action", event.id().0.as_str());
+            menu::chosen(app, event.id().0.as_str());
         })
         .invoke_handler(tauri::generate_handler![
             menu::set_menu_language,
             web_chrome::paste_into_page,
+            window::window_hide,
             notify::notify_native,
             commands::boot,
             commands::set_setting,
@@ -232,9 +230,11 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("ConsoleFlow could not start");
 
-    app.run(|app, event| {
-        if let tauri::RunEvent::Exit = event {
-            commands::end_all(app);
-        }
+    app.run(|app, event| match event {
+        tauri::RunEvent::Exit => commands::end_all(app),
+        // Its icon in the Dock, or opening it again.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen { .. } => window::bring_up(app),
+        _ => {}
     });
 }

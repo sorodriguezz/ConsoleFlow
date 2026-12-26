@@ -83,6 +83,8 @@ notify-rust = "4"
 webkit2gtk = "3.1"
 
 [target.'cfg(windows)'.dependencies]
+# Where the window goes when it is closed. Not on Linux: it needs a library that may not be there.
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-winrt-notification = "0.7"
 webview2-com = "0.39"
 windows-core = "0.62"

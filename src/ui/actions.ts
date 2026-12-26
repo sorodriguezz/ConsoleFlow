@@ -7,7 +7,7 @@ import { closeInFront, fileInFront, useEditor } from "../state/editor";
 import { isPossible } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
 import {
-  activePane, activeTab, closePane, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, restartPane, restoreLayout, saveLayoutAs,
+  activePane, activeTab, closePane, closeWindow, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, reopenTab, restartPane, saveLayoutAs,
   selectTab, splitPane, stepPane, stepTab, toast, toggleMaximize, useWorkspace, listeners,
 } from "../state/workspace";
 import { terms } from "../term/term";
@@ -18,6 +18,7 @@ export const actionName = (action: Action): string =>
     "app.palette": t("Paleta de comandos", "Command palette"),
     "app.settings": t("Ajustes", "Settings"),
     "app.quit": t("Salir", "Quit"),
+    "window.close": t("Cerrar la ventana", "Close window"),
     "app.about": t("Acerca de ConsoleFlow", "About ConsoleFlow"),
     "tab.new": t("Nueva pestaña", "New tab"),
     "tab.next": t("Pestaña siguiente", "Next tab"),
@@ -30,8 +31,9 @@ export const actionName = (action: Action): string =>
     "pane.previous": t("Panel anterior", "Previous pane"),
     "pane.equalize": t("Igualar el tamaño de los paneles", "Even out the panes"),
     "pane.restart": t("Reiniciar la sesión del panel", "Restart the pane's session"),
-    "layout.restore": t("Restaurar distribución", "Restore layout"),
+    "layout.restore": t("Reabrir la pestaña cerrada", "Reopen closed tab"),
     "layout.save": t("Guardar distribución…", "Save layout…"),
+    "layout.open": t("Distribuciones guardadas…", "Saved layouts…"),
     "view.sidebar": t("Mostrar u ocultar el panel lateral", "Toggle sidebar"),
     "view.inspector": t("Mostrar u ocultar el panel derecho", "Toggle right panel"),
     "view.focus": t("Modo enfoque", "Focus mode"),
@@ -94,6 +96,8 @@ export function perform(action: Action) {
       return openDialog({ type: "about" });
     case "app.quit":
       return void requestQuit();
+    case "window.close":
+      return void closeWindow();
     case "tab.new":
       return void openTab();
     case "tab.next":
@@ -123,7 +127,9 @@ export function perform(action: Action) {
       return void (pane && restartPane(pane.id));
     }
     case "layout.restore":
-      return restoreLayout();
+      return reopenTab();
+    case "layout.open":
+      return openDialog({ type: "layouts" });
     case "layout.save":
       return void saveLayoutAs();
     case "view.sidebar":
@@ -248,4 +254,4 @@ export function installKeys() {
 export const inPalette = () => (Object.keys(ACTIONS) as Action[])
   .filter((action) => action !== "app.palette" && isPossible(action))
   // The ones about the app itself, after the ones about the work.
-  .sort((a, b) => Number(a.startsWith("app.")) - Number(b.startsWith("app.")));
+  .sort((a, b) => Number(/^(app|window)\./.test(a)) - Number(/^(app|window)\./.test(b)));
