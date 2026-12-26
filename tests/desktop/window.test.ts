@@ -184,6 +184,8 @@ describe("the menu of a button", () => {
   it("goes away with the same button, and opens again with it", async () => {
     for (const shown of [1, 0, 1, 0]) {
       await app.click(/^Más acciones de /);
+      await eventually(`${shown} open`, async () => (await menus()) === shown);
+      // And it stays so.
       await sleep(60);
       expect(await menus()).toBe(shown);
     }

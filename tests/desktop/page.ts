@@ -40,7 +40,8 @@ export async function run(app: App, command: string, pane?: string) {
   }
 }
 export async function eventually<T>(what: string, look: () => Promise<T | false | undefined | null>, ms = 8_000): Promise<T> {
-  const end = Date.now() + ms;
+  // The machines of GitHub draw without a graphics card and share their processor.
+  const end = Date.now() + (process.env.CI ? ms * 3 : ms);
   for (;;) {
     const found = await look();
     if (found) return found;

@@ -5,5 +5,5 @@ const windows = process.platform === "win32";
 const include = windows ? ["tests/desktop/{windows,editor}.test.ts"] : ["tests/desktop/**/*.test.ts"];
 const exclude = windows ? [] : ["tests/desktop/windows.test.ts"];
 export default defineConfig({
-  test: { environment: "node", include, exclude, testTimeout: 60_000, hookTimeout: 60_000, maxWorkers: 2 },
+  test: { environment: "node", include, exclude, testTimeout: process.env.CI ? 120_000 : 60_000, hookTimeout: 60_000, maxWorkers: process.env.CI ? 1 : 2 },
 });
