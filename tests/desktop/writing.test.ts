@@ -105,12 +105,13 @@ describe("while a command is written", () => {
         return [...sizes.values()];
       }, await front(app));
     await app.type('ls -la "a b"');
-    await eventually("three colours", async () => (await colors()).length === 3);
-    expect(await colors()).toEqual([2, 3, 5]);
+    // The shell writes it little by little, and each piece is painted as it comes.
+    const painted = (...sizes: number[]) => eventually(`the colours ${sizes}`, async () => (await colors()).join() === sizes.join());
+    await painted(2, 3, 5);
     await clear();
     await app.type("noexiste -a");
     await writes("noexiste -a");
-    expect(await colors()).toEqual([2]);
+    await painted(2);
     await clear();
   });
 
