@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Failure } from "../lib/contracts";
 import { count } from "../lib/format";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
@@ -7,16 +8,24 @@ import { isNewer } from "../lib/version";
 import { terms } from "../term/term";
 import { namesOf } from "./installed";
 import { settings, useSettings } from "./settings";
-import { detectAgents, listeners, openDialog, openTab, toast, useWorkspace } from "./workspace";
+import { detectAgents, listeners, openDialog, openTab, readyToLeave, toast, useWorkspace } from "./workspace";
 
 /** Whether there is a newer version of this app and of the agents that are on this computer. One that is not
- *  here is not asked about. Nothing is downloaded: it is said, and the user decides. */
+ *  here is not asked about. Nothing is downloaded by itself: it is said, and the user decides. */
 
 const DAY = 24 * 3_600_000;
 export const APP = "app";
 export const RELEASES = "https://github.com/sorodriguezz/ConsoleFlow/releases/latest";
 
-export const useVersions = create<{ asking: boolean; problem: string | null }>(() => ({ asking: false, problem: null }));
+type Versions = {
+  asking: boolean;
+  problem: string | null;
+  /** The next version of this app: how much of it has come, which one is already here, and whether it is taking the place of this one. */
+  coming: [number, number] | null;
+  ready: string | null;
+  installing: boolean;
+};
+export const useVersions = create<Versions>(() => ({ asking: false, problem: null, coming: null, ready: null, installing: false }));
 
 /** The newer version of one, or nothing. `installed` is what its program said of itself. */
 export function newerOf(id: string, installed: string | null, s = settings()): string | null {
@@ -41,12 +50,51 @@ export async function checkVersions(): Promise<void> {
     if (fresh.length > 0) {
       const agents = fresh.filter((id) => id !== APP);
       const what = [fresh.includes(APP) && `ConsoleFlow ${latest[APP]}`, agents.length > 0 && namesOf(agents)].filter(Boolean).join(", ");
-      toast(t(`Hay versiones nuevas: ${what}.`, `New ${count(fresh.length, "version")}: ${what}.`), { label: t("Ver", "See"), run: () => openDialog({ type: "settings", section: fresh.includes(APP) ? "general" : "agents" }) });
+      const see = { label: t("Ver", "See"), run: () => openDialog({ type: "settings", section: fresh.includes(APP) ? "general" : "agents" }) };
+      toast(t(`Hay versiones nuevas: ${what}.`, `New ${count(fresh.length, "version")}: ${what}.`), agents.length === 0 && platform.updates ? { label: t("Actualizar", "Update"), run: () => void updateApp() } : see);
     }
   } catch (error) {
     useVersions.setState({ problem: errorText(error) });
   } finally {
     useVersions.setState({ asking: false });
+  }
+}
+
+const failed = ({ code, message }: Partial<Failure>) =>
+  code === "unreachable"
+    ? t("No se pudo descargar. Revisa la conexión y prueba de nuevo.", "It could not be downloaded. Check the connection and try again.")
+    : code === "unpublished"
+      ? t("Todavía no hay un paquete para este equipo.", "There is no package for this computer yet.")
+      : code === "unsigned"
+        ? t("Lo descargado no lleva la firma de ConsoleFlow y no se instaló.", "What was downloaded is not signed by ConsoleFlow and was not installed.")
+        : `${t("No se pudo instalar.", "It could not be installed.")}${message ? ` (${message})` : ""}`;
+
+/** Brings the next version of this app and opens it in the place of this one. With something running it asks first,
+ *  once it is here; whoever says no finds it ready later. */
+export async function updateApp() {
+  const { coming, installing } = useVersions.getState();
+  if (coming || installing) return;
+  // Where it is seen how it goes.
+  openDialog({ type: "settings", section: "general" });
+  useVersions.setState({ problem: null });
+  try {
+    if (!useVersions.getState().ready) {
+      useVersions.setState({ coming: [0, 0] });
+      const ready = await ipc.updateDownload((coming) => useVersions.setState((s) => (s.coming ? { coming } : s)));
+      useVersions.setState({ coming: null, ready });
+    }
+    const go = await readyToLeave(
+      t("¿Actualizar y reiniciar ConsoleFlow?", "Update and restart ConsoleFlow?"),
+      t("Detener y actualizar", "Stop and update"),
+      t("Tus pestañas y carpetas estarán al volver a abrir.", "Your tabs and folders will be there when it opens again."),
+    );
+    if (!go) return;
+    useVersions.setState({ installing: true, ready: null });
+    await ipc.updateInstall();
+  } catch (error) {
+    const problem = failed(error as Failure);
+    useVersions.setState({ problem, coming: null, installing: false });
+    if (useWorkspace.getState().dialog?.type !== "settings") toast(problem);
   }
 }
 

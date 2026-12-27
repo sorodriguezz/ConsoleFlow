@@ -1,6 +1,6 @@
 //! Which is the latest version of this app and of each agent, asked where each one publishes its own.
 //!
-//! Only a public number is read: nothing says who asks, and nothing is downloaded or installed. The page
+//! Only a public number is read: nothing says who asks, and nothing is downloaded or installed here. The page
 //! asks for the programs that are on this computer and for no other.
 
 use std::collections::HashMap;

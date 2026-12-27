@@ -110,6 +110,12 @@ export const ipc = {
     return invoke<C.UsageRow[]>("usage_rows", { read, progress });
   },
   usageForget: () => invoke<void>("usage_forget"),
+  updateDownload: (onProgress: (progress: [number, number]) => void) => {
+    const progress = new Channel<[number, number]>();
+    progress.onmessage = onProgress;
+    return invoke<string>("update_download", { progress });
+  },
+  updateInstall: () => invoke<void>("update_install"),
   versionsLatest: (ids: string[]) => invoke<Record<string, string>>("versions_latest", { ids }),
   agentsDetect: (versions: boolean) => invoke<C.Cli[]>("agents_detect", { versions }),
 };

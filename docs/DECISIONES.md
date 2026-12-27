@@ -65,7 +65,7 @@ puede desaparecer.
 
 ## 8. Una sola puerta a la red
 
-Todo lo que pide la aplicación pasa por `net.rs`. Por su cuenta solo hace dos preguntas, y cada una tiene su interruptor:
+Todo lo que pide la aplicación pasa por `net.rs`, menos su propia actualización (sección 23). Por su cuenta solo hace dos preguntas, y cada una tiene su interruptor:
 si hay otra versión (Ajustes › General) y cuánto queda de una suscripción (Ajustes › Agentes y Git).
 
 Hubo un interruptor, «Solo local», que apagaba las dos y además subir y bajar con Git. Se quitó: no alcanzaba a los comandos
@@ -102,7 +102,6 @@ Lo que sí vuelve, si se pide, es la conversación de un agente (sección 22).
 
 ## 13. Lo que se dejó fuera
 
-- Instalar actualizaciones: se dice que hay una y se abre su página (sección 23). Sin firma, hacerlo solo sería peor.
 - Navegador incorporado, micrófono y monitor de CPU o GPU: vistos en otras terminales, no pedidos.
 
 ## 14. Un fondo y una hoja, y nada repetido
@@ -215,6 +214,13 @@ desde el último Intro, que se enviaba otra vez. Ahora la letra se lee del propi
 
 Una vez al día se lee un número público: el de ConsoleFlow en GitHub y el de cada agente que esté en el equipo, donde lo
 publica (`versions.rs`). De uno que no está no se pregunta. No se envía nada ni se descarga nada. Cada versión se avisa una sola vez.
+
+- **ConsoleFlow se actualiza con un botón** (`updates.rs`), como CodeFlow y GitFlow. Antes solo abría la página de descarga,
+  porque sin certificado de Apple ni de Microsoft no se podía saber de quién era un paquete. Ahora lleva la firma de una clave
+  del proyecto, sobre esa misma versión, y sin ella no se instala.
+- Primero se descarga, sin tocar nada de lo que corre. Después, si hay algo en marcha, pregunta; quien dice que no la encuentra
+  lista más tarde. En Mac, si no se pudo instalar, no se detuvo nada.
+- En Linux no se publica ningún paquete: ahí sigue abriendo la página.
 
 - OpenCode se mira en GitHub: en npm sigue la primera versión, y saldría siempre «nueva» una más vieja.
 - «Actualizar» abre una terminal y ejecuta ahí la orden del propio programa, a la vista.

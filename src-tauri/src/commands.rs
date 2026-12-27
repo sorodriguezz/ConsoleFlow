@@ -50,6 +50,8 @@ pub struct Boot {
     pub started_ms: u64,
     /// Driven by the desktop suite, which may then reach the terminals of the page.
     pub test: bool,
+    /// Whether it can put its next version in its own place.
+    pub updates: bool,
 }
 
 pub fn started() -> std::time::Instant {
@@ -75,6 +77,7 @@ pub async fn boot(db: State<'_, Db>) -> Result<Boot> {
         locale: sys_locale::get_locale(),
         started_ms: started().elapsed().as_millis() as u64,
         test: cfg!(feature = "test-bridge"),
+        updates: crate::updates::enabled(),
     })
 }
 

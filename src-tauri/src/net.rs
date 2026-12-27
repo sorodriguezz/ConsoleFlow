@@ -1,5 +1,5 @@
-//! The only door to the network. Every request this app makes goes through [`client`]. What a command, an
-//! agent's program or the user's own Git does with the network is theirs.
+//! The only door to the network. Every request this app makes goes through [`client`], but for its own next
+//! version (`updates.rs`). What a command, an agent's program or the user's own Git does with the network is theirs.
 
 use std::net::IpAddr;
 use std::time::Duration;

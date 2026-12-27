@@ -36,6 +36,17 @@ pnpm linux arm64                                                  # paquetes de 
 Para publicar, sube a `main` con una versión nueva en `package.json` y la misma en `src-tauri/Cargo.toml` (una prueba lo comprueba): GitHub verifica, compila los cuatro instaladores y los
 publica, solo si todo pasa. Los de Linux salen al lanzar `build.yml` a mano. Para que el sistema no pregunte hacen falta una cuenta de Apple Developer (firma y notarización) y un certificado de firma en Windows.
 
+### La clave de las actualizaciones
+
+Una aplicación instalada solo acepta una versión firmada con esta clave. La mitad pública está en `src-tauri/tauri.conf.json`;
+la privada, en `~/.tauri/consoleflow.key`, fuera del proyecto y sin contraseña.
+
+- **Guarda una copia en un lugar seguro.** Si se pierde, las que ya están instaladas no aceptarán ninguna versión más y habrá que
+  instalarla a mano.
+- **No la subas al repositorio.** Quien la tenga puede publicar versiones que la aplicación aceptaría.
+
+GitHub la necesita como el secreto `TAURI_SIGNING_PRIVATE_KEY`. Sin él, «Publicar» se detiene antes de compilar y lo dice.
+
 ### Medir
 
 ```sh

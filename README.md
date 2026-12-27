@@ -62,7 +62,8 @@ su ✕ la quitas también del mensaje. No se envía nada hasta que tú pulsas In
 ![Una captura adjunta al mensaje para un agente](docs/img/adjuntar-claro.png)
 
 **Te dice cuándo hay algo nuevo.** Una vez al día mira si salió otra versión de ConsoleFlow o de los agentes que tengas
-instalados, y solo de esos. No instala nada por su cuenta: tú pulsas «Descargar» o «Actualizar». Se apaga en Ajustes → General.
+instalados, y solo de esos. Con «Actualizar», ConsoleFlow se descarga, se instala y vuelve a abrirse; si hay algo en marcha,
+pregunta antes. Sin que lo pulses no instala nada. Se apaga en Ajustes → General.
 
 **Cierra la ventana y todo sigue.** Las terminales y los agentes continúan en segundo plano, y te avisa si uno te necesita.
 En Mac vuelves desde el Dock; en Windows, desde el icono junto al reloj. En Linux la ventana se minimiza. Si prefieres

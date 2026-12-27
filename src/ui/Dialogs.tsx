@@ -4,11 +4,11 @@ import { bytes } from "../lib/format";
 import { filter } from "../lib/fuzzy";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
-import { shortPath } from "../lib/platform";
+import { platform, shortPath } from "../lib/platform";
 import { useGiven } from "../state/given";
 import { hasGit } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
-import { newerApp, newerOf, RELEASES } from "../state/versions";
+import { newerApp, newerOf, RELEASES, updateApp } from "../state/versions";
 import {
   activePane, activeProject, busyAgents, type Dialog, detectAgents, focusPane, openDialog, openSaved, openTab, paneTitle, rootOf, splitPane, takesTask, toast, useWorkspace,
 } from "../state/workspace";
@@ -408,7 +408,7 @@ function About() {
       onClose={close}
       footer={
         <>
-          {newer && <Button onClick={() => void ipc.openExternal(RELEASES)}>{t(`Descargar ${newer}`, `Download ${newer}`)}</Button>}
+          {newer && (platform.updates ? <Button onClick={() => void updateApp()}>{t(`Actualizar a ${newer}`, `Update to ${newer}`)}</Button> : <Button onClick={() => void ipc.openExternal(RELEASES)}>{t(`Descargar ${newer}`, `Download ${newer}`)}</Button>)}
           <Button kind="main" onClick={close}>{t("Cerrar", "Close")}</Button>
         </>
       }

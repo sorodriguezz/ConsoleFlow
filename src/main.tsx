@@ -31,7 +31,7 @@ import { textMenu } from "./ui/Menu";
 
 async function start() {
   const boot = await ipc.boot();
-  Object.assign(platform, { os: boot.os, arch: boot.arch, home: boot.home, version: boot.version });
+  Object.assign(platform, { os: boot.os, arch: boot.arch, home: boot.home, version: boot.version, updates: boot.updates });
   document.documentElement.dataset.os = boot.os;
   loadSettings(boot.settings, boot.locale);
   const dark = window.matchMedia("(prefers-color-scheme: dark)");

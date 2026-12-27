@@ -193,6 +193,7 @@ export interface Boot {
   locale: string | null;
   startedMs: number;
   test: boolean;
+  updates: boolean;
 }
 /** `prompt.rs` */
 export interface Paint {

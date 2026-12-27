@@ -6,7 +6,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | | Paquetes |
 |---|---|
 | Interfaz (npm) | 68 |
-| Aplicación (crates, uniendo los seis destinos) | 431 |
+| Aplicación (crates, uniendo los seis destinos) | 448 |
 
 ## Licencias de la interfaz
 
@@ -23,12 +23,12 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 
 | Licencia | Paquetes |
 |---|---|
-| MIT OR Apache-2.0 | 180 |
-| MIT | 113 |
-| Apache-2.0 OR MIT | 46 |
+| MIT OR Apache-2.0 | 190 |
+| MIT | 115 |
+| Apache-2.0 OR MIT | 48 |
 | Unicode-3.0 | 18 |
-| Zlib OR Apache-2.0 OR MIT | 13 |
-| MIT/Apache-2.0 | 12 |
+| Zlib OR Apache-2.0 OR MIT | 14 |
+| MIT/Apache-2.0 | 13 |
 | Unlicense OR MIT | 7 |
 | MPL-2.0 | 5 |
 | Apache-2.0 | 3 |
@@ -39,6 +39,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | MIT OR Apache-2.0 OR Zlib | 3 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 2 |
 | BSD-3-Clause OR Apache-2.0 | 2 |
+| CC0-1.0 OR MIT-0 OR Apache-2.0 | 2 |
 | MIT OR Zlib OR Apache-2.0 | 2 |
 | Unlicense/MIT | 2 |
 | Zlib | 2 |
@@ -50,7 +51,6 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | BSD-2-Clause OR Apache-2.0 | 1 |
 | BSD-3-Clause AND MIT | 1 |
 | BSD-3-Clause/MIT | 1 |
-| CC0-1.0 OR MIT-0 OR Apache-2.0 | 1 |
 
 Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
@@ -58,7 +58,7 @@ Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
 Interfaz: @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/jetbrains-mono, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
 
-Solo macOS: 28 crates. Solo Windows: 39. Solo Linux: 83.
+Solo macOS: 32 crates. Solo Windows: 45. Solo Linux: 82.
 
 ## Dibujos
 

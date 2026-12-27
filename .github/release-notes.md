@@ -8,4 +8,5 @@
 Todavía no lleva firma de Apple ni de Microsoft, así que el sistema pregunta la primera vez. En Mac: **Ajustes del
 Sistema → Privacidad y seguridad → Abrir igualmente**. En Windows: **Más información → Ejecutar de todas formas**.
 
-No se actualiza sola: para tener una versión nueva hay que descargarla.
+Desde la 0.1.4 se actualiza con un botón: **Ajustes → General → Actualizar**. Si tienes una anterior, instala esta a mano.
+Los `.app.tar.gz` y `latest.json` son para eso: no hace falta descargarlos.

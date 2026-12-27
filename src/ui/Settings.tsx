@@ -10,7 +10,7 @@ import { ACCENTS, accentOf, exportTheme, importTheme, type Theme } from "../lib/
 import { hasLogs, hasMeter, isPossible, LOGGED, namesOf } from "../state/installed";
 import { installGit, lookForGit, removeGit, useGitTool } from "../state/git";
 import { DEFAULTS, type Settings as Values, themeOf, tryTheme, useSettings } from "../state/settings";
-import { canUpdate, checkVersions, newerApp, newerOf, RELEASES, updateAgent, useVersions } from "../state/versions";
+import { canUpdate, checkVersions, newerApp, newerOf, RELEASES, updateAgent, updateApp, useVersions } from "../state/versions";
 import { activeProject, confirm, detectAgents, openDialog, profiles, setPrefs, toast, useWorkspace } from "../state/workspace";
 import { actionName } from "./actions";
 import { Button, Field, Group, IconButton, Item, Modal, Segmented, Switch } from "./bits";
@@ -175,29 +175,50 @@ function General() {
 /** Of this app, and when it was last asked about it and about the agents. */
 function Versions() {
   const [values, set] = useValues();
-  const { asking, problem } = useVersions();
+  const { asking, problem, coming, ready, installing } = useVersions();
   const newer = newerApp(values);
   const { at } = values.versions;
   const when = new Date(at).toLocaleString(lang(), { dateStyle: "medium", timeStyle: "short" });
-  const said = asking
-    ? t("Preguntando…", "Asking…")
-    : (problem ??
+  const said = installing
+    ? t("Instalando. ConsoleFlow se cerrará y volverá a abrirse.", "Installing. ConsoleFlow will close and open again.")
+    : coming
+      ? t("Descargando la versión nueva…", "Downloading the new version…")
+      : asking
+        ? t("Preguntando…", "Asking…")
+        : (problem ??
       (newer ? t(`Hay una versión nueva: ${newer}.`, `There is a new version: ${newer}.`) : at ? t(`Es la última. Se miró el ${when}.`, `It is the latest. Checked on ${when}.`) : t("Todavía no se ha preguntado.", "Not asked yet.")));
   return (
     <Group title={t("Versiones", "Versions")}>
       <Item label={`ConsoleFlow ${platform.version}`} note={said}>
-        <Button disabled={asking} onClick={() => void checkVersions()}>
-          {t("Buscar ahora", "Check now")}
-        </Button>
-        {newer && (
-          <Button kind="main" onClick={() => void ipc.openExternal(RELEASES)}>
-            {t("Descargar", "Download")}
-          </Button>
+        {coming ? (
+          <>
+            <progress max={coming[1] || 1} value={coming[0]} aria-label={t("Descarga", "Download")} />
+            <small className="count">{`${bytes(coming[0])} / ${bytes(coming[1])}`}</small>
+          </>
+        ) : (
+          !installing && (
+            <>
+              <Button disabled={asking} onClick={() => void checkVersions()}>
+                {t("Buscar ahora", "Check now")}
+              </Button>
+              {/* By hand, where it does not replace itself and for when it could not. */}
+              {newer && (!platform.updates || problem) && (
+                <Button kind={platform.updates ? "plain" : "main"} onClick={() => void ipc.openExternal(RELEASES)}>
+                  {t("Descargar", "Download")}
+                </Button>
+              )}
+              {newer && platform.updates && (
+                <Button kind="main" onClick={() => void updateApp()}>
+                  {ready ? t("Reiniciar y actualizar", "Restart and update") : t(`Actualizar a ${newer}`, `Update to ${newer}`)}
+                </Button>
+              )}
+            </>
+          )
         )}
       </Item>
       <Switch
         label={t("Buscar versiones nuevas", "Check for new versions")}
-        note={t("Una vez al día, de ConsoleFlow y de los agentes que tengas. No envía datos ni instala nada.", "Once a day, of ConsoleFlow and of the agents you have. It sends no data and installs nothing.")}
+        note={t("Una vez al día, de ConsoleFlow y de los agentes que tengas. No envía datos ni instala nada por su cuenta.", "Once a day, of ConsoleFlow and of the agents you have. It sends no data and installs nothing by itself.")}
         checked={values.checkVersions}
         onChange={(on) => set("checkVersions", on)}
       />

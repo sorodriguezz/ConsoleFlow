@@ -56,12 +56,20 @@ const take = (folder, extension) => {
   if (!file) throw new Error(`Falta el paquete ${extension} en ${dir}`);
   const to = `${name}${folder === "nsis" ? "-setup" : ""}${extension}`;
   keep(join(dir, file), to);
+  // What an installed one updates itself with is signed, when that was asked for (`tauri.release.json`).
+  if (existsSync(join(dir, `${file}.sig`))) copyFileSync(join(dir, `${file}.sig`), join(out, `${to}.sig`));
   if (folder === "nsis") console.log(`instalador NSIS: ${architecture(join(out, to))} (el instalador siempre es x86; lo que instala es ${arch})`);
 };
 if (os === "macos") {
   take("dmg", ".dmg");
-  execFileSync("tar", ["-czf", join(out, `${name}.app.tar.gz`), "-C", join(bundle, "macos"), "ConsoleFlow.app"]);
-  made.push(`${name}.app.tar.gz`);
+  const signed = join(bundle, "macos/ConsoleFlow.app.tar.gz");
+  if (existsSync(`${signed}.sig`)) {
+    keep(signed, `${name}.app.tar.gz`);
+    copyFileSync(`${signed}.sig`, join(out, `${name}.app.tar.gz.sig`));
+  } else {
+    execFileSync("tar", ["-czf", join(out, `${name}.app.tar.gz`), "-C", join(bundle, "macos"), "ConsoleFlow.app"]);
+    made.push(`${name}.app.tar.gz`);
+  }
 }
 if (os === "windows") take("nsis", ".exe");
 if (os === "linux") {

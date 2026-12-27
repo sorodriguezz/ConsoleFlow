@@ -32,6 +32,12 @@ Con un agente trabajando, cierra la ventana.
 2. En Mac, reinicia el equipo con algo en marcha: no debe quedarse esperando por ConsoleFlow.
 3. En Windows: aparece el icono junto al reloj. Un clic abre la ventana y el icono se va; con el botón derecho, «Salir» pregunta.
 
+## Actualizar
+
+Con la versión anterior instalada y otra publicada: Ajustes → General → «Actualizar». Hazlo con un agente trabajando (pregunta)
+y sin nada (no pregunta). Debe cerrarse, volver a abrirse sola con la versión nueva y traer tus pestañas. En Mac no debe
+preguntar si quieres abrirla; en Windows se ve la barra del instalador y nada más.
+
 ## En Windows y en un Mac con Intel
 
 Instala el paquete, abre, escribe un comando, divide, cierra, vuelve a abrir. En Windows con PowerShell 7, Windows

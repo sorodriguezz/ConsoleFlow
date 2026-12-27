@@ -28,6 +28,7 @@ mod shells;
 mod term;
 #[cfg(feature = "test-bridge")]
 mod test_bridge;
+mod updates;
 mod versions;
 mod web_chrome;
 mod window;
@@ -77,6 +78,7 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             attach::clean();
             let db = db::Db::open(&paths::database()).inspect_err(|error| {
@@ -106,6 +108,7 @@ pub fn run() {
             app.manage(Arc::new(term::Terminals::default()));
             app.manage(commands::Fetching::default());
             app.manage(commands::ShownPrompt::default());
+            app.manage(updates::Downloaded::default());
             app.manage(attention);
             app.manage(hooks);
             app.manage(attachments);
@@ -223,6 +226,8 @@ pub fn run() {
             commands::notices_clear,
             commands::agents_detect,
             commands::versions_latest,
+            updates::update_download,
+            updates::update_install,
             commands::plans_read,
             commands::usage_rows,
             commands::usage_forget,

@@ -1,11 +1,14 @@
 name: Paquetes por plataforma
 
-# Deja los paquetes como artefactos de la ejecución; no publica nada ni usa certificados. A mano, los de los seis
+# Deja los paquetes como artefactos de la ejecución; no publica nada ni usa certificados. Los de «Publicar» llevan además
+# la firma con la que una aplicación instalada los acepta para actualizarse (docs/DESARROLLO.md). A mano, los de los seis
 # destinos; o desde «Publicar», que solo usa los de macOS y Windows.
 on:
   workflow_call:
     inputs:
       release: { type: boolean, required: true }
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: { required: true }
   workflow_dispatch:
 
 permissions:
@@ -62,10 +65,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Empaquetar
         shell: bash
+        env:
+          SIGNED: ${{ inputs.release && '--config src-tauri/tauri.release.json' || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.release && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           case "$RUNNER_OS" in
-            macOS) scripts/build-mac.sh ${{ matrix.target }} --bundles app,dmg ;;
-            Windows) pnpm tauri build --target ${{ matrix.target }} --bundles nsis ;;
+            macOS) scripts/build-mac.sh ${{ matrix.target }} --bundles app,dmg $SIGNED ;;
+            Windows) pnpm tauri build --target ${{ matrix.target }} --bundles nsis $SIGNED ;;
             Linux) pnpm tauri build --target ${{ matrix.target }} --bundles deb,appimage ;;
           esac
       # Lee la arquitectura del propio ejecutable y falla si no es la del destino.

@@ -587,20 +587,19 @@ export async function startWorkspace(layouts: [string, string, unknown][]) {
   for (const id of Object.keys(get().panes)) void refreshGit(id);
 }
 
-export async function requestQuit() {
-  if (!(await listeners.leaving())) return;
-  const running = await atWork(Object.keys(get().panes));
-  if (running.length > 0) {
-    const yes = await confirm({
-      title: t("¿Salir de ConsoleFlow?", "Quit ConsoleFlow?"),
-      body: t(`Se detendrá: ${[...new Set(running)].join(", ")}.`, `This will stop: ${[...new Set(running)].join(", ")}.`),
-      action: t("Salir y detener", "Quit and stop"),
-      danger: true,
-    });
-    if (!yes) return;
+/** Everything is about to end: false when somebody would rather stay. After it, what there is is saved. */
+export async function readyToLeave(title: string, action: string, after = ""): Promise<boolean> {
+  if (!(await listeners.leaving())) return false;
+  const running = [...new Set(await atWork(Object.keys(get().panes)))].join(", ");
+  if (running) {
+    const body = [t(`Se detendrá: ${running}.`, `This will stop: ${running}.`), after].filter(Boolean).join(" ");
+    if (!(await confirm({ title, body, action, danger: true }))) return false;
   }
   await Promise.all([saveNow(), flushSettings()]).catch(() => {});
-  await ipc.quit();
+  return true;
+}
+export async function requestQuit() {
+  if (await readyToLeave(t("¿Salir de ConsoleFlow?", "Quit ConsoleFlow?"), t("Salir y detener", "Quit and stop"))) await ipc.quit();
 }
 
 /** The window goes; what runs in it stays, and is there on coming back. Nothing is asked: nothing is lost. */

@@ -26,6 +26,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: plan
         run: node scripts/release.mjs
+        env:
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
 
   verify:
     name: Verificación
@@ -38,6 +40,8 @@ jobs:
     uses: ./.github/workflows/build.yml
     with:
       release: true
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
 
   publish:
     name: Publicar
@@ -56,14 +60,17 @@ jobs:
         with:
           pattern: ConsoleFlow-*
           path: packages
-      - name: Reunir los instaladores y comprobar sus sumas
+      - name: Reunir los paquetes, comprobar sus sumas y escribir latest.json
         run: |
           mkdir out
-          find packages -type f \( -name '*.dmg' -o -name '*-setup.exe' \) -exec mv -t out {} +
-          find packages -name SHA256SUMS -exec cat {} + | grep -E '\.dmg$|-setup\.exe$' | sort -k 2 > out/SHA256SUMS
-          cd out
-          sha256sum --check --strict SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" = 4 ]
+          find packages -name SHA256SUMS -exec cat {} + | sort -k 2 > out/SHA256SUMS
+          find packages -type f ! -name SHA256SUMS -exec mv -t out {} +
+          (cd out && sha256sum --check --strict SHA256SUMS)
+          # Cuatro instaladores, y la aplicación sola de cada Mac, con la que se actualiza.
+          [ "$(wc -l < out/SHA256SUMS)" = 6 ]
+          node scripts/manifest.mjs "$TAG" "$GITHUB_REPOSITORY" out
+          rm out/*.sig
+          ls -l out
       - name: Publicar la versión
         run: >-
           gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest

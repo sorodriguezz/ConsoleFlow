@@ -80,5 +80,17 @@
         ]
       }
     }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": [
+        "https://github.com/sorodriguezz/ConsoleFlow/releases/latest/download/latest.json"
+      ],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDAwRkUxNTJDNzcwNDM1RUUKUldUdU5RUjNMQlgrQUIvcjBBU21SWXpxdi9TUmFWVnUzOWl2WTh6eVpVQkl1bHI2VnkwNWRYS0YK",
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

@@ -19,5 +19,8 @@ const published = [...refs.matchAll(/refs\/tags\/v(\d+\.\d+\.\d+)$/gm)].map((mat
 const later = published.find((one) => newer(one, version));
 if (later) throw new Error(`Ya se publicó la ${later}: la ${version} no puede ser la siguiente`);
 const publish = !published.includes(version);
+if (publish && process.env.GITHUB_OUTPUT && process.env.HAS_KEY !== "true") {
+  throw new Error("Falta el secreto TAURI_SIGNING_PRIVATE_KEY: sin él, quien ya la tiene no podría actualizarse (docs/DESARROLLO.md)");
+}
 if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tag=v${version}\npublish=${publish}\n`);
 console.log(publish ? `v${version}: se compila y se publica` : `v${version}: ya está publicada`);
