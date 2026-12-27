@@ -155,7 +155,8 @@ it("without the connection nothing is lost, and it is saved when it is back", as
   await saveKey();
   await said("No se pudo llegar al servidor. No se perdió nada");
   await app.click("Reconectar", { within: ".pane .ended" });
-  await app.shows("clave:", pane);
+  // What the one before said is on the screen until the new one begins, and is what this waits for too.
+  await eventually("the question of the new one", async () => /^clave: *$/.test((await app.screen(pane)).trim()));
   await app.type("x\r", pane);
   await app.shows("remoto$", pane);
   await eventually("it there", async () => (await saveKey(), readFileSync(join(shop, "LEEME.md"), "utf8").includes("Tarde. ")));
