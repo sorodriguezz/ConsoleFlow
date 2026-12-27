@@ -159,6 +159,8 @@ it("without the connection nothing is lost, and it is saved when it is back", as
   await eventually("the question of the new one", async () => /^clave: *$/.test((await app.screen(pane)).trim()));
   await app.type("x\r", pane);
   await app.shows("remoto$", pane);
+  // The keyboard went to the terminal, where Ctrl+S is of its program: only ⌘S saves from there.
+  await app.eval(() => document.querySelector<HTMLElement>(".cm-content")!.focus());
   await eventually("it there", async () => (await saveKey(), readFileSync(join(shop, "LEEME.md"), "utf8").includes("Tarde. ")));
 });
 
