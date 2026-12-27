@@ -323,12 +323,20 @@ describe("Git, at the right", () => {
     expect(await app.eval(() => document.querySelector(".review span")?.textContent)).toBe("1 comentario");
     await app.type("pegar\r", agent);
     await app.shows("listo", agent);
+    await app.eval((id) => {
+      const { ipc } = window.__cf;
+      const own = ipc.termWrite;
+      const all: string[] = ((window as unknown as { __given: string[] }).__given = []);
+      ipc.termWrite = (to: string, data: string) => (to === id && all.push(data), own(to, data));
+    }, agent);
     await app.click("Pasar al agente", { within: ".review" });
     await app.shows(/src\/pago\.ts:2/, agent);
     await app.shows("Esto sobra", agent);
     await app.until("nothing left to say", () => document.querySelector(".review") === null);
-    // The turn it would have begun, had it been sent.
-    expect(await app.eval((id) => window.__cf.workspace.getState().statuses[id]?.task ?? "", agent)).not.toContain("Revisé");
+    // What the terminal was given: all of it as one paste, and no Enter after. The agent of the suite reads by lines,
+    // and takes each one for sent whether it was or not.
+    const given = await app.eval(() => (window as unknown as { __given: string[] }).__given.join(""));
+    expect(given).toMatch(/^\x1b\[200~Revisé[^\x1b]*Esto sobra[^\x1b]*\x1b\[201~$/);
     git("checkout", "-q", "--", ".");
     await app.type("\u0015", agent);
   });

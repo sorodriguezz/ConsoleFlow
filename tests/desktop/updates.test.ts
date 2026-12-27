@@ -71,7 +71,7 @@ describe.skipIf(process.platform === "linux")("the next version", () => {
     [signed.good, signed.stranger, signed.older] = await Promise.all([sign("ours", "99.0.0"), sign("theirs", "99.0.0"), sign("ours", "0.0.1")]);
     server = createServer(async (request, response) => {
       asked.push(request.url!);
-      if (request.url === "/app") return void response.end('{"tag_name":"v99.0.0"}');
+      if (request.url === "/app") return void response.writeHead(302, { location: "https://github.com/a/b/releases/tag/v99.0.0" }).end();
       if (request.url === "/package") {
         await hold;
         return void response.writeHead(200, { "content-length": bytes.length }).end(bytes);

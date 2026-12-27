@@ -15,7 +15,8 @@ pub const APP: &str = "app";
 enum Says {
     /// `{ "version": "1.2.3" }`, as the npm registry.
     Npm,
-    /// `{ "tag_name": "v1.2.3" }`, as GitHub.
+    /// Where it sends to: `…/releases/tag/v1.2.3`. The API of GitHub says it too, but answers sixty times an hour to
+    /// everybody behind one address, and any other program there uses them up.
     GitHub,
     /// A sentence with the number in it.
     Words,
@@ -25,11 +26,11 @@ enum Says {
 /// asks is a sentence, and its list of releases is behind it.
 fn source(id: &str) -> Option<(&'static str, Says)> {
     Some(match id {
-        APP => ("https://api.github.com/repos/sorodriguezz/ConsoleFlow/releases/latest", Says::GitHub),
+        APP => ("https://github.com/sorodriguezz/ConsoleFlow/releases/latest", Says::GitHub),
         "claude" => ("https://registry.npmjs.org/@anthropic-ai/claude-code/latest", Says::Npm),
         "codex" => ("https://registry.npmjs.org/@openai/codex/latest", Says::Npm),
         "gemini" => ("https://registry.npmjs.org/@google/gemini-cli/latest", Says::Npm),
-        "opencode" => ("https://api.github.com/repos/anomalyco/opencode/releases/latest", Says::GitHub),
+        "opencode" => ("https://github.com/anomalyco/opencode/releases/latest", Says::GitHub),
         "agy" => ("https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/", Says::Words),
         _ => return None,
     })
@@ -53,7 +54,7 @@ fn read(says: &Says, body: &str) -> Option<String> {
     };
     match says {
         Says::Npm => field("version"),
-        Says::GitHub => field("tag_name"),
+        Says::GitHub => number(body.split_once("/releases/tag/")?.1),
         Says::Words => number(body),
     }
 }
@@ -70,6 +71,10 @@ async fn ask(id: &str) -> Option<String> {
     };
     let url = net::parse(address).ok()?;
     let mut answer = net::client(&url).ok()?.get(url).timeout(Duration::from_secs(15)).send().await.ok()?;
+    if matches!(says, Says::GitHub) {
+        // The client goes nowhere it is sent to, and here being sent is the answer.
+        return read(&says, answer.headers().get("location")?.to_str().ok()?);
+    }
     if !answer.status().is_success() {
         return None;
     }
@@ -96,10 +101,16 @@ mod tests {
     #[test]
     fn reads_what_each_one_answers() {
         assert_eq!(read(&Says::Npm, r#"{"name":"x","version":"2.1.358"}"#).as_deref(), Some("2.1.358"));
-        assert_eq!(read(&Says::GitHub, r#"{"tag_name":"v0.1.2"}"#).as_deref(), Some("0.1.2"));
+        assert_eq!(read(&Says::GitHub, "https://github.com/a/b2.0/releases/tag/v0.1.2").as_deref(), Some("0.1.2"));
         let words = "Antigravity CLI auto updater is running! Stable Version: 1.6.4. Rolled out to 100%";
         assert_eq!(read(&Says::Words, words).as_deref(), Some("1.6.4"));
-        for bad in ["", "<html>404</html>", r#"{"message":"rate limit"}"#, r#"{"version":7}"#] {
+        for bad in [
+            "",
+            "https://github.com/a/b2.0/releases",
+            "<html>404</html>",
+            r#"{"message":"rate limit"}"#,
+            r#"{"version":7}"#,
+        ] {
             assert!(read(&Says::Npm, bad).is_none() && read(&Says::GitHub, bad).is_none(), "{bad}");
         }
         assert!(read(&Says::Words, "All good, 100% of it.").is_none());

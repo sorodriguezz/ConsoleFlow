@@ -112,9 +112,11 @@ describe("when one is installed", () => {
 describe("new versions", () => {
   it("are asked only of what is here, and told once", async () => {
     const asked: string[] = [];
+    let silent = true;
     const server = createServer((request, response) => {
       asked.push(request.url!);
-      const latest: Record<string, string> = { "/app": '{"tag_name":"v99.0.0"}', "/claude": '{"version":"1.2.4"}', "/codex": '{"version":"1.2.3"}' };
+      if (request.url === "/app") return void (silent ? response.writeHead(403) : response.writeHead(302, { location: "https://github.com/a/b/releases/tag/v99.0.0" })).end();
+      const latest: Record<string, string> = { "/claude": '{"version":"1.2.4"}', "/codex": '{"version":"1.2.3"}' };
       response.end(latest[request.url!] ?? "nada");
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
@@ -124,6 +126,13 @@ describe("new versions", () => {
       await set(other, "agentPaths", { ...NONE, claude: program("claude-nuevo"), codex: program("codex-nuevo") });
       await other.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "general" } }));
       expect(asked).toEqual([]);
+      // The agents answer and the app's does not: that it is the last one is not known.
+      await other.click("Buscar ahora");
+      await other.until("that it is not known", () => document.body.innerText.includes("No se pudo saber si hay una versión nueva"));
+      expect(await other.eval(() => document.body.innerText.includes("Es la última"))).toBe(false);
+      await other.eval(() => { const s = window.__cf.settings.getState(); s.set("versions", { at: 0, latest: {}, told: {} }); window.__cf.workspace.setState({ toasts: [] }); });
+      asked.length = 0;
+      silent = false;
       await other.click("Buscar ahora");
       await other.until("the one of the app", () => document.body.innerText.includes("Hay una versión nueva: 99.0.0"));
       expect(asked.sort()).toEqual(["/app", "/claude", "/codex"]);

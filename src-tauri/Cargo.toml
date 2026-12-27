@@ -1,6 +1,6 @@
 [package]
 name = "consoleflow"
-version = "0.1.5"
+version = "0.1.6"
 description = "ConsoleFlow — a terminal for people who work with agents"
 edition = "2021"
 license = "MIT"

@@ -39,8 +39,11 @@ export async function checkVersions(): Promise<void> {
   useVersions.setState({ asking: true, problem: null });
   try {
     const here = (await detectAgents()).filter((cli) => cli.path && !cli.custom);
-    const latest = await ipc.versionsLatest([APP, ...here.map((cli) => cli.id)]);
-    if (Object.keys(latest).length === 0) throw t("Nadie respondió. Revisa la conexión.", "Nobody answered. Check the connection.");
+    const answered = await ipc.versionsLatest([APP, ...here.map((cli) => cli.id)]);
+    if (Object.keys(answered).length === 0) throw t("Nadie respondió. Revisa la conexión.", "Nobody answered. Check the connection.");
+    // What was known of one that does not answer is still true. And that this is the last one is not said without knowing it.
+    const latest = { ...settings().versions.latest, ...answered };
+    if (!answered[APP] && !isNewer(latest[APP] ?? "", platform.version)) useVersions.setState({ problem: t("No se pudo saber si hay una versión nueva de ConsoleFlow. Prueba más tarde.", "Whether there is a new version of ConsoleFlow could not be known. Try later.") });
     const { told } = settings().versions;
     const installed: [string, string | null][] = [[APP, platform.version], ...here.map((cli): [string, string | null] => [cli.id, cli.version])];
     const news = installed.filter(([id, version]) => latest[id] && isNewer(latest[id], version)).map(([id]) => id);
