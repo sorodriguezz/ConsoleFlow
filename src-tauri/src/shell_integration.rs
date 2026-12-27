@@ -15,12 +15,13 @@
 //! | sequence                         | when                                                       |
 //! |----------------------------------|------------------------------------------------------------|
 //! | `133;A`                          | right before every prompt is drawn                         |
+//! | `133;B`                          | the end of the prompt, as its last part: typing starts     |
 //! | `633;E;<base64 of UTF-8 line>`   | optional, right before `C`: the command line about to run   |
 //! | `133;C`                          | the command's output starts                                |
 //! | `133;D;<exit code>`              | a command finished — only when one really ran              |
 //! | `7;file://<host><absolute path>` | the working directory, every prompt                         |
 //!
-//! Per prompt the order is `D` (when a command ran) → `7` → `A`. Paths percent-encode `%`, space,
+//! Per prompt the order is `D` (when a command ran) → `7` → `A` → the prompt → `B`. Paths percent-encode `%`, space,
 //! `#` and `?`; a Windows path is `file:///C:/Users/x` — empty host, forward slashes, drive letter.
 //!
 //! ## How the script gets in — without touching a dotfile
@@ -417,6 +418,10 @@ mod tests {
                 .filter_map(|chunk| chunk.split('\x07').next())
                 .filter(|m| m.starts_with("133;") || m.starts_with("7;") || m.starts_with("633;"))
                 .collect();
+            // Where typing starts is said inside the prompt, as many times as it is drawn.
+            let typed = marks.iter().position(|m| *m == "133;B").expect("no mark at the end of the prompt");
+            assert!(marks[..typed].contains(&"133;A"), "{shell}: B before A: {marks:?}");
+            let marks: Vec<&str> = marks.into_iter().filter(|m| *m != "133;B").collect();
             let first_a = marks.iter().position(|m| *m == "133;A").expect("no prompt mark");
             assert!(marks[first_a - 1].starts_with("7;file://"), "{shell}: cwd before A: {marks:?}");
             assert!(!marks[..first_a].iter().any(|m| m.starts_with("133;D")), "{shell}: D before the first prompt");

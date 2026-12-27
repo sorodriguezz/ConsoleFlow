@@ -177,6 +177,28 @@ describe("the files, at the right", () => {
   });
 });
 
+describe("what is written in the files", () => {
+  const hits = () => app.eval(() => [...document.querySelectorAll<HTMLElement>(".hits .hit")].map((one) => `${one.title} ${one.querySelector("mark")?.textContent}`));
+  it("is found in all of them, and opens at its line", async () => {
+    mkdirSync(join(root, "lib"));
+    writeFileSync(join(root, "lib", "iva.ts"), "// el impuesto\nexport const Iva = 0.19;\nconst otro = iva;\n");
+    writeFileSync(join(root, "lib", "otro.ts"), "calcula(iva)\n");
+    await perform(app, "file.search");
+    await app.fill(".find-file", "iva");
+    await eventually("the three", async () => String(await hits()) === "lib/iva.ts:2 Iva,lib/iva.ts:3 iva,lib/otro.ts:1 iva");
+    await app.fill(".find-file", "Iva");
+    await eventually("only the one with its capital", async () => String(await hits()) === "lib/iva.ts:2 Iva");
+    await app.click(/Iva = 0\.19/, { within: ".hits" });
+    await app.until("the file", () => document.querySelector(".cm-content")?.textContent?.includes("el impuesto") ?? false);
+    await app.fill(".find-file", "no está en ninguno");
+    await app.until("that there is none", () => document.querySelector(".hits .empty")?.textContent?.startsWith("Ningún archivo") ?? false);
+    await perform(app, "file.find");
+    await app.fill(".find-file", "");
+    await app.until("the tree again", () => document.querySelector<HTMLElement>(".tree")?.offsetHeight !== 0);
+    rmSync(join(root, "lib"), { recursive: true });
+  });
+});
+
 describe("notices, at the right", () => {
   it("the past ones are deleted one by one or all together, and a request is not", async () => {
     const id = await front(app);
@@ -309,6 +331,38 @@ describe("Git, at the right", () => {
     expect(await app.eval((id) => window.__cf.workspace.getState().statuses[id]?.task ?? "", agent)).not.toContain("Revisé");
     git("checkout", "-q", "--", ".");
     await app.type("\u0015", agent);
+  });
+
+  it("the history tells what each commit did, of everything or of one file", async () => {
+    const subjects = () => app.eval(() => [...document.querySelectorAll(".commit > .name")].map((one) => one.textContent));
+    await perform(app, "changes.past");
+    const all = git("log", "--format=%s").split("\n");
+    await eventually("all of them", async () => String(await subjects()) === String(all));
+    await app.click(/^Cobra tres/, { within: ".past-git" });
+    await app.until("the rest of its message", () => document.querySelector(".commit-inside > p")?.textContent === "Porque sí.");
+    await app.until("what it did", () => document.querySelector(".commit-inside .diff .line.add code")?.textContent === "tres");
+    expect(await app.eval(() => document.querySelector(".commit-inside button.number"))).toBeNull();
+    // Of one file, from the tree.
+    await perform(app, "view.files");
+    await app.click("Más acciones de LEEME.md");
+    await app.click("Ver su historial");
+    await eventually("only its own", async () => String(await subjects()) === "uno");
+    await app.click("Ver el de todo");
+    await eventually("all again", async () => String(await subjects()) === String(all));
+  });
+  it("the last commit is taken back with its message, and one of the server is not", async () => {
+    const before = git("rev-parse", "HEAD");
+    writeFileSync(join(root, "deprisa.txt"), "1\n");
+    git("add", "deprisa.txt");
+    git("commit", "-qm", "Con prisa\n\nY sin mirar.");
+    await app.until("it in the list", () => document.querySelector(".commit > .name")?.textContent === "Con prisa");
+    await app.click("Deshacer la última confirmación");
+    await app.click("Deshacer", { within: '[role="dialog"]' });
+    await eventually("the one before", async () => git("rev-parse", "HEAD") === before);
+    expect(git("status", "--porcelain")).toContain("A  deprisa.txt");
+    await app.until("its message", () => document.querySelector<HTMLTextAreaElement>(".git-commit textarea")?.value === "Con prisa\n\nY sin mirar.");
+    await app.fill(".git-commit textarea", "");
+    git("rm", "-qf", "deprisa.txt");
   });
 
   it("the work of a copy apart is reviewed, taken to its branch and its copy removed", async () => {

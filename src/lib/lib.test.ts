@@ -6,7 +6,7 @@ import { readCsv } from "./csv";
 import { duration } from "./format";
 import { filter, score } from "./fuzzy";
 import { ACTIONS, type Action, defaultKey, isReserved, keymap, keyOf, normal, showKey } from "./keys";
-import { expand, variables } from "./template";
+import { expand, usual, variables } from "./template";
 import { drawPrompt, PIECES, PROMPT, promptColors, SCHEMES, STYLES } from "./prompt";
 import { ACCENTS, contrast, DARK, distance, exportTheme, importTheme, LIGHT, palette } from "./theme";
 
@@ -167,6 +167,16 @@ test("fuzzy: accents do not matter and what matches whole goes first", () => {
   expect(filter(["b", "a"], " ", (x) => x)).toEqual(["b", "a"]);
 });
 
+test("templates: a hole may say what it usually is", () => {
+  const text = "curl {{url=http://localhost:{puerto}}} -p {{puerto=8080}} -p {{puerto=9}} {{ruta}}";
+  expect(variables("ssh {{host}} -p {{ puerto = 22 }}")).toEqual(["host", "puerto"]);
+  // The first one that says it is the one that counts.
+  expect(usual("{{puerto=8080}} {{puerto=9}} {{ruta}} {{nada=}}")).toEqual({ puerto: "8080", nada: "" });
+  expect(expand("-p {{puerto=8080}} {{ruta}}", {})).toBe("-p 8080 {{ruta}}");
+  expect(expand("-p {{puerto=8080}}", { puerto: "1" })).toBe("-p 1");
+  // One with braces inside is not a hole, and stays as it was.
+  expect(expand(text, { ruta: "/x" })).toContain("{{url=http://localhost:{puerto}}}");
+});
 test("templates: only what is filled in changes", () => {
   expect(variables("scp {{archivo}} {{ destino }}:{{archivo}}")).toEqual(["archivo", "destino"]);
   expect(expand("echo {{a}} {{b}} $HOME", { a: "$(x) {{b}}" })).toBe("echo $(x) {{b}} {{b}} $HOME");

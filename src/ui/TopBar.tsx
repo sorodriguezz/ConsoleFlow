@@ -1,5 +1,6 @@
-import { Bell, PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
+import { Bell, ChevronDown, PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
+import { useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { isMac } from "../lib/platform";
 import { needsAnswer, useNotices } from "../state/attention";
@@ -9,8 +10,8 @@ import { useSettings } from "../state/settings";
 import { closeTab, moveTab, openTab, paneTitle, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
-import { IconButton } from "./bits";
-import { AgentMark } from "./Marks";
+import { IconButton, Mark } from "./bits";
+import { PaneMark } from "./Marks";
 import { menuBelow, openMenu } from "./Menu";
 import { profileEntries } from "./entries";
 
@@ -85,6 +86,7 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
         ]);
       }}
     >
+      {active && <Mark group="tabs" />}
       <button
         type="button"
         role="tab"
@@ -101,7 +103,7 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
         onClick={() => selectTab(tab.id)}
       >
         <span className={`who ${agent ? "" : "shell"} ${state}`} title={label || undefined}>
-          <AgentMark agent={agent} size={14} />
+          <PaneMark pane={pane} size={14} />
         </span>
         <span className="name">{title}</span>
         {count > 1 && <span className="count">{count}</span>}
@@ -115,6 +117,8 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
 
 export function TopBar() {
   const tabs = useWorkspace((s) => s.tabs);
+  const row = useRef<HTMLDivElement>(null);
+  useGlide(row, ":scope > .tab, :scope > .icon", tabs.map((one) => one.id).join());
   const notices = useNotices((s) => s.all);
   const inspectorTab = useWorkspace((s) => s.inspectorTab);
   const { sidebar, inspector } = useSettings((s) => s.settings);
@@ -125,7 +129,7 @@ export function TopBar() {
       <IconButton label={t("Panel lateral", "Sidebar")} shortcut={keyFor("view.sidebar")} active={sidebar} onClick={() => perform("view.sidebar")}>
         <PanelLeft size={16} />
       </IconButton>
-      <div className="tabs" role="tablist" aria-label={t("Pestañas", "Tabs")}>
+      <div ref={row} className="tabs" role="tablist" aria-label={t("Pestañas", "Tabs")}>
         {tabs.map((tab, at) => (
           <TabButton key={tab.id} tab={tab} at={at} />
         ))}
@@ -139,6 +143,9 @@ export function TopBar() {
           }}
         >
           <Plus size={16} />
+        </IconButton>
+        <IconButton label={t("Nueva terminal con otro shell", "New terminal with another shell")} className="narrow" onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ profile })))}>
+          <ChevronDown size={13} />
         </IconButton>
       </div>
       <div className="spacer" data-tauri-drag-region />

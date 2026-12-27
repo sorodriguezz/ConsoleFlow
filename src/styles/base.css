@@ -86,7 +86,12 @@ input[type="checkbox"] { accent-color: var(--accent-fill); width: 14px; height: 
 .segmented { display: inline-flex; flex: none; gap: 2px; padding: 3px; border-radius: 10px; background: var(--hover); }
 .segmented button { white-space: nowrap; height: 24px; padding: 0 11px; border-radius: 7px; color: var(--dim); transition: background-color var(--quick), color var(--quick); }
 .segmented button:hover { color: var(--text); }
-.segmented button[aria-checked="true"] { background: var(--chosen); color: color-mix(in srgb, var(--accent) 60%, var(--text)); font-weight: 500; }
+.segmented button[aria-checked="true"] { color: color-mix(in srgb, var(--accent) 60%, var(--text)); font-weight: 500; }
+
+/* The ground of the chosen one, under what it says. It is a piece of its own to be able to go from one to another. */
+.mark-ground { position: absolute; z-index: -1; inset: 0; border-radius: inherit; background: var(--chosen); pointer-events: none; }
+:is(.tab, .segmented button, .settings nav button, .sidebar .entry, .inspector [role="tab"]) { position: relative; isolation: isolate; }
+.sidebar .entry > .mark-ground { border-radius: var(--control); }
 
 .switch { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 8px 0; }
 .switch small, .field small, .check small { display: block; margin-top: 2px; line-height: 1.4; }
@@ -123,6 +128,16 @@ input[type="checkbox"] { accent-color: var(--accent-fill); width: 14px; height: 
 ::-webkit-scrollbar-thumb { border: 4px solid transparent; border-radius: 6px; background: var(--line-strong) content-box; }
 ::-webkit-scrollbar-corner { background: none; }
 
+/* What is unfolded comes down from what opened it, and what is opened turns to it. */
+.lucide-chevron-right { transition: transform var(--quick); }
+.lucide-chevron-right.open { transform: rotate(90deg); }
+/* A button gives way a little under the finger. */
+.button, .icon { transition: background-color var(--quick), color var(--quick), scale 120ms cubic-bezier(.2, 0, 0, 1); }
+:is(.button, .icon):active:not(:disabled) { scale: .95; }
+@keyframes unfold { from { opacity: 0; transform: translateY(-6px); } }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+/* It already arrived once. */
+.leaving, .leaving * { animation: none; transition: none; }
 @keyframes arrive { from { opacity: 0; transform: translateY(-4px) scale(.985); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes breathe { 50% { opacity: .45; } }

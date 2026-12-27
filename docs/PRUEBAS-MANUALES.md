@@ -19,9 +19,26 @@ Lo que las suites no pueden dar por probado, porque necesita tus cuentas, otro e
 En un repositorio de prueba: cambia algo, `⌘⇧G`, prepáralo, confirma y sube. Después cambia otra cosa desde la web y baja.
 En una rama, «Abrir un PR» debe abrir la página con las dos ramas puestas. Pruébalo con HTTPS y con SSH. Sin una sesión guardada debe explicar qué falta, no quedarse esperando.
 
+## Con un servidor tuyo
+
+1. Conecta con uno que pida contraseña y con otro que use clave. La huella de uno nuevo se pregunta en la terminal.
+2. Suelta un archivo con espacios y tildes en su nombre, y baja una carpeta. El panel de la copia se cierra solo al terminar.
+3. Corta la red: debe decir que se perdió la conexión y ofrecer «Reconectar».
+4. En Windows, lo mismo con el `ssh` que trae el sistema.
+5. Abre el panel derecho: debe mostrar la carpeta en que está la terminal y seguirla con `cd`. Edita un archivo, guárdalo y míralo en
+   el servidor. En un repositorio, prepara y confirma desde «Cambios». En Windows hace falta entrar con clave.
+
 ## En la terminal
 
 `ssh`, `tmux`, `fish`, `nvim`, `less`, y un editor con ratón. Con tildes, emoji, y al cambiar el tamaño.
+
+Al escribir un comando: sugerencia en gris (`→`), opciones con `Tab` tras `git checkout `, colores, y la corrección tras `gti status`. En zsh, Bash,
+fish y PowerShell, con tu configuración de siempre.
+
+## Con los servidores de lenguaje
+
+En un proyecto tuyo de TypeScript, Python, Rust o Go, con su servidor instalado (Ajustes → Editor): activa la ayuda, espera a que
+prepare el proyecto, escribe un error, completa, `F12`, `⇧F12`, y cambia un nombre con `F2`. Deja que un agente cambie archivos: los errores se ponen al día.
 
 ## Cerrar la ventana
 

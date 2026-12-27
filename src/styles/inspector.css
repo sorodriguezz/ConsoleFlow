@@ -3,8 +3,8 @@
 .inspector [role="tablist"] { display: flex; gap: 2px; min-width: 0; }
 .inspector [role="tab"] { height: 26px; padding: 0 10px; border-radius: var(--control); color: var(--dim); white-space: nowrap; transition: background-color var(--quick), color var(--quick); }
 .inspector [role="tab"]:hover { color: var(--text); }
-.inspector [role="tab"][aria-selected="true"] { background: var(--chosen); color: color-mix(in srgb, var(--accent) 60%, var(--text)); font-weight: 500; }
-.inspector-body { display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
+.inspector [role="tab"][aria-selected="true"] { color: color-mix(in srgb, var(--accent) 60%, var(--text)); font-weight: 500; }
+.inspector-body { animation: fade 160ms ease-out; display: flex; flex: 1; flex-direction: column; min-height: 0; overflow-y: auto; }
 .inspector [role="tab"] small { margin-left: 5px; color: inherit; opacity: .75; font-variant-numeric: tabular-nums; }
 
 
@@ -71,6 +71,7 @@ button.number svg { display: none; color: var(--accent); }
 .work-head svg { flex: none; color: var(--dim); }
 .work-head .name { flex: 1; font-weight: 500; }
 .work-head small { flex: none; font-variant-numeric: tabular-nums; }
+.work .changes, .past-git .commits, .commit-inside, .changes .diff { animation: unfold 180ms cubic-bezier(.22, 1, .36, 1); }
 .work .changes { margin: 2px 0 8px; }
 .work .changes > .dim { padding: 4px 8px; }
 .work > .row { gap: 6px; padding: 2px 4px 0; }
@@ -96,6 +97,25 @@ button.number svg { display: none; color: var(--accent); }
 .changes .entry > button > small:is(.conflict, .deleted) { color: var(--bad); }
 .changes .entry-tools { top: 2px; border-radius: 6px; background: var(--hover); }
 .changes .entry:is(:hover, :has(:focus-visible)) > button > small { visibility: hidden; }
+.past-git { margin-top: 10px; }
+.past-of { display: flex; align-items: center; gap: 4px; margin: 0 0 4px 8px; padding: 2px 4px 2px 10px; border-radius: var(--inner); background: var(--accent-soft); font-size: 12px; }
+.past-of .name { flex: 1; }
+.past-of .icon { width: 22px; height: 22px; }
+.commits > .dim { padding: 4px 8px; }
+.commit { display: grid; grid-template: 18px 16px / 7px minmax(0, 1fr) auto; column-gap: 10px; align-content: center; width: 100%; height: 42px; padding: 0 10px 0 8px; border-radius: var(--inner); text-align: left; line-height: 18px; }
+.entry:hover > .commit, .commit[aria-expanded="true"] { background: var(--hover); }
+/* A dot for each one: full while it is only on this computer. */
+.commit > i { grid-row: 1 / 3; align-self: center; width: 7px; height: 7px; border: 1.5px solid var(--dim); border-radius: 50%; }
+.commit > i.here { border-color: var(--accent); background: var(--accent); }
+.commit > .name { grid-column: 2 / 4; }
+.commit > .by { display: flex; gap: 6px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.commit > .by span { overflow: hidden; text-overflow: ellipsis; }
+.commit em { padding: 0 5px; border-radius: 4px; background: var(--active); color: var(--text); font-size: 11px; font-style: normal; line-height: 16px; }
+.commit small { line-height: 16px; font-variant-numeric: tabular-nums; }
+.commits .entry-tools { top: 8px; border-radius: 6px; background: var(--hover); }
+.commit-inside { margin: 2px 0 8px 15px; padding-left: 9px; border-left: 1px solid var(--line-strong); }
+.commit-inside > p { margin: 4px 8px 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.commit-inside > small { margin-left: 8px; }
 .change { padding: 4px 0 10px; }
 /* Always with its bar: one that comes and goes is not counted in the height. */
 .change .diff { max-height: 60vh; margin-bottom: 4px; overflow: scroll auto; }

@@ -3,12 +3,13 @@ import { useRef, useState } from "react";
 import { clock } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
+import { leaving } from "../lib/motion";
 import { describe, detailOf, goTo, isQuiet, needsAnswer, pendingOf, useNotices } from "../state/attention";
 import { useGitTool } from "../state/git";
 import { hasAgents, hasGit } from "../state/installed";
 import { useSettings } from "../state/settings";
 import { activePane, activeProject, type InspectorTab, projectOf, setPrefs, useWorkspace } from "../state/workspace";
-import { Button, Divider, IconButton } from "./bits";
+import { Button, Divider, IconButton, Mark } from "./bits";
 import { Changes } from "./Changes";
 import { menuBelow } from "./Menu";
 import { answerableHere, Request } from "./Request";
@@ -16,7 +17,9 @@ import { Files } from "./Tree";
 
 /** What goes with the terminals: the files of the project, its Git and what is waiting. */
 export function Inspector() {
-  const git = useGitTool(hasGit);
+  // A server has its own.
+  const far = useWorkspace((s) => activePane(s)?.remote !== undefined);
+  const git = useGitTool(hasGit) || far;
   const chosen = useWorkspace((s) => s.inspectorTab);
   const tab = chosen === "changes" && !git ? "files" : chosen;
   const project = useWorkspace(activeProject);
@@ -48,11 +51,12 @@ export function Inspector() {
           setMoving(null);
         }}
       />
-      <aside className="inspector" style={{ width }} aria-label={t("Panel derecho", "Right panel")}>
+      <aside ref={leaving("right")} className="inspector" style={{ width }} aria-label={t("Panel derecho", "Right panel")}>
         <header>
           <div role="tablist" aria-label={t("Panel derecho", "Right panel")}>
             {tabs.map((one) => (
               <button key={one.id} type="button" role="tab" aria-selected={tab === one.id} onClick={() => useWorkspace.setState({ inspectorTab: one.id })}>
+                {tab === one.id && <Mark group="inspector" />}
                 {one.name}
                 {one.many > 0 && <small>{one.many}</small>}
               </button>
@@ -62,7 +66,7 @@ export function Inspector() {
             <X size={14} />
           </IconButton>
         </header>
-        <div className="inspector-body" role="tabpanel" aria-label={tabs.find((one) => one.id === tab)?.name}>
+        <div key={tab} className="inspector-body" role="tabpanel" aria-label={tabs.find((one) => one.id === tab)?.name}>
           {tab === "files" && <Files />}
           {tab === "changes" && <Changes />}
           {tab === "notices" && <Notices />}

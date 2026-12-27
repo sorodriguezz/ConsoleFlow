@@ -1,6 +1,7 @@
 import { Check, ChevronsUpDown } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useLeaving } from "../lib/motion";
 
 export interface Choice<T extends string> {
   value: T;
@@ -15,6 +16,7 @@ export function Select<T extends string>({ id, label, value, options, onChange, 
   const [at, setAt] = useState<number | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const held = useLeaving(list, "menu");
   const typed = useRef({ text: "", when: 0 });
   const open = at !== null;
   const chosen = options.find((one) => one.value === value) ?? options[0];
@@ -99,7 +101,7 @@ export function Select<T extends string>({ id, label, value, options, onChange, 
       </button>
       {open &&
         createPortal(
-          <ul ref={list} id={`${id ?? label}-list`} className="menu select-list" role="listbox">
+          <ul ref={held} id={`${id ?? label}-list`} className="menu select-list" role="listbox">
             {options.map((one, i) => (
               // biome-ignore lint: the keys are heard on the button, which keeps them
               <li

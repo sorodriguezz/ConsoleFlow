@@ -3,9 +3,10 @@ import type { FileText } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName } from "../lib/platform";
+import { readFar } from "../lib/remote";
 import { settings, useSettings } from "./settings";
 import { terms } from "../term/term";
-import { activePane, activeProject, choose, refreshAllGit, toast, useWorkspace } from "./workspace";
+import { activePane, choose, refreshAllGit, rootInFront, toast, useWorkspace } from "./workspace";
 
 /** A file open in the editor. Its text lives with the editor itself (`ui/code.ts`), not here. */
 export interface OpenFile {
@@ -48,15 +49,17 @@ const saving = new Set<string>();
 const change = (id: string, next: Partial<OpenFile>) => set((s) => ({ files: s.files.map((one) => (one.id === id ? { ...one, ...next } : one)) }));
 export const fileOf = (id: string | undefined) => get().files.find((one) => one.id === id);
 export const markDirty = (id: string, dirty: boolean) => fileOf(id)?.dirty !== dirty && change(id, { dirty });
-export const absolute = (file: Pick<OpenFile, "root" | "path">) => (file.root.includes("\\") ? `${file.root}\\${file.path.replaceAll("/", "\\")}` : `${file.root.replace(/\/$/, "")}/${file.path}`);
+/** Its whole path, where it is: of a file of a server, the one it has there. */
+export const absolute = (file: Pick<OpenFile, "root" | "path">) => (readFar(file.root) ? `${readFar(file.root)?.dir.replace(/\/$/, "")}/${file.path}` : file.root.includes("\\") ? `${file.root}\\${file.path.replaceAll("/", "\\")}` : `${file.root.replace(/\/$/, "")}/${file.path}`);
 /** The file in front of the project in front. */
-export const fileInFront = () => fileOf(get().active[activeProject()?.path ?? ""]);
+export const fileInFront = () => fileOf(get().active[rootInFront()]);
 /** The editor takes all the room, and there is no terminal in sight. */
 export const coversTerminals = () => get().large && !useWorkspace.getState().focusMode && fileInFront() !== undefined;
 
 export function fileError(error: unknown, path: string): string {
   const name = baseName(path);
   const code = errorText(error);
+  if (/^(WAITING|UNREACHABLE|TIMEOUT|NO_SHELL|CUT)\b/.test(code)) return t("No se pudo llegar al servidor. No se perdió nada: vuelve a conectar y prueba otra vez.", "The server could not be reached. Nothing was lost: connect again and try once more.");
   return (
     {
       OUTSIDE: t(`«${name}» está fuera del proyecto, o en su carpeta .git.`, `“${name}” is outside the project, or in its .git folder.`),
@@ -88,6 +91,8 @@ function remember() {
   const { files, active } = get();
   const kept: Record<string, { open: string[]; active: string | null }> = { ...settings().editing };
   for (const root of new Set([...Object.keys(kept), ...files.map((one) => one.root)])) {
+    // One of a server cannot be read until somebody connects again.
+    if (readFar(root)) continue;
     const mine = files.filter((one) => one.root === root);
     // A project that was not looked at today keeps what it had.
     if (mine.length > 0) kept[root] = { open: mine.map((one) => one.path), active: fileOf(active[root])?.path ?? null };
@@ -145,6 +150,15 @@ export async function openInEditor(root: string, path: string, line: number | nu
   else if (line !== null) await look(file.id);
   bringUp(file.id, line);
 }
+/** Opens it without bringing it to the front. Its text comes with `load`. */
+export function openBehind(root: string, path: string): string {
+  const was = get().files.find((one) => one.root === root && one.path === path);
+  if (was) return was.id;
+  const file = fresh(root)(path);
+  set((s) => ({ files: [...s.files, file] }));
+  remember();
+  return file.id;
+}
 export function bringUp(id: string, line: number | null = null) {
   const file = fileOf(id);
   if (!file) return;
@@ -153,7 +167,7 @@ export function bringUp(id: string, line: number | null = null) {
   remember();
 }
 
-function drop(id: string) {
+export function drop(id: string) {
   const file = fileOf(id);
   if (!file) return;
   const mine = get().files.filter((one) => one.root === file.root);
@@ -172,7 +186,7 @@ function drop(id: string) {
 }
 
 /** Asks what to do with what is not saved. False when it was thought better of. */
-async function settle(files: OpenFile[], leaving: boolean): Promise<boolean> {
+export async function settle(files: OpenFile[], leaving: boolean): Promise<boolean> {
   const dirty = files.filter((one) => one.dirty);
   if (dirty.length === 0) return true;
   const names = dirty.map((one) => baseName(one.path)).join(", ");

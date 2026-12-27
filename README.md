@@ -11,7 +11,11 @@ con tu carpeta y tu rama. No pide cuenta, no envía estadísticas y no necesita 
 
 **Es tu terminal.** Pestañas, divisiones en las dos direcciones, búsqueda, enlaces, ratón y programas de pantalla
 completa. Cada comando queda marcado con su resultado y su duración: puedes saltar entre ellos, plegarlos, copiar solo la
-salida o pasarle el último error al agente. Al volver a abrir recuperas carpetas y divisiones, y no se repite ningún comando.
+salida, filtrar sus líneas o pasarle el último error al agente. En una salida larga, el comando que la imprimió se queda arriba. Al volver a abrir recuperas carpetas y divisiones, y no se repite ningún comando.
+
+**Te ayuda mientras escribes.** Sugiere en gris lo último que ejecutaste y empieza igual (`→` lo acepta), ofrece con `Tab` lo que
+sigue en `git`, `docker`, `npm` y otros, colorea el comando y, si te equivocas, propone el correcto. Nunca ejecuta nada por ti.
+Guarda los comandos que repites, con huecos como `{{puerto=8080}}`, y escribe en varias terminales a la vez.
 
 **El prompt, sin instalar nada más.** Carpeta, rama, cambios, lo que tardó y lo que falló, en nueve estilos y cuatro juegos
 de colores. Se elige mirando y se ordena arrastrando, en Ajustes → Prompt. Si ya tienes el tuyo (oh-my-posh, Starship o
@@ -20,12 +24,18 @@ uno propio) no lo toca, y nunca cambia tus archivos de configuración.
 ![Elegir el prompt](docs/img/prompt-oscuro.png)
 
 **Tiene el proyecto al lado.** El panel de la derecha muestra los archivos, y se editan junto a la terminal, con colores
-y aviso si otro programa cambió el archivo mientras tanto. La búsqueda encuentra archivos y carpetas, también los ocultos.
+y aviso si otro programa cambió el archivo mientras tanto. La búsqueda encuentra archivos y carpetas, también los ocultos,
+y con `⌥⌘F` busca dentro de ellos.
 
 ![Un archivo del proyecto junto a la terminal](docs/img/editor-oscuro.png)
 
+**El editor sabe de tu lenguaje.** Si tienes instalado su servidor (`typescript-language-server`, `pyright`, `rust-analyzer`,
+`gopls`, `clangd`…), marca los errores, completa, va a la definición, dice dónde se usa un nombre y lo cambia en todo el proyecto.
+Pregunta antes de usarlo en cada proyecto. Los que faltan, con su comando para instalarlos, están en Ajustes → Editor.
+
 **Y Git, sin salir de ahí.** En «Cambios» ves qué cambió línea por línea, eliges qué entra, confirmas, subes, bajas y
-cambias de rama. También ves qué archivos tocó cada agente.
+cambias de rama. También ves qué archivos tocó cada agente. En «Historial» está lo que hizo cada confirmación, de todo o de un
+solo archivo, y puedes deshacer la última mientras no la hayas subido.
 
 **Revisas a tu agente como a un compañero.** Pulsa el número de una línea del cambio, escribe qué debería ser distinto y
 pásale todos los comentarios juntos. Quedan escritos en su mensaje; tú decides cuándo enviarlos.
@@ -43,6 +53,11 @@ Al instalar uno, aparece solo.
 
 **Trae Git si no lo tienes.** Si el equipo no tiene Git, ofrece descargarlo de GitHub a su propia carpeta. Lo comprueba
 antes de usarlo y se quita desde Ajustes → Terminal.
+
+**Tus servidores, a un clic.** Escribe `usuario@servidor` o elige uno de tu `~/.ssh/config`, y guárdalo con su puerto, su clave,
+sus túneles o el equipo por el que se pasa. Quedan en la barra lateral, junto a tus proyectos. Suelta un archivo sobre la
+sesión para subirlo, y bájalo desde su menú. Si se corta, vuelves con un botón. En el panel de la
+derecha están los archivos y los cambios de Git del servidor, y se editan como los de tu equipo. Usa el `ssh` de tu equipo y no guarda contraseñas.
 
 **Te avisa cuando un agente te necesita.** La barra lateral muestra la rama de cada proyecto y, por sesión, qué hace o qué
 hizo por última vez y en qué puerto escucha tu servidor. Si un agente pide permiso, `⌘⇧J` te lleva
@@ -97,9 +112,16 @@ del Sistema → Privacidad y seguridad → «Abrir igualmente». En Windows: «M
 | Ir a la siguiente solicitud | `⌘⇧J` | `Ctrl+Shift+X` |
 | Ver los archivos | `⌘⇧M` | `Ctrl+Shift+M` |
 | Ver los cambios y Git | `⌘⇧G` | `Ctrl+Shift+G` |
+| Buscar dentro de los archivos | `⌥⌘F` | `Alt+Shift+F` |
+| Mis comandos | `⌘⇧S` | `Alt+Shift+S` |
+| Escribir en todas las terminales | `⌥⌘I` | `Alt+Shift+I` |
+| Ir a la definición, dónde se usa, cambiar el nombre | `F12`, `⇧F12`, `F2` | `F12`, `Shift+F12`, `F2` |
 | Adjuntar un archivo | `⌘⇧A` | `Ctrl+Shift+A` |
 
-Todos se cambian en Ajustes → Atajos.
+Se cambian en Ajustes → Atajos, menos los del editor (`F12`, `F2`).
+
+Para abrir una terminal con otro shell (Bash, PowerShell…), pulsa la flecha junto al `+` de las pestañas o de un proyecto. Desde
+ahí también se cambia el que se abre siempre, y se conecta con un servidor.
 
 ## Bueno saberlo
 
@@ -109,6 +131,8 @@ Todos se cambian en Ajustes → Atajos.
   terminal.
 - Cerrar la ventana no detiene nada; **salir** (`⌘Q`) sí, y también apagar o reiniciar el equipo. Antes de salir pregunta si
   hay algo en marcha.
+- Con un servidor se habla por SSH. No hay Telnet ni puerto serie. En su sesión no se marcan los comandos ni hay sugerencias, y sus
+  archivos no tienen la ayuda del lenguaje. Desde Windows, ver sus archivos necesita que entres con una clave SSH, no con contraseña.
 - El editor crea, cambia y renombra archivos, pero no los borra.
 
 Qué ofrece cada agente está en [CAPACIDADES.md](docs/CAPACIDADES.md). Si quieres compilarla o colaborar, empieza por

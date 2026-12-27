@@ -172,7 +172,7 @@ describe("the prompt", () => {
     await app.until("the list", () => document.querySelectorAll('[role="listbox"] [role="option"]').length === 3);
     await app.press("ArrowDown");
     await app.press("Escape");
-    expect(await app.eval(() => [document.querySelector('[role="listbox"]') === null, document.querySelector('[role="dialog"]') !== null])).toEqual([true, true]);
+    expect(await app.eval(() => [document.querySelector('[role="listbox"]:not([inert])') === null, document.querySelector('[role="dialog"]') !== null])).toEqual([true, true]);
     await app.press("ArrowDown");
     await app.press("ArrowDown");
     await app.press("Enter");

@@ -6,6 +6,8 @@ use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::UNIX_EPOCH;
 
 use serde::Serialize;
@@ -29,8 +31,8 @@ pub struct Text {
 }
 
 /// More is not something a person edits by hand.
-const MAX_TEXT: u64 = 5 * 1024 * 1024;
-const MAX_ENTRIES: usize = 5_000;
+pub const MAX_TEXT: u64 = 5 * 1024 * 1024;
+pub const MAX_ENTRIES: usize = 5_000;
 /// What a search goes through before it settles for what it has.
 const MAX_WALK: usize = 200_000;
 
@@ -85,6 +87,9 @@ fn itself(root: &Path, path: &str) -> Result<PathBuf, String> {
 }
 
 pub fn list(root: &Path, dir: &str) -> Result<Vec<Entry>, String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.list(dir);
+    }
     let dir = inside(root, dir)?;
     // What a walk that honours the rules goes through; the rest is there too, and is ignored.
     let kept: HashSet<OsString> = ignore::WalkBuilder::new(&dir)
@@ -141,14 +146,17 @@ fn plain(text: &str) -> String {
         .collect()
 }
 
-/// Files and folders whose path has these letters in this order, the closest first. The same that the tree shows:
-/// also the hidden ones, and what Git ignores, but not what there is inside an ignored folder.
-pub fn find(root: &Path, query: &str, limit: usize) -> Vec<Found> {
-    let text: String = plain(query).chars().filter(|c| !c.is_whitespace()).collect();
-    let mut found: Vec<(usize, usize, String, Found)> = vec![];
-    let mut look = |path: &Path, is_dir: bool, ignored: bool| {
-        let Some(path) = path.strip_prefix(root).ok().and_then(Path::to_str) else { return };
-        let path = path.replace('\\', "/");
+/// Files and folders whose path has these letters in this order, the closest first.
+pub struct Closest {
+    text: String,
+    found: Vec<(usize, usize, String, Found)>,
+}
+impl Closest {
+    pub fn new(query: &str) -> Self {
+        Self { text: plain(query).chars().filter(|c| !c.is_whitespace()).collect(), found: vec![] }
+    }
+    pub fn look(&mut self, path: String, is_dir: bool, ignored: bool) {
+        let text = &self.text;
         let low = plain(&path);
         let mut letters = low.chars();
         if low.is_empty() || !text.chars().all(|c| letters.any(|l| l == c)) {
@@ -156,16 +164,34 @@ pub fn find(root: &Path, query: &str, limit: usize) -> Vec<Found> {
         }
         let name = low.rsplit('/').next().unwrap_or(&low);
         // `.dockerignore` begins with «docker» for whoever looks for it.
-        let rank = if name.trim_start_matches('.').starts_with(&text) || name.starts_with(&text) {
+        let rank = if name.trim_start_matches('.').starts_with(text) || name.starts_with(text) {
             0
-        } else if name.contains(&text) {
+        } else if name.contains(text) {
             1
-        } else if low.contains(&text) {
+        } else if low.contains(text) {
             2
         } else {
             3
         };
-        found.push((rank * 2 + usize::from(ignored), path.len(), path.clone(), Found { path, is_dir, ignored }));
+        self.found.push((rank * 2 + usize::from(ignored), path.len(), path.clone(), Found { path, is_dir, ignored }));
+    }
+    pub fn first(mut self, limit: usize) -> Vec<Found> {
+        self.found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
+        self.found.into_iter().take(limit).map(|(.., one)| one).collect()
+    }
+}
+
+/// The same that the tree shows: also the hidden ones, and what Git ignores, but not what there is inside an ignored
+/// folder.
+pub fn find(root: &Path, query: &str, limit: usize) -> Result<Vec<Found>, String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.find(query, limit);
+    }
+    let mut found = Closest::new(query);
+    let mut look = |path: &Path, is_dir: bool, ignored: bool| {
+        if let Some(path) = path.strip_prefix(root).ok().and_then(Path::to_str) {
+            found.look(path.replace('\\', "/"), is_dir, ignored);
+        }
     };
     let mut kept = HashSet::new();
     let mut folders = vec![root.to_path_buf()];
@@ -187,8 +213,157 @@ pub fn find(root: &Path, query: &str, limit: usize) -> Vec<Found> {
             }
         }
     }
-    found.sort_by(|a, b| (a.0, a.1, &a.2).cmp(&(b.0, b.1, &b.2)));
-    found.into_iter().take(limit).map(|(.., one)| one).collect()
+    Ok(found.first(limit))
+}
+
+/// A line of a file that has what is looked for.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Hit {
+    pub path: String,
+    pub line: usize,
+    pub text: String,
+    /// Where it is in `text`, counted as JavaScript does.
+    pub from: usize,
+    pub to: usize,
+}
+#[derive(Debug, Default, Serialize)]
+pub struct Hits {
+    pub all: Vec<Hit>,
+    /// There are more than these.
+    pub cut: bool,
+}
+
+const MOST_HITS: usize = 1_000;
+/// Of one file: a list where only one is seen is of no use.
+const MOST_HERE: usize = 100;
+const MOST_TIME: std::time::Duration = std::time::Duration::from_secs(8);
+/// Before what was found, so that it is in sight in a long line.
+const BEFORE: usize = 40;
+const AFTER: usize = 200;
+/// The last search asked for: the ones before it give up.
+static LAST: AtomicUsize = AtomicUsize::new(0);
+
+/// The lines that have that text, as it is written, in the files of the project that Git does not ignore. Capitals
+/// count only when there are some in it.
+pub fn search(root: &Path, text: &str) -> Result<Hits, String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.search(text);
+    }
+    let turn = LAST.fetch_add(1, Ordering::SeqCst) + 1;
+    let any = !text.chars().any(char::is_uppercase);
+    let wanted = wanted(text, any)?;
+    if text.trim().is_empty() {
+        return Ok(Hits::default());
+    }
+    let start = std::time::Instant::now();
+    let (found, cut, over) = (Mutex::new(Vec::<Hit>::new()), AtomicBool::new(false), AtomicBool::new(false));
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get().min(6));
+    let walk = ignore::WalkBuilder::new(root)
+        .hidden(false)
+        .threads(threads)
+        .filter_entry(|entry| !is_git(entry.file_name()))
+        .build_parallel();
+    walk.run(|| {
+        Box::new(|entry| {
+            if LAST.load(Ordering::SeqCst) != turn {
+                return ignore::WalkState::Quit;
+            }
+            if over.load(Ordering::Relaxed) || start.elapsed() > MOST_TIME {
+                cut.store(true, Ordering::Relaxed);
+                return ignore::WalkState::Quit;
+            }
+            let Ok(entry) = entry else { return ignore::WalkState::Continue };
+            // Links are left out: what they lead to may be outside.
+            if !entry.file_type().is_some_and(|kind| kind.is_file())
+                || entry.metadata().map_or(true, |meta| meta.len() > MAX_TEXT)
+            {
+                return ignore::WalkState::Continue;
+            }
+            let Some(path) = entry.path().strip_prefix(root).ok().and_then(Path::to_str) else {
+                return ignore::WalkState::Continue;
+            };
+            let Ok(bytes) = std::fs::read(entry.path()) else { return ignore::WalkState::Continue };
+            if bytes[..bytes.len().min(8192)].contains(&0) || !wanted.is_match(&bytes) {
+                return ignore::WalkState::Continue;
+            }
+            let path = path.replace('\\', "/");
+            let mut here: Vec<Hit> = bytes
+                .split(|byte| *byte == b'\n')
+                .enumerate()
+                .filter_map(|(at, line)| {
+                    wanted.find(line).map(|hit| shown(&path, at + 1, line, hit.start(), hit.end()))
+                })
+                .take(MOST_HERE + 1)
+                .collect();
+            if here.len() > MOST_HERE {
+                here.truncate(MOST_HERE);
+                cut.store(true, Ordering::Relaxed);
+            }
+            let mut found = found.lock().unwrap();
+            found.extend(here);
+            if found.len() >= MOST_HITS {
+                over.store(true, Ordering::Relaxed);
+                cut.store(true, Ordering::Relaxed);
+                return ignore::WalkState::Quit;
+            }
+            ignore::WalkState::Continue
+        })
+    });
+    let mut all = found.into_inner().unwrap();
+    all.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    all.truncate(MOST_HITS);
+    Ok(Hits { all, cut: cut.into_inner() })
+}
+
+fn wanted(text: &str, any: bool) -> Result<regex::bytes::Regex, String> {
+    regex::bytes::RegexBuilder::new(&regex::escape(text)).case_insensitive(any).build().map_err(|e| e.to_string())
+}
+
+/// The lines that a `grep` of another computer found: the file, a zero, and its number apart from the text by a zero
+/// too or by `:`.
+pub fn told_by_grep(out: &[u8], text: &str, cut: bool) -> Hits {
+    let mut hits = Hits { all: vec![], cut };
+    let Ok(wanted) = wanted(text, !text.chars().any(char::is_uppercase)) else { return hits };
+    let mut here = (String::new(), 0);
+    for line in out.split(|byte| *byte == b'\n') {
+        let Some(end) = line.iter().position(|byte| *byte == 0) else { continue };
+        let Ok(path) = std::str::from_utf8(&line[..end]) else { continue };
+        let rest = &line[end + 1..];
+        let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        let Some(number) = std::str::from_utf8(&rest[..digits]).ok().and_then(|text| text.parse().ok()) else {
+            continue;
+        };
+        let line = rest.get(digits + 1..).unwrap_or_default();
+        let Some(hit) = wanted.find(line) else { continue };
+        let path = path.trim_start_matches("./");
+        if here.0 != path {
+            here = (path.to_string(), 0);
+        }
+        here.1 += 1;
+        if here.1 > MOST_HERE || hits.all.len() >= MOST_HITS {
+            hits.cut = true;
+            continue;
+        }
+        hits.all.push(shown(path, number, line, hit.start(), hit.end()));
+    }
+    hits.all.sort_by(|a, b| (&a.path, a.line).cmp(&(&b.path, b.line)));
+    hits
+}
+
+fn shown(path: &str, number: usize, line: &[u8], start: usize, end: usize) -> Hit {
+    let before = String::from_utf8_lossy(&line[..start]).into_owned();
+    let before = before.trim_start();
+    let long = before.chars().count();
+    let before = if long > BEFORE {
+        format!("…{}", before.chars().skip(long - BEFORE).collect::<String>())
+    } else {
+        before.into()
+    };
+    let it = String::from_utf8_lossy(&line[start..end]).into_owned();
+    let after: String = String::from_utf8_lossy(&line[end..]).trim_end().chars().take(AFTER).collect();
+    let from = before.encode_utf16().count();
+    Hit { path: path.into(), line: number, from, to: from + it.encode_utf16().count(), text: before + &it + &after }
 }
 
 fn stamp(meta: &std::fs::Metadata) -> String {
@@ -198,6 +373,9 @@ fn stamp(meta: &std::fs::Metadata) -> String {
 
 /// Nothing when it is still what it was at `unless`.
 pub fn read(root: &Path, path: &str, unless: Option<&str>) -> Result<Option<Text>, String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.read(path, unless);
+    }
     let path = inside(root, path)?;
     let meta = path.metadata().map_err(told)?;
     // A pipe or a device would never end.
@@ -223,6 +401,9 @@ pub fn read(root: &Path, path: &str, unless: Option<&str>) -> Result<Option<Text
 /// Whole or not at all, and only over what was read: with another stamp somebody wrote meanwhile.
 /// Without one, the file is not there and is made again.
 pub fn save(root: &Path, path: &str, text: &str, known: Option<&str>) -> Result<String, String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.save(path, text, known);
+    }
     let path = inside(root, path)?;
     let meta = match path.metadata() {
         Ok(meta) => meta,
@@ -270,6 +451,9 @@ fn other_names(_: &std::fs::Metadata) -> bool {
 }
 
 pub fn create(root: &Path, path: &str, folder: bool) -> Result<(), String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.create(path, folder);
+    }
     let path = itself(root, path)?;
     if path.symlink_metadata().is_ok() {
         return Err("EXISTS".into());
@@ -283,6 +467,9 @@ pub fn create(root: &Path, path: &str, folder: bool) -> Result<(), String> {
 
 /// Never over something that is there.
 pub fn rename(root: &Path, from: &str, to: &str) -> Result<(), String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.rename(from, to);
+    }
     let (from, to) = (itself(root, from)?, itself(root, to)?);
     from.symlink_metadata().map_err(told)?;
     if to.symlink_metadata().is_ok() {
@@ -366,17 +553,18 @@ mod tests {
             std::fs::write(dir.path().join(name), "").unwrap();
         }
         std::fs::write(dir.path().join(".gitignore"), "node_modules\n.env\n").unwrap();
-        let look = |query: &str| find(dir.path(), query, 50).into_iter().map(|one| one.path).collect::<Vec<_>>();
+        let look =
+            |query: &str| find(dir.path(), query, 50).unwrap().into_iter().map(|one| one.path).collect::<Vec<_>>();
         assert_eq!(
             look("docker"),
             ["docker", ".dockerignore", "docker/base/Dockerfile", "src/linux.Dockerfile", "docker/base"]
         );
-        assert_eq!(find(dir.path(), "env", 1), [Found { path: ".env".into(), is_dir: false, ignored: true }]);
+        assert_eq!(find(dir.path(), "env", 1).unwrap(), [Found { path: ".env".into(), is_dir: false, ignored: true }]);
         assert_eq!(look("node_modules"), ["node_modules"]);
         assert_eq!(look("diseño"), look("DISENO"));
         assert_eq!(look("diseño").len(), 1);
         assert!(look("config").is_empty(), "nothing of .git");
-        assert_eq!(find(dir.path(), "docker", 2).len(), 2);
+        assert_eq!(find(dir.path(), "docker", 2).unwrap().len(), 2);
     }
 
     #[test]
@@ -474,5 +662,35 @@ mod tests {
         rename(root, "README.md", "readme.md").unwrap();
         assert!(list(root, "").unwrap().iter().any(|e| e.name == "readme.md"));
         assert_eq!(rename(root, "no", "yes").unwrap_err(), "GONE");
+    }
+
+    #[test]
+    fn a_text_is_found_in_the_lines_that_have_it() {
+        let root = std::env::temp_dir().join(format!("consoleflow-search-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let long = format!("{}Total(1){}", "ñ".repeat(90), "x".repeat(900));
+        for (name, text) in [
+            (".gitignore", "fuera.txt\n".to_string()),
+            (".git/config", "total(".into()),
+            ("fuera.txt", "total(".into()),
+            ("src/a.ts", "uno\r\n\t💶 total(2) y total(3)\r\nTOTAL(\n".into()),
+            ("src/b.ts", long),
+            ("dato.bin", "\0total(".into()),
+        ] {
+            std::fs::write(root.join(name), text).unwrap();
+        }
+        let found = search(&root, "total(").unwrap();
+        let seen: Vec<_> = found.all.iter().map(|one| (one.path.as_str(), one.line)).collect();
+        assert_eq!(seen, [("src/a.ts", 2), ("src/a.ts", 3), ("src/b.ts", 1)]);
+        assert_eq!((found.all[0].text.as_str(), found.all[0].from, found.all[0].to), ("💶 total(2) y total(3)", 3, 9));
+        // Of a long line, what is around it.
+        assert_eq!((found.all[2].from, found.all[2].text.chars().count()), (41, 41 + 6 + 200));
+        assert_eq!(search(&root, "TOTAL(").unwrap().all.len(), 1);
+        assert!(search(&root, "  ").unwrap().all.is_empty() && !found.cut);
+        std::fs::write(root.join("src/c.ts"), "total(\n".repeat(300)).unwrap();
+        let many = search(&root, "total(").unwrap();
+        assert!(many.cut && many.all.iter().filter(|one| one.path == "src/c.ts").count() == 100);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

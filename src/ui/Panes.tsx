@@ -1,6 +1,7 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { Bookmark, ChevronDown, ChevronRight, Columns2, Copy, GitBranch, ListTree, Maximize2, Minimize2, Paperclip, RotateCcw, Rows2, X } from "lucide-react";
+import { Bookmark, ChevronRight, Columns2, Copy, GitBranch, ListTree, Maximize2, Minimize2, Paperclip, RotateCcw, Rows2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { leaving, usePaneMotion } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { clock, count, duration } from "../lib/format";
@@ -9,28 +10,37 @@ import { needsAnswer, useNotices } from "../state/attention";
 import { type Node, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
+import { together, toggleTogether, useTogether } from "../state/together";
 import { canResume, activeTab, closePane, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
 import { type Block, termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { Button, Divider, IconButton } from "./bits";
 import { attachPaths, canTell, openFile, showInFolder, tellAgent } from "./files";
 import { Given } from "./Given";
-import { profileEntries } from "./entries";
-import { AgentMark } from "./Marks";
+import { editCommand } from "./Commands";
+import { Above, Filter, Together } from "./Reading";
+import { profileEntries, remoteEntries } from "./entries";
+import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu, paste } from "./Menu";
 import { useTerm } from "./TopBar";
 import { Select } from "./Select";
 
 export function Panes() {
   const tab = useWorkspace(activeTab);
+  const at = useWorkspace((s) => s.tabs.findIndex((one) => one.id === s.active));
+  const box = useRef<HTMLElement>(null);
+  usePaneMotion(box, tab?.id ?? "", at, !tab ? "" : tab.maximized ? tab.focused : shapeOf(tab.root));
   if (!tab) return <main className="panes" />;
   const many = panesOf(tab.root).length > 1;
   return (
-    <main className="panes" aria-label={t("Terminales", "Terminals")}>
+    <main ref={box} className="panes" aria-label={t("Terminales", "Terminals")}>
       {tab.maximized ? <PaneView key={tab.focused} id={tab.focused} many={many} /> : <Tree node={tab.root} many={many} />}
     </main>
   );
 }
+
+/** How they are divided, whatever the size of each. */
+const shapeOf = (node: Node): string => (node.type === "pane" ? node.pane : `${node.dir}(${shapeOf(node.a)} ${shapeOf(node.b)})`);
 
 function Tree({ node, many }: { node: Node; many: boolean }) {
   const box = useRef<HTMLDivElement>(null);
@@ -74,6 +84,9 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
   const status = useWorkspace((s) => s.statuses[id]);
   const folded = useWorkspace((s) => s.folded === id);
   const finding = useWorkspace((s) => s.finding === id);
+  const filtering = useWorkspace((s) => (s.filtering?.pane === id ? s.filtering : null));
+  const tab = useTogether((s) => s.tab);
+  const shared = useWorkspace((s) => tab !== null && together(s).includes(id));
   const blocks = useSettings((s) => s.settings.blocks);
   const view = useTerm(id);
   const slot = useRef<HTMLDivElement>(null);
@@ -106,9 +119,9 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
   const title = paneTitle(pane, view.title);
   return (
     <section
-      className={`pane ${focused ? "focused" : ""} ${many ? "many" : ""}`}
+      className={`pane ${focused ? "focused" : ""} ${many ? "many" : ""} ${shared ? "shared" : ""}`}
       data-pane={id}
-      aria-label={`${title}, ${pane.agent ? t("agente", "agent") : t("terminal", "terminal")}`}
+      aria-label={`${title}, ${pane.agent ? t("agente", "agent") : pane.remote ? t("conexión", "connection") : t("terminal", "terminal")}`}
       onFocusCapture={() => focusPane(id, false)}
       onPointerDownCapture={() => focusPane(id, false)}
     >
@@ -120,8 +133,9 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
             {status.task && status.state !== "ready" ? ` · ${status.task}` : ""}
           </span>
         )}
-        {!pane.agent && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
+        {!pane.agent && !pane.remote && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
         <span className="spacer" />
+        {shared && <Together onStop={toggleTogether} />}
         <span className="pane-tools">
           <IconButton label={t("Dividir a la derecha", "Split right")} shortcut={keyFor("pane.splitRight")} onClick={() => (focusPane(id, false), void splitPane("row"))}>
             <Columns2 size={14} />
@@ -157,9 +171,11 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
           }}
         />
         {blocks && view.blocks.length > 0 && !view.alternate && !folded && <BlockIndex id={id} />}
+        {!folded && !filtering && <Above id={id} />}
         {folded && <Folded id={id} />}
+        {filtering && <Filter key={filtering.block ?? ""} id={id} block={filtering.block} />}
         {finding && <Find id={id} />}
-        {view.scrolled && !folded && (
+        {view.scrolled && !folded && !filtering && (
           <button type="button" className="to-end" onClick={() => termOf(id).xterm.scrollToBottom()}>
             {t("Ir al final", "Jump to end")}
           </button>
@@ -172,10 +188,14 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         <div className="ended" role="status">
           <span>
             {view.phase === "restored"
-                ? t(`${pane.profile.name} no se reinicia solo.`, `${pane.profile.name} does not start again by itself.`)
+                ? pane.remote?.copy ? t(`Quedó sin hacer: ${title}.`, `Left undone: ${title}.`) : pane.remote ? t(`No hay conexión con ${title}.`, `Not connected to ${title}.`) : t(`${pane.profile.name} no se reinicia solo.`, `${pane.profile.name} does not start again by itself.`)
                 : view.phase === "failed"
                   ? t("No se pudo abrir: ", "It could not be opened: ") + view.problem
-                  : view.exit?.signal
+                  : pane.remote?.copy
+                    ? t("No se pudo copiar. Arriba dice por qué.", "It could not be copied. It says why above.")
+                    : pane.remote && view.exit?.exitCode === 255
+                    ? t("Se perdió la conexión, o no se pudo abrir.", "The connection was lost, or could not be opened.")
+                    : view.exit?.signal
                     ? t(`Terminó por la señal ${view.exit.signal}.`, `Ended by signal ${view.exit.signal}.`)
                     : view.exit?.exitCode == null
                       ? t("Terminó. El sistema no indicó cómo.", "Ended. The system did not say how.")
@@ -187,9 +207,9 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
             </Button>
           )}
           {view.phase === "restored" ? (
-            <Button onClick={() => launch(pane)}>{canResume(pane) ? t("Empezar otra", "Start a new one") : t("Iniciar", "Start")}</Button>
+            <Button kind={pane.remote ? "main" : "plain"} onClick={() => launch(pane)}>{pane.remote?.copy ? t("Copiar ahora", "Copy now") : pane.remote ? t("Conectar", "Connect") : canResume(pane) ? t("Empezar otra", "Start a new one") : t("Iniciar", "Start")}</Button>
           ) : (
-            <Button onClick={() => void restartPane(id)}>{t("Abrir de nuevo", "Open again")}</Button>
+            <Button kind={pane.remote ? "main" : "plain"} onClick={() => void restartPane(id)}>{pane.remote?.copy ? t("Reintentar", "Try again") : pane.remote ? t("Reconectar", "Reconnect") : t("Abrir de nuevo", "Open again")}</Button>
           )}
           <Button kind="quiet" onClick={() => void closePane(id, true)}>
             {t("Cerrar", "Close")}
@@ -225,10 +245,24 @@ function Where({ pane, title }: { pane: Pane; title: string }) {
   const at = Math.max(short.lastIndexOf("/"), short.lastIndexOf("\\")) + 1;
   // The folder is already said by the path: the title only when it says something else.
   const named = pane.agent !== null || pane.title !== null || (view.title !== "" && title === view.title);
+  if (pane.remote)
+    return (
+      <>
+        <button type="button" className={`who ${view.phase === "running" ? "live" : "shell"}`} aria-label={t("Qué hacer con esta conexión", "What to do with this connection")} title={t("Conexión por SSH", "SSH connection")} onClick={(e) => void menuBelow(e.currentTarget, remoteEntries(pane))}>
+          <PaneMark pane={pane} size={15} />
+        </button>
+        <strong>{title}</strong>
+        {title !== pane.remote.at && (
+          <button type="button" className="path" title={pane.remote.at} onClick={(e) => void menuBelow(e.currentTarget, remoteEntries(pane))}>
+            <b>{pane.remote.at}</b>
+          </button>
+        )}
+      </>
+    );
   return (
     <>
       <button type="button" className={`who ${agent ? "" : "shell"} ${asks ? "asks" : ""}`} aria-label={t("Abrir con otro shell", "Open with another shell")} title={`${pane.profile.name} · ${t("Abrir con otro shell", "Open with another shell")}`} onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => void splitPane("row", { profile })))}>
-        <AgentMark agent={agent} size={15} />
+        <PaneMark pane={pane} size={15} />
       </button>
       {named && <strong>{title}</strong>}
       <button
@@ -271,13 +305,20 @@ function terminalEntries(id: string): Entry[] {
     { label: t("Seleccionar todo", "Select all"), run: () => (termOf(id).focus(), xterm.selectAll()) },
     "-",
     ...(canTell() ? [{ label: t("Pasar la selección al agente", "Give the selection to the agent"), disabled: !chosen, run: () => tellAgent(`${chosen}\n`) }] : []),
-    { label: t("Adjuntar un archivo…", "Attach a file…"), key: keyFor("file.attach"), run: () => perform("file.attach") },
-    { label: t("Abrir el archivo", "Open the file"), key: keyFor("file.openUnderCursor"), run: () => void openFile(pane, termOf(id).underCursor()) },
+    ...(pane.remote
+      ? [{ label: t("Abrir el archivo", "Open the file"), key: keyFor("file.openUnderCursor"), run: () => void openFile(pane, termOf(id).underCursor()) }]
+      : [
+          { label: t("Adjuntar un archivo…", "Attach a file…"), key: keyFor("file.attach"), run: () => perform("file.attach") },
+          { label: t("Abrir el archivo", "Open the file"), key: keyFor("file.openUnderCursor"), run: () => void openFile(pane, termOf(id).underCursor()) },
+        ]),
     { label: t("Buscar…", "Find…"), key: keyFor("terminal.find"), run: () => perform("terminal.find") },
     "-",
     { label: t("Dividir a la derecha", "Split right"), key: keyFor("pane.splitRight"), run: () => perform("pane.splitRight") },
     { label: t("Dividir hacia abajo", "Split down"), key: keyFor("pane.splitDown"), run: () => perform("pane.splitDown") },
     { label: t("Limpiar", "Clear"), run: () => xterm.clear() },
+    "-",
+    { label: t("Filtrar la última salida…", "Filter the last output…"), run: () => perform("block.filter") },
+    { label: t("Mis comandos…", "My commands…"), key: keyFor("command.saved"), run: () => perform("command.saved") },
   ];
 }
 
@@ -291,6 +332,8 @@ export function blockEntries(id: string, block: Block): Entry[] {
     ...(canTell() ? [{ label: t("Pasar al agente", "Give to the agent"), run: () => tellBlock(id, block) }] : []),
     { label: t("Copiar el comando", "Copy command"), run: () => copy(block.command) },
     { label: t("Copiar la salida", "Copy output"), run: () => copy(term.textOf(block)) },
+    { label: t("Filtrar la salida…", "Filter the output…"), run: () => useWorkspace.setState({ folded: null, filtering: { pane: id, block: block.id } }) },
+    { label: t("Guardar el comando…", "Save the command…"), run: () => editCommand({ command: block.command }) },
     { label: block.bookmarked ? t("Quitar la marca", "Remove bookmark") : t("Marcar", "Bookmark"), run: () => term.bookmark(block.id) },
   ];
 }
@@ -305,8 +348,8 @@ export function tellBlock(id: string, block: Block) {
   const exit = block.exit === null ? "" : `\n[${t("código de salida", "exit code")} ${block.exit}]`;
   tellAgent(`$ ${block.command}\n${termOf(id).textOf(block, 2000)}${exit}\n`);
 }
-const mark = (block: Block) => (block.endedAt === null ? "running" : block.exit ? "failed" : "ok");
-const outcome = (block: Block) =>
+export const mark = (block: Block) => (block.endedAt === null ? "running" : block.exit ? "failed" : "ok");
+export const outcome = (block: Block) =>
   block.endedAt === null ? t("en curso", "running") : block.exit === null ? t("terminó", "ended") : block.exit === 0 ? t("correcto", "succeeded") : t(`error ${block.exit}`, `error ${block.exit}`);
 
 /** The commands of the session on one side, as anchors: seen by opening it, out of the way otherwise. */
@@ -324,7 +367,7 @@ function BlockIndex({ id }: { id: string }) {
       </button>
     );
   return (
-    <aside className="block-index" aria-label={t("Índice de bloques", "Block index")} onKeyDown={(e) => e.key === "Escape" && (setOpen(false), termOf(id).focus())}>
+    <aside ref={leaving("fade")} className="block-index" aria-label={t("Índice de bloques", "Block index")} onKeyDown={(e) => e.key === "Escape" && (setOpen(false), termOf(id).focus())}>
       <header>
         <Select
           label={t("Mostrar", "Show")}
@@ -413,7 +456,7 @@ function Folded({ id }: { id: string }) {
             <article key={block.id} className={mark(block)}>
               <header>
                 <button type="button" className="fold" aria-expanded={isOpen} onClick={() => setOpen((was) => (was.has(block.id) ? new Set([...was].filter((one) => one !== block.id)) : new Set([...was, block.id])))}>
-                  {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <ChevronRight size={14} className={isOpen ? "open" : ""} />
                   <code>{block.command}</code>
                 </button>
                 <small>
@@ -489,7 +532,7 @@ function Find({ id }: { id: string }) {
     termOf(id).focus();
   };
   return (
-    <div className="find" role="search">
+    <div ref={leaving("fade")} className="find" role="search">
       <input
         ref={input}
         value={text}
@@ -518,6 +561,7 @@ function Drop({ id }: { id: string }) {
   const [over, setOver] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const agent = useWorkspace((s) => agentOf(s.panes[id]));
+  const far = useWorkspace((s) => s.panes[id]?.remote !== undefined);
   useEffect(() => {
     const inside = (position: { x: number; y: number }) => {
       const area = box.current?.closest(".pane")?.getBoundingClientRect();
@@ -528,7 +572,7 @@ function Drop({ id }: { id: string }) {
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "leave") return setOver(false);
       const here = inside(payload.position);
-      if (payload.type !== "drop") return setOver(here);
+      if (payload.type !== "drop") return setOver(here && !useWorkspace.getState().panes[id]?.remote?.copy);
       setOver(false);
       const pane = useWorkspace.getState().panes[id];
       if (here && pane && payload.paths.length > 0) void attachPaths(pane, payload.paths);
@@ -537,7 +581,7 @@ function Drop({ id }: { id: string }) {
   }, [id]);
   return (
     <div ref={box} className={`drop ${over ? "on" : ""}`} aria-hidden={!over}>
-      {over && <div>{agent ? t("Suelta para adjuntar", "Drop to attach") : t("Suelta para escribir la ruta", "Drop to type the path")}</div>}
+      {over && <div>{agent ? t("Suelta para adjuntar", "Drop to attach") : far ? t("Suelta para subirlo al servidor", "Drop to upload it to the server") : t("Suelta para escribir la ruta", "Drop to type the path")}</div>}
     </div>
   );
 }

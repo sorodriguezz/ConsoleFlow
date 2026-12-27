@@ -2,7 +2,7 @@ import { t } from "../lib/i18n";
 import type { Action } from "../lib/keys";
 import { lookForGit, useGitTool } from "./git";
 import { settings, useSettings } from "./settings";
-import { detectAgents, refreshAllGit, useWorkspace } from "./workspace";
+import { detectAgents, profiles, refreshAllGit, useWorkspace } from "./workspace";
 
 /** What of other programs is on this computer. What needs one that is not there is not shown, and comes back
  *  by itself when it is installed. The answers are read again by whoever shows them: `useSettings(hasAgents)`. */
@@ -27,9 +27,11 @@ export const hasGit = () => useGitTool.getState().tool?.found !== false;
 
 const NEEDS: Partial<Record<Action, () => boolean>> = {
   "agent.launch": hasAgents,
+  "tab.newWith": () => profiles().length > 1,
   "block.attachError": hasAgents,
   "usage.show": hasMeter,
   "changes.show": hasGit,
+  "changes.past": hasGit,
 };
 export const isPossible = (action: Action) => NEEDS[action]?.() ?? true;
 

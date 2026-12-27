@@ -74,7 +74,7 @@ dejan apagadas las dos preguntas.
 
 ## 9. No guarda claves
 
-Sin proveedores propios no hay ninguna que guardar. Los agentes y Git usan su propia sesión.
+Sin proveedores propios no hay ninguna que guardar. Los agentes, Git y `ssh` usan su propia sesión.
 
 ## 10. Consumo de las suscripciones sin leer credenciales
 
@@ -260,3 +260,105 @@ nombre no basta. Una cosa se cambia en un solo sitio.
 - Lo que se escribe se aplica al terminar, no a cada tecla: a medias, «20000» pasa por «200» y recortaba lo recordado.
 - Lo que borra algo pregunta antes.
 - No hay un límite de agentes a la vez. Contaba los abiertos y no los que trabajan, y dejaba en cola uno pedido a propósito.
+
+## 28. La paleta empieza por lo que sirve ahora
+
+Con todo lo que tiene nombre en una sola lista, había que leer cincuenta filas para encontrar una. Antes de escribir se ve lo
+que tiene sentido en ese momento, por grupos (`palette.tsx`): igualar paneles no sale con uno solo. Lo que se hace con teclas
+(la pestaña siguiente, el tamaño de la letra) y cada sección de Ajustes salen al escribir. Nada queda sin encontrarse.
+
+El `+` abre siempre el shell de siempre, sin preguntar. Elegir otro es la flecha de al lado, a la vista: antes era el botón
+derecho, y nadie tenía cómo saberlo.
+
+## 29. Los servidores, con el `ssh` del equipo
+
+Una conexión es una terminal que ejecuta `ssh` con sus opciones (`remote.ts`). Una biblioteca propia obligaría a rehacer lo que
+ese programa ya resuelve: el agente de claves, `known_hosts`, `ProxyJump`, las llaves físicas y cada línea de `~/.ssh/config`.
+
+- No se guarda ninguna contraseña. La pide `ssh` en su terminal, igual que la huella de un servidor nuevo.
+- `~/.ssh/config` se lee, con sus `Include`, para ofrecer los nombres que tiene. Nunca se escribe.
+- El nombre del servidor va detrás de `--`: un servidor llamado `-oProxyCommand=…` no llega a ser una opción.
+- Al reabrir la aplicación no se conecta con nadie hasta que se pide, como con los agentes (sección 12).
+- La carpeta que dice un servidor es suya, no de este equipo: no cambia de proyecto ni convierte rutas en enlaces.
+- Subir y bajar es `scp`, en un panel bajo la conexión. Ahí se ve cuánto lleva y se responde si pide la clave. Se cierra solo si
+  salió bien; si no, queda a la vista por qué.
+
+## 30. El historial, y deshacer solo lo que es tuyo
+
+Está al final de «Cambios», plegado, y se pide solo al abrirlo. Es la lista de esta rama, sin dibujar las otras.
+
+Deshacer es de la última confirmación y con `reset --soft`: sus cambios vuelven a Preparados y su mensaje al campo. No se ofrece
+si ya está en un servidor, porque otros pueden tenerla, ni para la primera ni para la que junta dos ramas. Rust lo comprueba otra
+vez en el momento de hacerlo: entre ver la lista y pulsar, un agente pudo confirmar algo.
+
+## 31. Buscar dentro de los archivos
+
+Lo hace Rust recorriendo el proyecto, sin índice que mantener y sin entrar en lo que Git ignora. Busca el texto tal cual, no un patrón, y distingue mayúsculas solo
+si se escribe alguna. Tiene un tope de resultados, y cuando lo alcanza lo dice.
+
+## 32. Se mueve la imagen, no el sitio
+
+Las cosas llegan a su lugar en vez de saltar: la marca de la pestaña o la sección elegida va de una a otra, un panel nuevo entra
+por su lado, uno maximizado crece desde donde estaba, las barras salen por su borde y lo que se cierra se desvanece (`motion.ts`).
+
+- El sitio cambia de una vez y solo se mueve lo que se ve, con `transform`, `opacity` y `clip-path`. Si un panel cambiara de tamaño
+  poco a poco, su programa recibiría un aviso en cada paso y lo dibujaría todo otra vez.
+- Dura entre 130 y 220 ms, y nunca hay que esperar: el teclado y los clics van a lo nuevo desde el primer momento.
+- Lo que se cierra es el mismo elemento, que React ya soltó, un instante más sobre la página. No se puede pulsar ni lo lee un lector
+  de pantalla.
+- Lo que cambia por su cuenta no se anima: ni la salida de un programa, ni un título, ni el arranque.
+- Con «Reducir movimiento» en el sistema, o en Ajustes › Apariencia, no se mueve nada.
+
+## 33. Ayudar a escribir sin escribir por nadie
+
+Para sugerir, completar o colorear hay que saber qué hay escrito en el prompt. El shell lo dice: su integración marca dónde empieza
+el comando (`133;B`), y lo demás se lee de la pantalla (`line.ts`). No se guarda una copia de lo tecleado, que dejaría de ser cierta
+con el historial, un atajo o lo que complete el propio shell.
+
+- Nada se ejecuta. Una sugerencia, una opción o una corrección se escriben en el prompt, y la tecla Intro es de quien usa la terminal.
+- Lo gris y los colores se dibujan encima de la terminal, no dentro: copiar, buscar y el historial solo ven lo real.
+- Si el shell ya tiene sugerencias o colores, se dejan los suyos.
+- Con `Tab` solo se ofrece donde se sabe qué sigue (`specs.ts`). En lo demás, `Tab` es del shell, como siempre.
+- Una corrección solo se propone tras un error, y con un programa, un subcomando o un script que existen.
+- No hay nada de esto en un servidor, en un programa de pantalla completa ni donde se escribe una contraseña.
+
+## 34. Comandos guardados
+
+Un hueco es `{{nombre}}`, y `{{nombre=valor}}` dice lo que suele ser. Al rellenarlo, el comando queda en el prompt sin ejecutarse, con
+lo escrito tal cual: quien lo rellena ve lo que va a ejecutar.
+
+## 35. Escribir en varias a la vez
+
+Es de una pestaña y se ve en cada panel mientras dura. Lo tecleado va a las terminales a la vista, nunca a un agente, que lo tomaría por
+un mensaje, ni a una copia por `scp`. Lo que una terminal contesta sola a su programa, y lo que hace el ratón, no se repite en las demás.
+
+## 36. Leer una salida larga
+
+El comando se queda arriba mientras se ve su salida y no su línea. Filtrar no toca la terminal: abre la lista de las líneas que
+coinciden, con su número, y al elegir una se va a ella.
+
+## 37. Los archivos de un servidor, por la misma conexión
+
+La terminal abre la conexión y deja que otras preguntas entren por ella (`ControlMaster`). Así no se pide la contraseña otra vez y cada
+pregunta tarda lo que tarda la red. No se instala nada en el servidor: cada pregunta es un guion de `sh` con lo que hay en
+cualquiera, y su propio `git` (`far.rs`).
+
+- Una carpeta de allí se escribe `ssh://servidor/ruta`. Archivos, editor y cambios son los mismos de siempre; quien lee y escribe es otro.
+- El panel sigue a la terminal: su carpeta se mira en `/proc`, o con `ps` y `lsof`. Si hay archivos abiertos, solo se cambia de carpeta al ir a otro repositorio.
+- Al guardar se comprueba que nadie cambió el archivo, y se escribe en otro que después toma su lugar. Conserva sus permisos.
+- Se pregunta menos que en este equipo (de 3 a 9 segundos), y como mucho seis cosas a la vez: un servidor suele admitir diez por conexión, y la terminal es una.
+- Los enchufes de esas conexiones están en una carpeta privada, y se van al salir.
+- En Windows el `ssh` del sistema no comparte conexiones. Cada pregunta entra por su cuenta, sin nadie que responda: hace falta una clave.
+
+## 38. El editor y los servidores de lenguaje
+
+Se usa el protocolo común (LSP) con los programas que ya estén instalados. ConsoleFlow no trae ni descarga ninguno: en Ajustes está
+el comando de cada uno, y se deja en la terminal sin ejecutar.
+
+- **Se pregunta una vez por proyecto.** Para conocer un proyecto, algunos ejecutan parte de él (`build.rs`, el TypeScript que trae). Abrir un archivo de otro no puede ser ejecutarlo.
+- Rust los arranca y pasa los mensajes (`lang.rs`); lo que significan es cosa del editor (`help.ts`). Hay uno por lenguaje y proyecto, desde la carpeta más alta que lo es, para que los paquetes de un mismo proyecto lo compartan.
+- Un archivo sigue abierto para el servidor mientras tenga pestaña. Así conoce lo que no se ha guardado en los que no están delante.
+- Cambiar un nombre es todo o nada: si uno de los archivos no se puede cambiar, no se toca ninguno. Quedan sin guardar, con un botón para guardarlos.
+- Lo que un servidor dice de un nombre llega como HTML. Solo se deja la forma del texto, sin imágenes, enlaces ni atributos.
+- El que termina no se arranca otra vez solo: se dice, con su última línea y un botón. El que nadie usa se detiene: al minuto sin archivos abiertos, a los diez si son de un proyecto que no se ve.
+- Los archivos de un servidor SSH no tienen esta ayuda: el programa tendría que estar allí.

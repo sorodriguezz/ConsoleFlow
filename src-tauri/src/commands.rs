@@ -22,7 +22,7 @@ use crate::db::{Db, HistoryEntry, Project, Snippet, Suggestion};
 use crate::ledger::{self, UsageRow};
 use crate::net::Failure;
 use crate::term::{self, Terminals};
-use crate::{files, git, git_tool, plans, prompt, secret_scan, shell_integration, shells};
+use crate::{far, files, git, git_tool, lang, plans, prompt, secret_scan, shell_integration, shells};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -201,6 +201,12 @@ pub struct OpenTerminal {
     /// `claude` and the like, when what runs is an agent and not a shell.
     #[serde(default)]
     pub agent: Option<String>,
+    /// A connection to another computer.
+    #[serde(default)]
+    pub remote: bool,
+    /// It goes through the connection that this other terminal has open.
+    #[serde(default)]
+    pub via: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -235,6 +241,15 @@ pub async fn term_open(
     let mut on_end: Option<Box<dyn FnOnce() + Send>> = None;
     let mut hooked = false;
     match spec.agent.as_deref() {
+        // Its configuration may name programs to go through, which are where the user's shell finds them.
+        None if spec.remote => {
+            launch.env.insert(0, ("PATH".into(), agents::login_path().await.into()));
+            let ours = match &spec.via {
+                Some(other) => far::through(other),
+                None => far::share(&spec.id),
+            };
+            launch.args.splice(0..0, ours);
+        }
         None => {
             if let Some(ours) = shell_integration::prepare(&launch.program, &launch.args, &launch.env) {
                 integrated = true;
@@ -477,6 +492,28 @@ pub async fn git_diff(
     away(move || git::diff(Path::new(&root), &path, from.as_deref(), since.as_deref())).await
 }
 
+/// The commits of the past, or the ones of a file.
+#[tauri::command]
+pub async fn git_log(root: String, path: Option<String>, skip: usize, limit: usize) -> Result<Vec<git::Past>> {
+    away(move || git::log(Path::new(&root), path.as_deref(), skip, limit)).await
+}
+
+/// Its whole message, and the files it changed.
+#[tauri::command]
+pub async fn git_commit_files(root: String, id: String) -> Result<(String, Vec<git::Changed>)> {
+    away(move || git::commit_files(Path::new(&root), &id)).await
+}
+
+#[tauri::command]
+pub async fn git_commit_diff(root: String, path: String, from: Option<String>, id: String) -> Result<git::FileDiff> {
+    away(move || git::diff_in(Path::new(&root), &path, from.as_deref(), &id)).await
+}
+
+#[tauri::command]
+pub async fn git_undo_commit(root: String, id: String) -> Result<String> {
+    away(move || git::undo_commit(Path::new(&root), &id)).await
+}
+
 /// The hooks of a repository look for their programs where the user's shell does.
 async fn with_git<T: Send + 'static>(
     root: String,
@@ -588,7 +625,7 @@ fn resolve(cwd: &str, text: &str) -> Option<Found> {
 /// What there is in the project whose path has these letters in this order.
 #[tauri::command]
 pub async fn find_files(root: String, query: String, limit: usize) -> Result<Vec<files::Found>> {
-    away(move || Ok(files::find(Path::new(&root), &query, limit))).await
+    away(move || files::find(Path::new(&root), &query, limit)).await
 }
 
 /// The folder of a project the user opened: the page cannot name another one.
@@ -597,7 +634,7 @@ async fn in_project<T: Send + 'static>(
     root: String,
     work: impl FnOnce(&Path) -> Result<T> + Send + 'static,
 ) -> Result<T> {
-    if !db.projects()?.iter().any(|one| one.path == root) {
+    if !far::known(&root) && !db.projects()?.iter().any(|one| one.path == root) {
         return Err("OUTSIDE".into());
     }
     away(move || work(Path::new(&root))).await
@@ -606,6 +643,12 @@ async fn in_project<T: Send + 'static>(
 #[tauri::command]
 pub async fn list_folder(db: State<'_, Db>, root: String, path: String) -> Result<Vec<files::Entry>> {
     in_project(&db, root, move |root| files::list(root, &path)).await
+}
+
+/// The lines of its files that have a text.
+#[tauri::command]
+pub async fn search_text(db: State<'_, Db>, root: String, text: String) -> Result<files::Hits> {
+    in_project(&db, root, move |root| files::search(root, &text)).await
 }
 
 #[tauri::command]
@@ -758,6 +801,85 @@ pub async fn agents_detect(db: State<'_, Db>, versions: bool) -> Result<Vec<agen
     Ok(agents::detect(&chosen, &custom, versions).await)
 }
 
+/// What can be written next where that command line is.
+#[tauri::command]
+pub async fn offers(cwd: String, kind: crate::offers::Kind) -> Result<Vec<crate::offers::Offer>> {
+    Ok(crate::offers::look(Path::new(&cwd), kind).await)
+}
+
+/// Where `ssh` is, and the servers of its own configuration.
+/// Where the terminal of a connection is, on its server, and its Git. `name` is how the server is called from here on.
+#[tauri::command]
+pub async fn far_look(
+    pane: String,
+    name: String,
+    args: Vec<String>,
+    dir: Option<String>,
+    last: Option<String>,
+) -> Result<far::Seen> {
+    let path = agents::login_path().await;
+    away(move || {
+        far::reach(path);
+        let program = crate::ssh::look(path).program.ok_or("NO_SSH")?;
+        far::open(&name, &pane, program.into(), args)?;
+        far::look(&name, dir.as_deref(), last.as_deref())
+    })
+    .await
+}
+
+/// The languages the editor can be helped with, and who does it if it is installed.
+#[tauri::command]
+pub async fn lang_list() -> Result<Vec<lang::Listed>> {
+    Ok(lang::list(agents::login_path().await).await)
+}
+
+fn is_project(db: &Db, root: &str) -> Result<()> {
+    db.projects()?.iter().any(|one| one.path == root).then_some(()).ok_or_else(|| "OUTSIDE".into())
+}
+
+#[tauri::command]
+pub async fn lang_find(db: State<'_, Db>, root: String, path: String, id: String) -> Result<Option<lang::Place>> {
+    is_project(&db, &root)?;
+    Ok(lang::find(Path::new(&root), &path, &id, agents::login_path().await).await)
+}
+
+/// `path` is any file of what it has to know.
+#[tauri::command]
+pub async fn lang_start(
+    db: State<'_, Db>,
+    session: String,
+    root: String,
+    path: String,
+    id: String,
+    tell: Channel<lang::Said>,
+) -> Result<()> {
+    is_project(&db, &root)?;
+    let reach = agents::login_path().await;
+    let place = lang::find(Path::new(&root), &path, &id, reach).await.ok_or("NO_LANGUAGE")?;
+    lang::start(session, Path::new(&place.base), &id, reach, tell).await
+}
+
+/// Synchronous: they arrive in the order they were sent.
+#[tauri::command]
+pub fn lang_send(session: String, message: String) -> Result<()> {
+    lang::send(&session, message)
+}
+
+#[tauri::command]
+pub async fn lang_stop(session: String) -> Result<()> {
+    away(move || {
+        lang::stop(&session);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn ssh_look() -> Result<crate::ssh::Ssh> {
+    let path = agents::login_path().await;
+    away(move || Ok(crate::ssh::look(path))).await
+}
+
 /// The latest version of each one asked for: `app`, or an agent that is here.
 #[tauri::command]
 pub async fn versions_latest(ids: Vec<String>) -> Result<HashMap<String, String>> {
@@ -819,6 +941,8 @@ fn own_agents(db: &Db) -> (HashMap<String, String>, Vec<(String, String)>) {
 pub fn end_all(app: &AppHandle) {
     app.state::<Arc<Terminals>>().close_all();
     crate::attach::clean();
+    lang::stop_all();
+    far::clean();
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ import { lang, setLanguage } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import type { Action } from "../lib/keys";
 import { PROMPT, type PromptChoice, promptColors } from "../lib/prompt";
+import type { Remote } from "../lib/remote";
 import { DARK, LIGHT, palette, type Theme } from "../lib/theme";
 
 export interface Settings {
@@ -25,6 +26,14 @@ export interface Settings {
   optionIsMeta: boolean;
   screenReader: boolean;
   blocks: boolean;
+  /** What helps while a command is written (`assist.ts`): what comes next in grey, its colours, the options of a program
+   *  with Tab, and what was meant when it failed. */
+  suggest: boolean;
+  colorize: boolean;
+  complete: boolean;
+  correct: boolean;
+  /** The command whose output is being gone through stays at the top. */
+  sticky: boolean;
   prompt: PromptChoice;
   /** It was already said that there is no Git here. */
   gitOffered: boolean;
@@ -34,6 +43,8 @@ export interface Settings {
   backgroundTold: boolean;
   shell: string;
   profiles: Profile[];
+  /** The servers that are connected to. No password is among what is kept. */
+  remotes: Remote[];
   /** Asks once a day which are the latest versions of this app and of the agents that are here. */
   checkVersions: boolean;
   /** What was answered, when, and which ones were already told. */
@@ -62,6 +73,10 @@ export interface Settings {
   sidebarWidth: number;
   /** The files each project had open in the editor, by its folder. */
   editing: Record<string, { open: string[]; active: string | null }>;
+  /** Whether the programs that know a language help in the editor. They may run part of the project they look at. */
+  codeHelp: "ask" | "on" | "off";
+  /** What was said of each project, by its folder. */
+  codeHelpIn: Record<string, boolean>;
   /** How much of the room beside the terminals is the editor's. */
   editorShare: number;
   inspector: boolean;
@@ -86,12 +101,18 @@ export const DEFAULTS: Settings = {
   optionIsMeta: false,
   screenReader: false,
   blocks: true,
+  suggest: true,
+  colorize: true,
+  complete: true,
+  correct: true,
+  sticky: true,
   prompt: PROMPT,
   gitOffered: false,
   background: true,
   backgroundTold: false,
   shell: "",
   profiles: [],
+  remotes: [],
   checkVersions: true,
   versions: { at: 0, latest: {}, told: {} },
   keys: {},
@@ -113,6 +134,8 @@ export const DEFAULTS: Settings = {
   sidebar: true,
   sidebarWidth: 232,
   editing: {},
+  codeHelp: "ask",
+  codeHelpIn: {},
   editorShare: 0.56,
   inspector: false,
   inspectorWidth: 340,

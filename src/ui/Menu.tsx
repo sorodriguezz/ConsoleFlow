@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
+import { useLeaving } from "../lib/motion";
 import { isMac } from "../lib/platform";
 
 export type Entry = { label: string; run: () => void; key?: string; danger?: boolean; disabled?: boolean; checked?: boolean } | "-";
@@ -44,6 +45,7 @@ export async function paste() {
 export function MenuHost() {
   const { at, entries, owner } = useMenu();
   const box = useRef<HTMLDivElement>(null);
+  const held = useLeaving(box, "menu");
   const before = useRef<HTMLElement | null>(null);
   const close = (back = true) => {
     useMenu.setState({ at: null });
@@ -89,7 +91,7 @@ export function MenuHost() {
   if (!at) return null;
   return (
     <div
-      ref={box}
+      ref={held}
       className="menu"
       role="menu"
       onKeyDown={(e) => {

@@ -1,24 +1,28 @@
-import { Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Settings2, X } from "lucide-react";
-import { useEffect, useMemo, useReducer, useState } from "react";
+import { ChevronDown, Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Server, Settings2, X } from "lucide-react";
+import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Plan, Project } from "../lib/contracts";
 import { brief, clock, until } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
+import { leaving, useGlide } from "../lib/motion";
 import { useCompact } from "../lib/room";
 import { shortPath } from "../lib/platform";
+import { addressOf, type Remote } from "../lib/remote";
 import { ACCENTS } from "../lib/theme";
 import { byUse, levelOf, limitName, tightest } from "../lib/usage";
 import { brieflyOf, needsAnswer, useNotices } from "../state/attention";
 import { hasAgents, hasGit, hasMeter } from "../state/installed";
 import { agentOf } from "../state/plans";
+import { byName, connect, editRemote, forgetRemote } from "../state/remotes";
 import { useSettings } from "../state/settings";
 import { newerApp, newerOf } from "../state/versions";
-import { activeProject, askText, canResume, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
+import { activePane, activeProject, askText, canResume, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
 import { keyFor, perform } from "./actions";
-import { Divider, IconButton, Segmented } from "./bits";
+import { Divider, IconButton, Mark, Segmented } from "./bits";
 import { Lines } from "./Diff";
-import { AgentMark } from "./Marks";
+import { profileEntries, remoteEntries } from "./entries";
+import { AgentMark, PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu } from "./Menu";
 import { useTerm } from "./TopBar";
 import { PlanCard } from "./Usage";
@@ -28,9 +32,9 @@ export function Sidebar() {
   const compact = useCompact(useSettings((s) => s.settings.inspector));
   const projects = useWorkspace((s) => s.projects);
   const panes = useWorkspace((s) => s.panes);
-  const here = useWorkspace((s) => activeProject(s)?.id);
+  const here = useWorkspace((s) => (activePane(s)?.remote ? undefined : activeProject(s)?.id));
   const { open, recent } = useMemo(() => {
-    const used = new Set(Object.values(panes).map((pane) => pane.projectId));
+    const used = new Set(Object.values(panes).filter((pane) => !pane.remote).map((pane) => pane.projectId));
     // In a fixed order: jumping around with each click would lose whoever is looking.
     const open = projects.filter((one) => used.has(one.id)).sort((a, b) => a.name.localeCompare(b.name));
     return { open, recent: projects.filter((one) => !used.has(one.id)).slice(0, 8) };
@@ -50,9 +54,13 @@ export function Sidebar() {
   const working = agents.filter((pane) => workingSince({ statuses, observed }, pane.id) !== null && !waiting.includes(pane));
   // With one agent there is nothing to choose from, and without the buttons nothing says that some are missing.
   const filtered = compact || agents.length < 2 || only === "all" ? null : only === "waiting" ? waiting : working;
+  const list = useRef<HTMLDivElement>(null);
+  const saved = useSettings((s) => s.settings.remotes);
+  const order = [...open.map((one) => one.id), "|", ...Object.values(panes).map((one) => `${one.id}${one.projectId}`), "|", ...saved.map((one) => one.id), "|", ...recent.map((one) => one.id), only, compact].join();
+  useGlide(list, ".entry, h3", order, { opacity: 0, transform: "translateX(-8px)" });
   return (
     <>
-      <nav className={`sidebar ${compact ? "compact" : ""}`} style={compact ? undefined : { width }} aria-label={t("Proyectos y sesiones", "Projects and sessions")}>
+      <nav ref={leaving("left")} className={`sidebar ${compact ? "compact" : ""}`} style={compact ? undefined : { width }} aria-label={t("Proyectos y sesiones", "Projects and sessions")}>
         <header>
           <button type="button" className="new-agent" aria-label={main === "tab.new" ? t("Nueva terminal", "New terminal") : t("Nuevo agente", "New agent")} title={compact ? `${main === "tab.new" ? t("Nueva terminal", "New terminal") : t("Nuevo agente", "New agent")}  ${keyFor(main)}` : keyFor(main)} onClick={() => perform(main)}>
             <Plus size={15} />
@@ -61,6 +69,9 @@ export function Sidebar() {
           </button>
           <IconButton label={t("Abrir una carpeta", "Open a folder")} shortcut={keyFor("project.open")} onClick={() => perform("project.open")}>
             <FolderOpen size={15} />
+          </IconButton>
+          <IconButton label={t("Conectar a un servidor por SSH", "Connect to a server over SSH")} onClick={() => perform("remote.connect")}>
+            <Server size={15} />
           </IconButton>
         </header>
         {agents.length > 1 && (
@@ -75,20 +86,21 @@ export function Sidebar() {
             onChange={setOnly}
           />
         )}
-        <div className="sidebar-list">
+        <div ref={list} className="sidebar-list">
           {filtered?.length === 0 && <p className="empty">{only === "waiting" ? t("Ninguno te espera.", "None is waiting for you.") : t("Ninguno está trabajando.", "None is working.")}</p>}
           {open.filter((project) => !filtered || filtered.some((pane) => pane.projectId === project.id)).map((project) => (
             <section key={project.id} aria-label={project.name}>
               <ProjectRow project={project} active={project.id === here} />
               <ul>
                 {Object.values(panes)
-                  .filter((pane) => pane.projectId === project.id && (!filtered || filtered.includes(pane)))
+                  .filter((pane) => pane.projectId === project.id && !pane.remote && (!filtered || filtered.includes(pane)))
                   .map((pane) => (
                     <SessionRow key={pane.id} pane={pane} compact={compact} />
                   ))}
               </ul>
             </section>
           ))}
+          {!filtered && <Servers compact={compact} />}
           {!compact && !filtered && recent.length > 0 && (
             <section aria-label={t("Recientes", "Recent")}>
               <h3>{t("Recientes", "Recent")}</h3>
@@ -122,7 +134,7 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
   // The sessions of a project are in its repository: any of them says on which branch it is.
   const git = useWorkspace((s) => Object.values(s.panes).filter((pane) => pane.projectId === project.id).map((pane) => s.git[pane.id]?.info).find((info) => info?.root === project.path));
   const open = () => {
-    const pane = Object.values(useWorkspace.getState().panes).find((one) => one.projectId === project.id);
+    const pane = Object.values(useWorkspace.getState().panes).find((one) => one.projectId === project.id && !one.remote);
     if (pane) focusPane(pane.id);
     else void openTab({ cwd: project.path });
   };
@@ -178,11 +190,65 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
         <IconButton label={t(`Nueva terminal en ${project.name}`, `New terminal in ${project.name}`)} onClick={() => void openTab({ cwd: project.path })}>
           <Plus size={14} />
         </IconButton>
+        <IconButton label={t(`Elegir el shell para ${project.name}`, `Choose the shell for ${project.name}`)} onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ cwd: project.path, profile }), project.path))}>
+          <ChevronDown size={13} />
+        </IconButton>
         <IconButton label={t(`Más acciones de ${project.name}`, `More actions for ${project.name}`)} onClick={(e) => void menuBelow(e.currentTarget, entries())}>
           <Ellipsis size={14} />
         </IconButton>
       </span>
     </div>
+  );
+}
+
+/** The connections there are and the ones that are saved, each in its place by its name: connecting moves nothing. */
+function Servers({ compact }: { compact: boolean }) {
+  const remotes = useSettings((s) => s.settings.remotes);
+  const panes = useWorkspace((s) => s.panes);
+  const open = Object.values(panes).filter((pane) => pane.remote);
+  const closed = compact ? [] : remotes.filter((one) => !open.some((pane) => pane.remote?.id === one.id));
+  const all = [...open.map((pane) => ({ name: pane.title ?? pane.profile.name, pane, saved: null })), ...closed.map((saved) => ({ name: saved.name, pane: null, saved }))].sort(byName);
+  if (all.length === 0) return null;
+  return (
+    <section aria-label={t("Servidores", "Servers")}>
+      <h3>{t("Servidores", "Servers")}</h3>
+      <ul>{all.map(({ pane, saved }) => (pane ? <SessionRow key={pane.id} pane={pane} compact={compact} /> : <SavedRow key={saved.id} remote={saved} />))}</ul>
+    </section>
+  );
+}
+function SavedRow({ remote }: { remote: Remote }) {
+  const entries = (): Entry[] => [
+    { label: t("Conectar", "Connect"), run: () => void connect(remote) },
+    { label: t("Conectar a la derecha", "Connect to the right"), run: () => void connect(remote, "row") },
+    "-",
+    { label: t("Editar…", "Edit…"), run: () => editRemote(remote) },
+    { label: t("Duplicar…", "Duplicate…"), run: () => editRemote({ ...remote, id: undefined, name: t(`${remote.name} (copia)`, `${remote.name} (copy)`) }) },
+    "-",
+    { label: t("Quitar", "Remove"), danger: true, run: () => forgetRemote(remote) },
+  ];
+  return (
+    <li className="entry">
+      <button
+        type="button"
+        className="session saved"
+        title={addressOf(remote)}
+        onClick={() => void connect(remote)}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          openMenu({ x: e.clientX, y: e.clientY }, entries());
+        }}
+      >
+        <span className="who shell">
+          <Server size={14} aria-hidden="true" />
+        </span>
+        <span className="name">{remote.name}</span>
+      </button>
+      <span className="entry-tools">
+        <IconButton label={t(`Más acciones de ${remote.name}`, `More actions for ${remote.name}`)} onClick={(e) => void menuBelow(e.currentTarget, entries())}>
+          <Ellipsis size={14} />
+        </IconButton>
+      </span>
+    </li>
   );
 }
 
@@ -225,7 +291,8 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const title = paneTitle(pane, view.title);
   const name = title === project ? pane.profile.name : title;
   const last = agent ? undefined : (view.busy ?? view.blocks.at(-1));
-  const phase = view.phase === "restored" ? t("Sin iniciar", "Not started") : over ? t("Terminó", "Ended") : "";
+  const far = pane.remote;
+  const phase = far?.copy && over ? t("Falló", "Failed") : far && (over || view.phase === "restored") ? t("Sin conexión", "Not connected") : view.phase === "restored" ? t("Sin iniciar", "Not started") : over ? t("Terminó", "Ended") : "";
   const wrote = status?.edits.reduce((sum, one) => [sum[0] + one.added, sum[1] + one.removed], [0, 0]);
   const says =
     phase ||
@@ -258,16 +325,20 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   };
   const entries = (): Entry[] => [
     { label: t("Cambiar nombre…", "Rename…"), run: () => void rename() },
-    ...(start ? [{ label: over ? t("Abrir de nuevo", "Open again") : resumes ? t("Continuar la conversación", "Continue the conversation") : t("Iniciar", "Start"), run: start }] : []),
+    ...(start ? [{ label: far?.copy ? t("Reintentar", "Try again") : far ? (over ? t("Reconectar", "Reconnect") : t("Conectar", "Connect")) : over ? t("Abrir de nuevo", "Open again") : resumes ? t("Continuar la conversación", "Continue the conversation") : t("Iniciar", "Start"), run: start }] : []),
     ...(resumes ? [{ label: t("Empezar otra", "Start a new one"), run: () => launch(pane) }] : []),
     ...(ports ?? []).map((port) => ({ label: t(`Abrir localhost:${port}`, `Open localhost:${port}`), run: () => void ipc.openExternal(`http://localhost:${port}`) })),
     "-",
-    { label: t("Dividir a la derecha", "Split right"), run: () => beside("row") },
-    { label: t("Dividir hacia abajo", "Split down"), run: () => beside("column") },
-    { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: view.cwd || pane.cwd }) },
-    "-",
-    ...(hasGit() ? [{ label: t("Ver los cambios", "See changes"), run: () => (focusPane(pane.id, false), perform("changes.show")) }] : []),
-    { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(view.cwd || pane.cwd) },
+    ...(far
+      ? remoteEntries(pane)
+      : [
+          { label: t("Dividir a la derecha", "Split right"), run: () => beside("row") },
+          { label: t("Dividir hacia abajo", "Split down"), run: () => beside("column") },
+          { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: view.cwd || pane.cwd }) },
+          "-" as const,
+          ...(hasGit() ? [{ label: t("Ver los cambios", "See changes"), run: () => (focusPane(pane.id, false), perform("changes.show")) }] : []),
+          { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(view.cwd || pane.cwd) },
+        ]),
     "-",
     { label: agent ? t("Cerrar el agente", "Close agent") : t("Cerrar", "Close"), danger: true, run: () => void closePane(pane.id) },
   ];
@@ -276,12 +347,13 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const heard = ports && ports.length > 0 && <span className="ports" title={ports.map((port) => t(`Servidor en localhost:${port}`, `Server on localhost:${port}`)).join("\n")}>{ports.slice(0, 2).map((port) => `:${port}`).join(" ")}{ports.length > 2 ? "…" : ""}</span>;
   return (
     <li className={`entry ${front ? "active" : ""}`}>
+      {front && <Mark group="sessions" />}
       <button
         type="button"
         className={`session ${front ? "active" : ""} ${agent ? "agent" : ""} ${tall ? "tall" : ""}`}
         aria-current={front}
         aria-label={compact ? label : undefined}
-        title={compact ? [label, agent ? says : last?.command.split("\n")[0]].filter(Boolean).join(" · ") : status?.task || last?.command || undefined}
+        title={compact ? [label, agent ? says : last?.command.split("\n")[0]].filter(Boolean).join(" · ") : status?.task || last?.command || far?.at || undefined}
         onClick={() => focusPane(pane.id)}
         onDoubleClick={() => void rename()}
         onContextMenu={(e) => {
@@ -289,8 +361,8 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
           openMenu({ x: e.clientX, y: e.clientY }, entries());
         }}
       >
-        <span className={`who ${agent || notice ? state : ""} ${agent ? "" : "shell"}`}>
-          <AgentMark agent={agent} size={tall ? 16 : 14} />
+        <span className={`who ${agent || notice ? state : ""} ${agent ? "" : far && view.phase === "running" ? "live" : "shell"}`}>
+          <PaneMark pane={pane} size={tall ? 16 : 14} />
         </span>
         <span className="name">{label}</span>
         {agent ? (
@@ -316,7 +388,7 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
       </button>
       <span className="entry-tools">
         {start && (
-          <IconButton label={over ? t(`Abrir de nuevo ${label}`, `Open ${label} again`) : t(`Iniciar ${label}`, `Start ${label}`)} onClick={start}>
+          <IconButton label={far ? t(`Conectar con ${label}`, `Connect to ${label}`) : over ? t(`Abrir de nuevo ${label}`, `Open ${label} again`) : t(`Iniciar ${label}`, `Start ${label}`)} onClick={start}>
             <Play size={13} />
           </IconButton>
         )}

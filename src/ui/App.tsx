@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect, useRef } from "react";
+import { leaving, startMoving, useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { useCompact } from "../lib/room";
 import { useSettings } from "../state/settings";
@@ -10,6 +11,7 @@ import { Desk } from "./Desk";
 import { Dialogs } from "./Dialogs";
 import { Inspector } from "./Inspector";
 import { MenuHost } from "./Menu";
+import { Offers } from "./Offers";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 import { Writer } from "./Writer";
@@ -19,6 +21,10 @@ export function App() {
   const focus = useWorkspace((s) => s.focusMode);
   const compact = useCompact(inspector);
   const side = !sidebar || compact ? "0px" : `min(${sidebarWidth}px, 26vw)`;
+  // The list comes and goes at the left: what is worked on moves with its edge.
+  const center = useRef<HTMLDivElement>(null);
+  useGlide(center, null, `${sidebar && !focus}`);
+  useEffect(startMoving, []);
   // Another language is another page: every word is said again.
   return (
     <div className={`app ${focus ? "focus-mode" : ""}`} key={language} style={{ "--side": side } as CSSProperties}>
@@ -26,7 +32,7 @@ export function App() {
       <div className="middle">
         {sidebar && !focus && <Sidebar />}
         <div className="sheet">
-          <div className="center">
+          <div ref={center} className="center">
             <Desk />
             <Writer />
           </div>
@@ -39,6 +45,7 @@ export function App() {
         </button>
       )}
       <Dialogs />
+      <Offers />
       <MenuHost />
       <Toasts />
     </div>
@@ -47,10 +54,12 @@ export function App() {
 
 function Toasts() {
   const toasts = useWorkspace((s) => s.toasts);
+  const box = useRef<HTMLDivElement>(null);
+  useGlide(box, ":scope > div", toasts.map((one) => one.id).join());
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div ref={box} className="toasts" role="status" aria-live="polite">
       {toasts.map((one) => (
-        <div key={one.id}>
+        <div key={one.id} ref={leaving("toast")}>
           <span>{one.text}</span>
           {one.action && (
             <Button

@@ -2,10 +2,12 @@ import type { Attachment } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { isWindows } from "../lib/platform";
-import { openInEditor, within } from "../state/editor";
+import { readFar } from "../lib/remote";
+import { fileError, openInEditor, within } from "../state/editor";
 import { forget, remember, useGiven } from "../state/given";
 import { hasAgents } from "../state/installed";
 import { agentOf } from "../state/plans";
+import { upload } from "../state/remotes";
 import { activePane, activeProject, focusPane, openDialog, type Pane, projectOf, toast, useWorkspace, visiblePanes } from "../state/workspace";
 import { type Given, numbersOf, pieceOf } from "../term/message";
 import { terms } from "../term/term";
@@ -19,8 +21,22 @@ export const show = (file: Attachment, line: number | null = null) => openDialog
 /** What cannot be either says why. */
 export const showFile = (path: string, why: string, line: number | null = null) => ipc.attachPath(path).then((one) => show(one, line), () => toast(why));
 
+/** One of the server: `src/app.ts:12`, `~/x`, `/etc/hosts`. Only those of the folder that is in the panel are edited. */
+async function openThere(pane: Pane, text: string) {
+  const far = useWorkspace.getState().far[pane.id];
+  const plain = text.trim().replace(/^["'`(<[]+|["'`)>\],;:.]+$/g, "");
+  if (!far?.root) return toast(t("Los archivos de esta conexión están en el servidor. Ábrelos desde Archivos, en el panel derecho.", "The files of this connection are on the server. Open them from Files, in the right panel."));
+  if (!plain) return toast(t("No hay nada bajo el cursor.", "There is nothing under the cursor."));
+  const [, name, line] = /^(.+?)(?::(\d+)(?::\d+)?)?$/.exec(plain) ?? [];
+  const whole = name.startsWith("/") ? name : name.startsWith("~/") ? far.home + name.slice(1) : `${far.at}/${name}`;
+  const path = within(readFar(far.root)?.dir ?? "/", whole);
+  if (!path) return toast(t(`«${name}» no está en la carpeta que se ve de ese servidor. Elige otra en Archivos, en el panel derecho.`, `“${name}” is not in the folder of that server that is shown. Choose another in Files, in the right panel.`));
+  await openInEditor(far.root, path, line ? Number(line) : null).catch((error) => toast(fileError(error, path)));
+}
+
 /** One of the project's own is edited; any other is only looked at. */
 export async function openFile(pane: Pane, text: string) {
+  if (pane.remote) return openThere(pane, text);
   const found = await ipc.resolvePath(terms.get(pane.id)?.snapshot().cwd || pane.cwd, text).catch(() => null);
   if (!found) return toast(text.trim() ? t(`No hay ningún archivo «${text.trim().slice(0, 60)}».`, `There is no file “${text.trim().slice(0, 60)}”.`) : t("No hay nada bajo el cursor.", "There is nothing under the cursor."));
   if (found.isDir) return void ipc.revealPath(found.path);
@@ -41,7 +57,7 @@ export function agentPane(): Pane | undefined {
 /** Typed where that program is writing, as it reads a path, and never sent. */
 export async function insertPaths(pane: Pane, paths: string[]): Promise<boolean> {
   try {
-    const text = await ipc.quotePaths(agentOf(pane) ? "agent" : pane.profile.program, paths);
+    const text = await ipc.quotePaths(agentOf(pane) ? "agent" : pane.remote ? "sh" : pane.profile.program, paths);
     if (!terms.get(pane.id)?.draft(`${text} `)) throw new Error();
     focusPane(pane.id);
     return true;
@@ -98,9 +114,10 @@ async function take(id: string, file: Attachment) {
   if (done === "stuck") toast(t("No se pudo quitar del mensaje. Bórralo ahí.", "It could not be taken out of the message. Delete it there."));
 }
 /** Files put in what is being written in that pane, and seen under it. A folder is only its path. */
-export const attachPaths = async (pane: Pane, paths: string[]) => give(pane, await Promise.all(paths.map((path) => ipc.attachPath(path, true).catch(() => path))));
+export const attachPaths = async (pane: Pane, paths: string[]) => (pane.remote ? (pane.remote.copy ? undefined : void upload(pane, paths)) : give(pane, await Promise.all(paths.map((path) => ipc.attachPath(path, true).catch(() => path)))));
 /** The same with what has no path yet: a pasted picture. */
 export async function attachFiles(pane: Pane, files: File[], origin = "pasted") {
+  if (pane.remote) return void toast(t("Una captura pegada no llega al servidor. Guárdala y suéltala aquí como archivo.", "A pasted picture does not reach the server. Save it and drop it here as a file."));
   const all: Attachment[] = [];
   for (const file of files) {
     const name = file.name && file.name !== "image.png" ? file.name : `${t("Captura", "Screenshot")} ${new Date().toLocaleTimeString().replace(/[:/]/g, ".")}.png`;

@@ -5,15 +5,18 @@ import { clock, count } from "../lib/format";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { isMac } from "../lib/platform";
+import { readFar } from "../lib/remote";
 import { fileError, openInEditor } from "../state/editor";
 import { gitProblem } from "../state/git";
 import { clearReview, reviewText, useReview } from "../state/review";
 import { activePane, askText, confirm, refreshAllGit, refreshGit, toast, useWorkspace } from "../state/workspace";
 import { Button, IconButton } from "./bits";
+import { NoFar, useFar } from "./Far";
 import { Diff, isThere, Lines, Said } from "./Diff";
 import { canTell, tellAgent } from "./files";
 import { AgentMark } from "./Marks";
 import { type Entry, menuBelow } from "./Menu";
+import { Past } from "./Past";
 import { Work } from "./Work";
 
 export const STATE: Record<Changed["state"], () => string> = {
@@ -29,22 +32,27 @@ const messages = new Map<string, string>();
 
 export function Changes() {
   const pane = useWorkspace(activePane);
-  const git = useWorkspace((s) => (pane ? s.git[pane.id] : null));
+  const far = useFar(pane);
+  const git = useWorkspace((s) => (pane ? s.git[pane.remote?.via ?? pane.id] : null));
   /** Which row is open: a file changed again after it was staged is in both lists. */
   const [open, setOpen] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   /** The same, as it is now and not when it was drawn: a menu may have been open since before. */
   const doing = useRef(false);
   const [problem, setProblem] = useState("");
+  /** Of a commit that was taken back: its message is there to be written again. */
+  const [undone, setUndone] = useState(0);
   const root = git?.info.root;
   useEffect(() => {
-    if (!pane) return;
+    // A connection is asked by `useFar`.
+    if (!pane || pane.remote) return;
     void refreshGit(pane.id);
     // While it is being looked at, and not otherwise.
     const timer = setInterval(() => document.hidden || void refreshGit(pane.id), 4000);
     return () => clearInterval(timer);
   }, [pane?.id]);
   useEffect(() => setProblem(""), [root]);
+  if (pane?.remote && (!far?.root || far.problem)) return <NoFar pane={pane} />;
   if (!git || !root)
     return <p className="empty">{t("Esta carpeta no está en un repositorio de Git.", "This folder is not in a Git repository.")}</p>;
   /** One thing at a time: Git does not do two in the same repository. */
@@ -54,7 +62,7 @@ export function Changes() {
     setBusy(what);
     setProblem("");
     const done = await run().then(() => true, (error) => (setProblem(gitProblem(error)), false));
-    if (pane) await refreshGit(pane.id);
+    if (pane) await refreshGit(pane.remote?.via ?? pane.id);
     refreshAllGit();
     doing.current = false;
     setBusy(null);
@@ -118,12 +126,13 @@ export function Changes() {
     <div className="git">
       <Branch info={git.info} busy={busy} act={act} />
       <Review root={root} />
-      {git.files.length > 0 && <Commit key={root} root={root} staged={staged.length} conflicts={git.info.conflicts} busy={busy} act={act} />}
+      {git.files.length > 0 && <Commit key={`${root} ${undone}`} root={root} staged={staged.length} conflicts={git.info.conflicts} busy={busy} act={act} />}
       {problem && <pre className="problem" role="alert">{problem}</pre>}
       {git.files.length === 0 && <p className="empty">{t("No hay cambios desde la última confirmación.", "Nothing has changed since the last commit.")}</p>}
       <Work key={`work ${root}`} info={git.info} busy={busy} act={act} />
       {list(t("Preparados", "Staged"), staged, true)}
       {list(t("Cambios", "Changes"), rest, false)}
+      <Past key={`past ${root}`} info={git.info} busy={busy} act={act} onUndone={(message) => (messages.get(root)?.trim() || messages.set(root, message), setUndone(undone + 1))} />
       <Turns projectId={pane?.projectId} onOpen={(path) => setOpen(`false ${path}`)} />
     </div>
   );
@@ -157,7 +166,7 @@ function Branch({ info, busy, act }: { info: GitInfo; busy: string | null; act: 
   const state = info.detached
     ? ""
     : !info.upstream
-      ? t("Esta rama solo está en este equipo.", "This branch is only on this computer.")
+      ? readFar(root) ? t("Esta rama solo está en ese servidor.", "This branch is only on that server.") : t("Esta rama solo está en este equipo.", "This branch is only on this computer.")
       : [
           info.ahead > 0 && t(`${commits(info.ahead)} sin subir`, `${commits(info.ahead)} to push`),
           info.behind > 0 && t(`${commits(info.behind)} por bajar`, `${commits(info.behind)} to pull`),
@@ -237,16 +246,17 @@ function Review({ root }: { root: string }) {
   );
 }
 
-export function Change({ root, file, since = null }: { root: string; file: Changed; since?: string | null }) {
+/** What changed in a file: since the last commit, since the one `since` says, or in the one that `commit` says. */
+export function Change({ root, file, since = null, commit }: { root: string; file: Changed; since?: string | null; commit?: string }) {
   const said = useReview((s) => s.all);
   const [diff, setDiff] = useState<FileDiff | string | null>(null);
   useEffect(() => {
     let old = false;
-    ipc.gitDiff(root, file.path, file.from, since).then((found) => !old && setDiff(found), (error) => !old && setDiff(errorText(error)));
+    (commit ? ipc.gitCommitDiff(root, file.path, file.from, commit) : ipc.gitDiff(root, file.path, file.from, since)).then((found) => !old && setDiff(found), (error) => !old && setDiff(errorText(error)));
     return () => {
       old = true;
     };
-  }, [root, file, since]);
+  }, [root, file, since, commit]);
   if (diff === null) return null;
   const why = typeof diff === "string" ? diff : diff.binary ? t("Es un archivo binario.", "It is a binary file.") : diff.tooBig ? t("Es demasiado grande para compararlo aquí.", "It is too big to compare here.") : null;
   if (why !== null || typeof diff === "string")
@@ -255,11 +265,12 @@ export function Change({ root, file, since = null }: { root: string; file: Chang
         <p className="dim">{why}</p>
       </div>
     );
-  const mine = said.filter((one) => one.root === root && one.path === file.path);
+  // What is said is about the lines there are now.
+  const mine = commit ? [] : said.filter((one) => one.root === root && one.path === file.path);
   const tell = () => tellAgent(`--- ${file.from ?? file.path}\n+++ ${file.path}\n${diff.hunks.map((h) => `@@ -${h.oldStart} +${h.newStart} @@\n${h.lines.join("\n")}`).join("\n")}\n`);
   return (
     <div className="change">
-      <Diff hunks={diff.hunks} about={canTell() ? { root, path: file.path } : undefined} remarks={mine} />
+      <Diff hunks={diff.hunks} about={canTell() && !commit ? { root, path: file.path } : undefined} remarks={mine} />
       {mine.filter((one) => !isThere(one, diff.hunks)).map((one) => <Said key={one.id} one={one} where={t(`Línea ${one.line}, que ya cambió. `, `Line ${one.line}, which has changed. `)} />)}
       {file.state !== "deleted" && (
         <Button kind="quiet" onClick={() => void openInEditor(root, file.path, diff.hunks[0]?.newStart ?? null).catch((error) => toast(fileError(error, file.path)))}>

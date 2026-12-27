@@ -63,6 +63,12 @@ export const ipc = {
   gitStatus: (path: string) => invoke<[C.GitInfo, C.Changed[]] | null>("git_status", { path }),
   /** Against the last commit, or against the one `since` says. */
   gitDiff: (root: string, path: string, from: string | null, since: string | null = null) => invoke<C.FileDiff>("git_diff", { root, path, from, since }),
+  /** With `path`, the ones of that file. */
+  gitLog: (root: string, path: string | null, skip: number, limit: number) => invoke<C.Past[]>("git_log", { root, path, skip, limit }),
+  gitCommitFiles: (root: string, id: string) => invoke<[message: string, files: C.Changed[]]>("git_commit_files", { root, id }),
+  gitCommitDiff: (root: string, path: string, from: string | null, id: string) => invoke<C.FileDiff>("git_commit_diff", { root, path, from, id }),
+  /** Answers its message. */
+  gitUndoCommit: (root: string, id: string) => invoke<string>("git_undo_commit", { root, id }),
   gitStage: (root: string, paths: string[], on: boolean) => invoke<void>("git_stage", { root, paths, on }),
   gitDiscard: (root: string, path: string) => invoke<void>("git_discard", { root, path }),
   gitCommit: (root: string, message: string, all: boolean) => invoke<void>("git_commit", { root, message, all }),
@@ -76,6 +82,7 @@ export const ipc = {
   /** Whether its branch went with it. */
   gitWorktreeRemove: (root: string) => invoke<boolean>("git_worktree_remove", { root }),
   resolvePath: (cwd: string, text: string) => invoke<{ path: string; isDir: boolean; line: number | null } | null>("resolve_path", { cwd, text }),
+  searchText: (root: string, text: string) => invoke<{ all: C.Hit[]; cut: boolean }>("search_text", { root, text }),
   findFiles: (root: string, query: string, limit: number) => invoke<C.Found[]>("find_files", { root, query, limit }),
 
   listFolder: (root: string, path: string) => invoke<C.Entry[]>("list_folder", { root, path }),
@@ -117,6 +124,18 @@ export const ipc = {
   },
   updateInstall: () => invoke<void>("update_install"),
   versionsLatest: (ids: string[]) => invoke<Record<string, string>>("versions_latest", { ids }),
+  offers: (cwd: string, kind: C.OfferKind) => invoke<C.Offer[]>("offers", { cwd, kind }),
+  farLook: (ask: { pane: string; name: string; args: string[]; dir: string | null; last: string | null }) => invoke<C.FarSeen>("far_look", ask),
+  langList: () => invoke<C.Listed[]>("lang_list"),
+  langFind: (root: string, path: string, id: string) => invoke<C.LangPlace | null>("lang_find", { root, path, id }),
+  langStart: (ask: { session: string; root: string; path: string; id: string }, onSaid: (said: C.LangSaid) => void) => {
+    const tell = new Channel<C.LangSaid>();
+    tell.onmessage = onSaid;
+    return invoke<void>("lang_start", { ...ask, tell });
+  },
+  langSend: (session: string, message: string) => invoke<void>("lang_send", { session, message }),
+  langStop: (session: string) => invoke<void>("lang_stop", { session }),
+  sshLook: () => invoke<C.Ssh>("ssh_look"),
   agentsDetect: (versions: boolean) => invoke<C.Cli[]>("agents_detect", { versions }),
 };
 

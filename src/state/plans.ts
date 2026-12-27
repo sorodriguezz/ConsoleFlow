@@ -14,7 +14,7 @@ const FRESH = 5 * 60_000;
 export const usePlans = create<{ reading: boolean; problem: string | null }>(() => ({ reading: false, problem: null }));
 
 /** The agent of a pane: the one it was opened for, or the one that was typed in its shell. */
-export const agentOf = (pane: Pane | undefined) => (pane ? (pane.agent ?? agentIn(terms.get(pane.id)?.snapshot().busy?.command)) : null);
+export const agentOf = (pane: Pane | undefined) => (pane && !pane.remote ? (pane.agent ?? agentIn(terms.get(pane.id)?.snapshot().busy?.command)) : null);
 
 /** Asks the programs named, or all. What one of them could not say does not erase what it said before. */
 export async function readPlans(ids: string[] | null = null) {

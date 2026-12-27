@@ -74,6 +74,8 @@ export interface Snippet {
 export interface GitInfo {
   root: string;
   branch: string;
+  /** The commit it is at. Empty before the first one. */
+  head: string;
   detached: boolean;
   upstream: string | null;
   ahead: number;
@@ -81,6 +83,26 @@ export interface GitInfo {
   changes: number;
   conflicts: number;
   worktree: boolean;
+}
+/** A language, and the program that knows it if there is one. */
+export interface Listed {
+  id: string;
+  program: string | null;
+  install: string;
+}
+export interface LangPlace {
+  program: string;
+  /** The folder it is started in. */
+  base: string;
+}
+export type LangSaid = { message: string } | { ended: string };
+/** Where the terminal of a connection is, on its server. */
+export interface FarSeen {
+  home: string;
+  dir: string;
+  /** That is where its terminal is, and not only a folder to begin with. */
+  followed: boolean;
+  git: [GitInfo, Changed[]] | null;
 }
 /** What a branch has done since it left the one it comes from. */
 export interface Work {
@@ -100,6 +122,23 @@ export interface Changed {
   staged: boolean;
   /** Changed again after it was staged. */
   partly: boolean;
+}
+/** A commit, as the history lists it. */
+export interface Past {
+  id: string;
+  author: string;
+  at: number;
+  subject: string;
+  /** The branches and tags that are at it. */
+  names: string[];
+}
+/** A line that has what was looked for, and where in it. */
+export interface Hit {
+  path: string;
+  line: number;
+  text: string;
+  from: number;
+  to: number;
 }
 export interface FileDiff {
   path: string;
@@ -235,4 +274,19 @@ export interface GitTool {
   own: boolean;
   downloadBytes: number | null;
   offered: string;
+}
+/** `ssh.rs` */
+export interface Ssh {
+  program: string | null;
+  /** The one that copies files. */
+  copier: string | null;
+  /** The ones of `~/.ssh/config`. */
+  hosts: { alias: string; address: string }[];
+}
+
+/** What only the disk or a program knows of what can be written next. */
+export type OfferKind = "programs" | "branches" | "remotes" | "tags" | "stashes" | "scripts" | "targets" | "containers" | "images" | "volumes" | "networks" | "services" | "contexts";
+export interface Offer {
+  name: string;
+  about: string;
 }

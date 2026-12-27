@@ -1,9 +1,10 @@
-import { Bell, Bot, ChevronRight, Ellipsis, History, Keyboard, type LucideIcon, Palette, SlidersHorizontal, SquareTerminal, X } from "lucide-react";
+import { Bell, Bot, ChevronRight, Ellipsis, FileCode, History, Keyboard, type LucideIcon, Palette, SlidersHorizontal, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Cli, Profile } from "../lib/contracts";
+import type { Cli, Listed, Profile } from "../lib/contracts";
 import { bytes } from "../lib/format";
-import { isMac, platform, shortPath } from "../lib/platform";
+import { baseName, isMac, platform, shortPath } from "../lib/platform";
 import { lang, setLanguage, t } from "../lib/i18n";
+import { langName } from "../lib/langs";
 import { errorText, ipc } from "../lib/ipc";
 import { type Action, ACTIONS, defaultKey, isReserved, keyOf, normal, showKey } from "../lib/keys";
 import { ACCENTS, accentOf, exportTheme, importTheme, type Theme } from "../lib/theme";
@@ -11,11 +12,12 @@ import { hasLogs, hasMeter, isPossible, LOGGED, namesOf } from "../state/install
 import { installGit, lookForGit, removeGit, useGitTool } from "../state/git";
 import { DEFAULTS, type Settings as Values, themeOf, tryTheme, useSettings } from "../state/settings";
 import { canUpdate, checkVersions, newerApp, newerOf, RELEASES, updateAgent, updateApp, useVersions } from "../state/versions";
-import { activeProject, confirm, detectAgents, openDialog, profiles, setPrefs, toast, useWorkspace } from "../state/workspace";
+import { activePane, activeProject, confirm, detectAgents, openDialog, profiles, setPrefs, toast, useWorkspace } from "../state/workspace";
 import { actionName } from "./actions";
-import { Button, Field, Group, IconButton, Item, Modal, Segmented, Switch } from "./bits";
+import { Button, Field, Group, IconButton, Item, Mark, Modal, Segmented, Switch } from "./bits";
 import { AgentMark } from "./Marks";
 import { type Entry, menuBelow } from "./Menu";
+import { prepare } from "./Panes";
 import { PromptPart } from "./Prompt";
 import { Select } from "./Select";
 
@@ -24,6 +26,7 @@ const SECTIONS = {
   appearance: () => t("Apariencia", "Appearance"),
   terminal: () => t("Terminal", "Terminal"),
   prompt: () => "Prompt",
+  editor: () => t("Editor", "Editor"),
   agents: () => t("Agentes y Git", "Agents and Git"),
   notices: () => t("Avisos", "Notices"),
   history: () => t("Historial", "History"),
@@ -31,8 +34,8 @@ const SECTIONS = {
 };
 type Section = keyof typeof SECTIONS;
 const ALL = Object.keys(SECTIONS) as Section[];
-const ICONS: Record<Section, LucideIcon> = { general: SlidersHorizontal, appearance: Palette, terminal: SquareTerminal, prompt: ChevronRight, agents: Bot, notices: Bell, history: History, keys: Keyboard };
-const PARTS: Record<Section, () => React.ReactNode> = { general: General, appearance: Appearance, terminal: TerminalPart, prompt: PromptPart, agents: Agents, notices: NoticesPart, history: HistoryPart, keys: Keys };
+const ICONS: Record<Section, LucideIcon> = { general: SlidersHorizontal, appearance: Palette, terminal: SquareTerminal, prompt: ChevronRight, editor: FileCode, agents: Bot, notices: Bell, history: History, keys: Keyboard };
+const PARTS: Record<Section, () => React.ReactNode> = { general: General, appearance: Appearance, terminal: TerminalPart, prompt: PromptPart, editor: EditorPart, agents: Agents, notices: NoticesPart, history: HistoryPart, keys: Keys };
 export const sections = () => ALL.map((id) => ({ id, name: SECTIONS[id]() }));
 
 /** Every section is made of groups (`Group`), and every group of rows: `Field`, `Switch` and `Item`. What is done is a
@@ -55,6 +58,7 @@ export function Settings({ section }: { section?: string }) {
             // WebKit leaves the keyboard where it was on a click, and two would look chosen.
             return (
               <button key={id} type="button" data-first={id === at || undefined} aria-current={id === at ? "page" : undefined} onClick={(e) => (e.currentTarget.focus(), setAt(id))}>
+                {id === at && <Mark group="settings" />}
                 <Icon size={15} />
                 <span>{SECTIONS[id]()}</span>
               </button>
@@ -411,14 +415,80 @@ function TerminalPart() {
         </Field>
         <Switch label={t("Parpadea", "Blinks")} checked={values.cursorBlink} onChange={(on) => set("cursorBlink", on)} />
       </Group>
+      <Group title={t("Al escribir un comando", "While writing a command")}>
+        <Switch label={t("Sugerencia en gris", "Suggestion in grey")} note={t("Lo último que ejecutaste y empieza igual. → la acepta; con ⌥ o Ctrl, solo una palabra.", "The last thing you ran that starts the same. → takes it; with ⌥ or Ctrl, only a word.")} checked={values.suggest} onChange={(on) => set("suggest", on)} />
+        <Switch label={t("Opciones con Tab", "Options with Tab")} note={t("De git, docker, npm, cargo, kubectl y otros. Donde no sabe qué sigue, Tab es del shell.", "Of git, docker, npm, cargo, kubectl and others. Where it does not know what comes next, Tab is the shell's.")} checked={values.complete} onChange={(on) => set("complete", on)} />
+        <Switch label={t("Colores", "Colours")} note={t("Si tu shell ya los pone, se dejan los suyos.", "If your shell already has them, its own are left.")} checked={values.colorize} onChange={(on) => set("colorize", on)} />
+        <Switch label={t("Corregir lo mal escrito", "Correct mistakes")} note={t("Tras un error como «gti status», ofrece «git status» en gris. No ejecuta nada.", "After a mistake like “gti status”, it offers “git status” in grey. It runs nothing.")} checked={values.correct} onChange={(on) => set("correct", on)} />
+      </Group>
       <Group title={t("Uso", "Use")}>
         <Switch label={t("Copiar al seleccionar", "Copy on select")} checked={values.copyOnSelect} onChange={(on) => set("copyOnSelect", on)} />
         <Switch label={t("Índice de bloques", "Block index")} note={t("Una marca por comando al borde de la terminal.", "A mark per command at the edge of the terminal.")} checked={values.blocks} onChange={(on) => set("blocks", on)} />
+        <Switch label={t("Comando a la vista", "Command in sight")} note={t("Al subir por una salida larga, el comando que la imprimió se queda arriba.", "When going up a long output, the command that printed it stays at the top.")} checked={values.sticky} onChange={(on) => set("sticky", on)} />
         <Numeric label={t("Líneas que se recuerdan", "Lines remembered")} note={t("En cada terminal.", "In each terminal.")} name="scrollback" min={100} max={200_000} step={1000} />
         {isMac() && <Switch label={t("⌥ como tecla Meta", "⌥ as Meta")} note={t("Con un teclado en español, ⌥ escribe @, # y |: déjalo apagado si los necesitas.", "On many keyboards ⌥ types @, # and |: leave it off if you need them.")} checked={values.optionIsMeta} onChange={(on) => set("optionIsMeta", on)} />}
         <Switch label={t("Lector de pantalla", "Screen reader")} note={t("La terminal dice lo que aparece. Consume algo más.", "The terminal says what appears. Uses a little more.")} checked={values.screenReader} onChange={(on) => set("screenReader", on)} />
       </Group>
-      <Reset keys={["fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "copyOnSelect", "blocks", "scrollback", "optionIsMeta", "screenReader"]} />
+      <Reset keys={["fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "copyOnSelect", "blocks", "suggest", "complete", "colorize", "correct", "sticky", "scrollback", "optionIsMeta", "screenReader"]} />
+    </>
+  );
+}
+
+function EditorPart() {
+  const [values, set] = useValues();
+  const [all, setAll] = useState<Listed[] | null>(null);
+  useEffect(() => void ipc.langList().then(setAll, () => setAll([])), []);
+  const here = all?.filter((one) => one.program) ?? [];
+  const rest = all?.filter((one) => !one.program && one.install) ?? [];
+  const pane = activePane();
+  const answered = Object.entries(values.codeHelpIn);
+  return (
+    <>
+      <Group title={t("Ayuda del lenguaje", "Language help")} note={t("Marca los errores, completa y va a las definiciones con el servidor de cada lenguaje. Son programas tuyos, y pueden ejecutar partes del proyecto.", "Marks errors, completes and goes to definitions with the server of each language. They are programs of yours, and may run parts of the project.")}>
+        <Field label={t("Usarla", "Use it")}>
+          {() => (
+            <Segmented
+              label={t("Usar la ayuda del lenguaje", "Use language help")}
+              value={values.codeHelp}
+              options={[
+                { value: "ask", text: t("Preguntar", "Ask") },
+                { value: "on", text: t("Siempre", "Always") },
+                { value: "off", text: t("Nunca", "Never") },
+              ]}
+              onChange={(value) => set("codeHelp", value)}
+            />
+          )}
+        </Field>
+        {values.codeHelp === "ask" && answered.map(([root, on]) => <Switch key={root} label={baseName(root)} note={shortPath(root)} checked={on} onChange={(next) => set("codeHelpIn", { ...values.codeHelpIn, [root]: next })} />)}
+      </Group>
+      {here.length > 0 && (
+        <Group title={t("Instalados", "Installed")}>
+          {here.map((one) => (
+            <Item key={one.id} label={langName(one.id)}>
+              <small className="mono">{one.program}</small>
+            </Item>
+          ))}
+        </Group>
+      )}
+      {rest.length > 0 && (
+        <Group title={t("Se pueden añadir", "Can be added")} note={t("El comando queda escrito en tu terminal, sin ejecutarse.", "The command is left written in your terminal, without running.")}>
+          {rest.map((one) => (
+            <Item key={one.id} label={langName(one.id)} note={<span className="mono">{one.install}</span>}>
+              <Button
+                disabled={!pane || pane.remote !== undefined}
+                aria-label={t(`Escribir el comando de ${langName(one.id)}`, `Write the command for ${langName(one.id)}`)}
+                onClick={() => {
+                  openDialog(null);
+                  if (pane) prepare(pane.id, one.install);
+                }}
+              >
+                {t("Escribirlo", "Write it")}
+              </Button>
+            </Item>
+          ))}
+        </Group>
+      )}
+      <Reset keys={["codeHelp", "codeHelpIn"]} />
     </>
   );
 }
@@ -679,7 +749,7 @@ const KINDS: [() => string, RegExp][] = [
   [() => t("Aplicación", "Application"), /^(app|window|project|zoom)\./],
   [() => t("Pestañas y paneles", "Tabs and panes"), /^(tab|pane|layout)\./],
   [() => t("Vista", "View"), /^view\./],
-  [() => t("Terminal", "Terminal"), /^(terminal|block|history|draft)\./],
+  [() => t("Terminal", "Terminal"), /^(terminal|block|history|command|draft)\./],
   [() => t("Archivos", "Files"), /^file\./],
   [() => t("Agentes y Git", "Agents and Git"), /./],
 ];

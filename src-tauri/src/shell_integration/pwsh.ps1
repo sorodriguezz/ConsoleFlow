@@ -7,6 +7,7 @@
 # The hooks print OSC escape sequences the terminal pane reads and never draws:
 #
 #   ESC ] 133 ; A BEL             a prompt is about to be drawn
+#   ESC ] 133 ; B BEL             the prompt ends here: what is typed starts
 #   ESC ] 633 ; E ; <b64> BEL     the command line about to run, base64 of its UTF-8
 #   ESC ] 133 ; C BEL             the command's output starts
 #   ESC ] 133 ; D ; <code> BEL    a command finished, with its exit status
@@ -207,11 +208,13 @@ if (-not $global:__ConsoleFlowLoaded) {
         # The user's prompt sees what it would have seen: $LASTEXITCODE as it was, and $? false
         # again when the command failed (a silenced error is the only way to set it).
         $global:LASTEXITCODE = $lastExit
-        if ($ours) { return $marks + $ours }
+        # Where the prompt ends and what is typed starts.
+        $typed = "$($global:__ConsoleFlowEsc)]133;B$($global:__ConsoleFlowBel)"
+        if ($ours) { return $marks + $ours + $typed }
         if (-not $succeeded) { Write-Error 'failure' -ErrorAction Ignore }
         $original = if ($global:__ConsoleFlowOriginalPrompt) { & $global:__ConsoleFlowOriginalPrompt } else { "PS $($executionContext.SessionState.Path.CurrentLocation)> " }
         $global:LASTEXITCODE = $lastExit
-        return $marks + ($original -join '')
+        return $marks + ($original -join '') + $typed
     }
 
     # C and E at the moment PSReadLine hands a finished line over — after a multi-line entry is

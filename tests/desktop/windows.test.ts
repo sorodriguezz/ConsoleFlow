@@ -63,6 +63,16 @@ it("cmd works too, without marks", async () => {
   await app.shows("hola-Windows_NT", id);
 });
 
+it("connects with the ssh of the system, and says what it said", async () => {
+  await perform(app, "remote.connect");
+  // Nobody listens there: it is the program of Windows that says so.
+  await app.fill(".chooser input", "ssh -p 1 nadie@127.0.0.1");
+  await app.press("Enter");
+  await app.until("the end", () => document.querySelector(".pane.focused .ended")?.textContent?.includes("no se pudo abrir") ?? false, undefined, 30_000);
+  await app.shows(/127\.0\.0\.1 port 1/);
+  await app.click("Cerrar", { within: ".pane.focused .ended" });
+});
+
 it("what is running in a pane ends with it", async () => {
   const id = await tab("cmd");
   await app.shows(/>\s*$/, id, 20_000);

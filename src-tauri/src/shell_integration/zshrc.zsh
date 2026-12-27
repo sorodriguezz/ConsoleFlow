@@ -3,6 +3,7 @@
 # The hooks print OSC escape sequences the terminal pane reads and never draws:
 #
 #   ESC ] 133 ; A BEL             a prompt is about to be drawn
+#   ESC ] 133 ; B BEL             the prompt ends here: what is typed starts
 #   ESC ] 633 ; E ; <b64> BEL     the command line about to run, base64 of its UTF-8
 #   ESC ] 133 ; C BEL             the command's output starts
 #   ESC ] 133 ; D ; <code> BEL    a command finished, with its exit status
@@ -214,9 +215,14 @@ if [[ -z "${__consoleflow_hooked-}" ]]; then
     PROMPT="$out"
   }
 
+  # The last thing of the prompt, inside it: whenever zsh draws it again, after a list of names or a
+  # change of width, it says again where what is typed starts.
+  typeset -g __consoleflow_typed=$'%{\033]133;B\007%}'
+
   __consoleflow_precmd() {
     # First, before anything can overwrite it: the status of the command that just ran.
-    local ret=$?
+    local ret=$? percent=
+    [[ -o prompt_percent ]] && percent=1
     emulate -L zsh
     typeset -gi __consoleflow_took=0
     if [[ -n "$__consoleflow_ran" ]]; then
@@ -224,7 +230,9 @@ if [[ -z "${__consoleflow_hooked-}" ]]; then
       [[ -n "$__consoleflow_at" ]] && (( __consoleflow_took = ${EPOCHREALTIME:-0} - __consoleflow_at ))
       builtin printf '\033]133;D;%s\007' "$ret"
     fi
+    PROMPT="${PROMPT%"$__consoleflow_typed"}"
     __consoleflow_prompt $ret
+    [[ -n "$percent" ]] && PROMPT+="$__consoleflow_typed"
     __consoleflow_cwd
     builtin printf '\033]133;A\007'
     return $ret

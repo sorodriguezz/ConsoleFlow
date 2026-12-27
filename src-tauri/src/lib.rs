@@ -9,13 +9,16 @@ mod attention;
 mod commands;
 mod contracts;
 mod db;
+mod far;
 mod files;
 mod git;
 mod git_tool;
+mod lang;
 mod ledger;
 mod menu;
 mod net;
 mod notify;
+mod offers;
 mod patch;
 mod paths;
 mod plans;
@@ -25,6 +28,7 @@ mod prompt;
 mod secret_scan;
 mod shell_integration;
 mod shells;
+mod ssh;
 mod term;
 #[cfg(feature = "test-bridge")]
 mod test_bridge;
@@ -194,6 +198,10 @@ pub fn run() {
             commands::git_tool_remove,
             commands::git_status,
             commands::git_diff,
+            commands::git_log,
+            commands::git_commit_files,
+            commands::git_commit_diff,
+            commands::git_undo_commit,
             commands::git_stage,
             commands::git_discard,
             commands::git_commit,
@@ -207,6 +215,7 @@ pub fn run() {
             commands::git_worktree_remove,
             commands::resolve_path,
             commands::find_files,
+            commands::search_text,
             commands::list_folder,
             commands::file_read,
             commands::file_save,
@@ -225,6 +234,14 @@ pub fn run() {
             commands::notices_seen,
             commands::notices_clear,
             commands::agents_detect,
+            commands::ssh_look,
+            commands::far_look,
+            commands::lang_list,
+            commands::lang_find,
+            commands::lang_start,
+            commands::lang_send,
+            commands::lang_stop,
+            commands::offers,
             commands::versions_latest,
             updates::update_download,
             updates::update_install,

@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, GitMerge, GitPullRequest, Trash2 } from "lucide-react";
+import { ChevronRight, GitMerge, GitPullRequest, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GitInfo, Work as Done } from "../lib/contracts";
 import { count } from "../lib/format";
@@ -52,6 +52,7 @@ export function Work({ info, busy, act }: { info: GitInfo; busy: string | null; 
   };
   const inside = () => Object.values(useWorkspace.getState().panes).filter((pane) => {
     const at = terms.get(pane.id)?.snapshot().cwd || pane.cwd;
+    if (pane.remote) return false;
     return at === root || at.startsWith(`${root}/`) || at.startsWith(`${root}\\`);
   });
   const remove = async () => {
@@ -85,7 +86,7 @@ export function Work({ info, busy, act }: { info: GitInfo; busy: string | null; 
   return (
     <section className="work" aria-label={t(`Respecto a ${base}`, `Compared to ${base}`)}>
       <button type="button" className="work-head" aria-expanded={open} title={t("Revisar todo lo de esta rama", "Review everything in this branch")} onClick={() => setOpen(!open)}>
-        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        <ChevronRight size={13} className={open ? "open" : ""} />
         <span className="name">{t(`Respecto a ${base}`, `Compared to ${base}`)}</span>
         <small>
           {[work.commits > 0 && commits(work.commits), count(work.files.length, t("archivo", "file")), work.behind > 0 && t(`le faltan ${work.behind}`, `${work.behind} behind`)].filter(Boolean).join(" · ")}

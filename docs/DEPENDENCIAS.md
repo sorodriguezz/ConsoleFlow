@@ -5,14 +5,14 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 
 | | Paquetes |
 |---|---|
-| Interfaz (npm) | 68 |
+| Interfaz (npm) | 73 |
 | Aplicación (crates, uniendo los seis destinos) | 448 |
 
 ## Licencias de la interfaz
 
 | Licencia | Paquetes |
 |---|---|
-| MIT | 63 |
+| MIT | 68 |
 | (MPL-2.0 OR Apache-2.0) | 1 |
 | Apache-2.0 | 1 |
 | Apache-2.0 OR MIT | 1 |
@@ -56,7 +56,7 @@ Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
 ## Directas
 
-Interfaz: @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/jetbrains-mono, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
+Interfaz: @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/lint, @codemirror/lsp-client, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/jetbrains-mono, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
 
 Solo macOS: 32 crates. Solo Windows: 45. Solo Linux: 82.
 

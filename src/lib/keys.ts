@@ -8,6 +8,8 @@ export const ACTIONS = {
   "window.close": "",
   "app.about": "",
   "tab.new": "mod+t",
+  "tab.newWith": "",
+  "remote.connect": "",
   "tab.next": "ctrl+tab",
   "tab.previous": "ctrl+shift+tab",
   "pane.splitRight": "mod+d",
@@ -17,6 +19,7 @@ export const ACTIONS = {
   "pane.next": "mod+]",
   "pane.previous": "mod+[",
   "pane.equalize": "",
+  "pane.together": "mod+alt+i",
   "pane.restart": "",
   "layout.restore": "mod+shift+t",
   "layout.save": "",
@@ -36,10 +39,13 @@ export const ACTIONS = {
   "block.next": "mod+down",
   "block.previousFailed": "mod+shift+up",
   "block.attachError": "mod+shift+e",
+  "block.filter": "",
   "file.openUnderCursor": "mod+shift+f",
   "file.attach": "mod+shift+a",
   "file.find": "mod+p",
+  "file.search": "mod+alt+f",
   "history.search": "mod+shift+h",
+  "command.saved": "mod+shift+s",
   "view.files": "mod+shift+m",
   "draft.edit": "mod+e",
   "agent.launch": "mod+shift+l",
@@ -47,6 +53,7 @@ export const ACTIONS = {
   "attention.show": "mod+shift+i",
   "usage.show": "",
   "changes.show": "mod+shift+g",
+  "changes.past": "",
   "project.open": "mod+o",
 } as const;
 export type Action = keyof typeof ACTIONS;
@@ -62,6 +69,10 @@ const OTHERWISE: Partial<Record<Action, string>> = {
   "file.openUnderCursor": "ctrl+shift+u",
   "attention.next": "ctrl+shift+x",
   "file.find": "ctrl+shift+n",
+  "file.search": "alt+shift+f",
+  "pane.together": "alt+shift+i",
+  // The one of the other is the one that divides downwards.
+  "command.saved": "alt+shift+s",
 };
 
 export function defaultKey(action: Action, mac = isMac()): string {

@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useRef } from "react";
 import { t } from "../lib/i18n";
+import { leaving, useMark } from "../lib/motion";
 
 /** An icon that does something. Its name is said to whoever cannot see it, and shown on hover. */
 export function IconButton({ label, shortcut, active, className = "", children, ...rest }: { label: string; shortcut?: string; active?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -21,8 +22,13 @@ interface Option<T> {
   /** What is shown instead of its name, which is then only said. */
   body?: ReactNode;
 }
+/** The ground of the chosen one of a few, which goes from one to another. What holds it is `.marked`. */
+export const Mark = ({ group }: { group: string }) => <i ref={useMark(group)} className="mark-ground" aria-hidden="true" />;
+
 /** One of a few, in a row. With `columns`, a grid, where the arrows go up and down too. */
 export function Segmented<T extends string>({ label, value, options, onChange, columns, className = "segmented" }: { label: string; value: T; options: Option<T>[]; onChange: (value: T) => void; columns?: number; className?: string }) {
+  const group = useId();
+  const plain = className === "segmented";
   return (
     <div className={className} role="radiogroup" aria-label={label}>
       {options.map((one) => (
@@ -44,6 +50,7 @@ export function Segmented<T extends string>({ label, value, options, onChange, c
             (e.currentTarget.parentElement?.children[options.indexOf(next)] as HTMLElement).focus();
           }}
         >
+          {plain && one.value === value && <Mark group={group} />}
           {one.body ?? one.text}
         </button>
       ))}
@@ -119,7 +126,7 @@ export function Modal({ title, onClose, children, className = "", footer, bare }
   useEffect(() => {
     const lost = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || document.activeElement?.closest('.modal, [role="menu"], [role="listbox"]')) return;
-      if ([...document.querySelectorAll(".modal")].at(-1) !== box.current) return;
+      if ([...document.querySelectorAll(".modal")].filter((one) => !one.closest(".leaving")).at(-1) !== box.current) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       leave.current();
@@ -128,7 +135,7 @@ export function Modal({ title, onClose, children, className = "", footer, bare }
     return () => document.removeEventListener("keydown", lost, true);
   }, []);
   return (
-    <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={leaving("dialog")} className="veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={box}
         className={`modal ${className}`}

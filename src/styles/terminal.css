@@ -1,4 +1,4 @@
-.panes { position: relative; display: flex; flex: 1; min-height: 0; }
+.panes { position: relative; overflow: clip; display: flex; flex: 1; min-height: 0; }
 .split { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .split.to-column { flex-direction: column; }
 .split > div:not(.divider) { display: flex; min-width: 0; min-height: 0; }
@@ -157,3 +157,44 @@
 /* The bar of the terminal, as thin as the others. It is given its place and size from outside. */
 .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { left: auto !important; right: 1px; width: 5px !important; border-radius: 3px; transition: width var(--quick); }
 .xterm .xterm-scrollable-element > .scrollbar.vertical:hover > .slider { width: 8px !important; border-radius: 4px; }
+.folded { animation: fade 140ms ease-out; }
+.ended, .given { animation: rise 200ms cubic-bezier(.22, 1, .36, 1); }
+.to-end { animation: fade 140ms ease-out; }
+
+/* What the shell does not know of: after the cursor, in grey. */
+.shadow { overflow: hidden; color: var(--dim); opacity: .72; white-space: pre; pointer-events: none; }
+.shadow i { font-style: normal; opacity: .8; }
+.offered { position: fixed; z-index: 40; max-width: min(620px, calc(100vw - 16px)); overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--card); background: var(--raised); box-shadow: var(--shadow); }
+.offered ul { max-height: 264px; overflow-y: auto; padding: 5px; }
+.offered li { display: flex; align-items: baseline; gap: 20px; min-width: 260px; padding: 5px 10px; border-radius: 7px; cursor: default; }
+.offered li[aria-selected="true"] { background: var(--chosen); }
+.offered code { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offered code b { color: var(--accent); font-weight: inherit; }
+.offered small { flex: 1; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The command of the output that is on screen, over its first line. */
+.above { position: absolute; z-index: 2; top: 0; right: 0; left: 0; border-bottom: 1px solid var(--line); background: var(--bg); }
+.above button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 28px; padding: 0 22px 0 13px; text-align: left; }
+.above button:hover { background: var(--card-hover); }
+.above i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.above.failed i { border-radius: 2px; background: var(--bad); }
+.above.running i { background: var(--accent); }
+.above.failed small { color: var(--bad); }
+.above code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.filtered > header { gap: 6px; }
+.filtered > header label { margin: 0 6px; }
+.filtered > header small { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.filtered .lines { flex: 1; overflow-y: scroll; padding: 0 4px 12px 12px; }
+.filtered .line { display: flex; gap: 14px; width: 100%; padding: 2px 8px; border-radius: 6px; text-align: left; }
+.filtered .line:hover, .filtered .line:focus-visible { background: var(--card-hover); }
+.filtered .line small { flex: none; min-width: 4ch; font-family: var(--mono); text-align: right; }
+.filtered .line code { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.filtered mark { border-radius: 3px; background: var(--accent-soft); color: inherit; }
+
+/* What is typed goes to all the ones like this. */
+.together { display: flex; align-items: center; gap: 4px; flex: none; margin-left: 6px; padding-left: 10px; border-radius: var(--inner); background: color-mix(in srgb, var(--warn) 16%, var(--bg)); color: var(--warn); white-space: nowrap; }
+.together .button { height: 26px; min-height: 0; color: inherit; }
+.pane.shared::after { content: ""; position: absolute; z-index: 7; inset: 0; border: 1px solid var(--warn); pointer-events: none; }
+.pane.many.shared:not(.focused) :is(.pane-head, .term-slot) { opacity: 1; }
+@container pane (max-width: 420px) { .together { width: 26px; overflow: hidden; } }

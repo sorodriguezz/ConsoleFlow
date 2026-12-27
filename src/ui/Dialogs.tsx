@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import type { Attachment, Snippet, Suggestion } from "../lib/contracts";
 import { bytes } from "../lib/format";
 import { filter } from "../lib/fuzzy";
@@ -10,15 +10,18 @@ import { hasGit } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
 import { newerApp, newerOf, RELEASES, updateApp } from "../state/versions";
 import {
-  activePane, activeProject, busyAgents, type Dialog, detectAgents, focusPane, openDialog, openSaved, openTab, paneTitle, rootOf, splitPane, takesTask, toast, useWorkspace,
+  activePane, activeProject, busyAgents, type Dialog, detectAgents, openDialog, openSaved, openTab, rootOf, splitPane, takesTask, useWorkspace,
 } from "../state/workspace";
-import { terms } from "../term/term";
-import { actionName, inPalette, keyFor, perform } from "./actions";
 import { Button, Field, Modal } from "./bits";
+import { Chooser } from "./Chooser";
+import { CommandForm, Commands, commandRow, editCommand, Fill } from "./Commands";
+import { byDefault, shellsInOrder } from "./entries";
 import { agentPane, giveAgent, showInFolder } from "./files";
 import { AgentMark } from "./Marks";
+import { type Row, paletteRows } from "./palette";
 import { prepare } from "./Panes";
-import { Settings, sections } from "./Settings";
+import { RemoteForm, Remotes } from "./Remotes";
+import { Settings } from "./Settings";
 import { Usage } from "./Usage";
 import { Select } from "./Select";
 
@@ -56,6 +59,20 @@ function Shown({ dialog }: { dialog: Dialog }) {
       return <About />;
     case "layouts":
       return <Layouts />;
+    case "shells":
+      return <Shells />;
+    case "uses":
+      return <Uses name={dialog.name} places={dialog.places} />;
+    case "commands":
+      return <Commands />;
+    case "command":
+      return <CommandForm snippet={dialog.snippet} />;
+    case "fill":
+      return <Fill pane={dialog.pane} snippet={dialog.snippet} />;
+    case "remotes":
+      return <Remotes />;
+    case "remote":
+      return <RemoteForm remote={dialog.remote} pane={dialog.pane} />;
     case "confirm":
       return (
         <Modal
@@ -101,85 +118,50 @@ function Shown({ dialog }: { dialog: Dialog }) {
   }
 }
 
-// --- A list to choose from by typing ----------------------------------------------------------------
+// --- Lists to choose from by typing ------------------------------------------------------------------
 
-interface Row {
-  id: string;
-  name: string;
-  detail?: string;
-  key?: string;
-  mono?: boolean;
-  run: (event: { meta: boolean }) => void;
-}
-function Chooser({ title, placeholder, rows, onQuery, empty, footer }: { title: string; placeholder: string; rows: Row[]; onQuery?: (query: string) => void; empty: string; footer?: React.ReactNode }) {
-  const [query, setQuery] = useState("");
-  const [at, setAt] = useState(0);
-  const list = useRef<HTMLUListElement>(null);
-  const shown = useMemo(() => (onQuery ? rows : filter(rows, query, (row) => `${row.name} ${row.detail ?? ""}`)).slice(0, 200), [rows, query, onQuery]);
-  useEffect(() => setAt(0), [query]);
-  useEffect(() => list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }), [at]);
-  const pick = (row: Row | undefined, meta: boolean) => {
-    if (!row) return;
-    close();
-    row.run({ meta });
-  };
+function Palette() {
+  const [rows] = useState(paletteRows);
   return (
-    <Modal title={title} className="chooser" onClose={close} bare>
-      <input
-        type="text"
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="chooser-list"
-        aria-activedescendant={shown[at] ? `row-${shown[at].id}` : undefined}
-        aria-label={title}
-        placeholder={placeholder}
-        spellCheck={false}
-        value={query}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          onQuery?.(e.target.value);
-        }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          const by = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[e.key];
-          if (by) {
-            e.preventDefault();
-            setAt((was) => (shown.length === 0 ? 0 : Math.abs(by) === 1 ? (was + by + shown.length) % shown.length : Math.min(shown.length - 1, Math.max(0, was + by))));
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            pick(shown[at], e.metaKey || e.ctrlKey);
-          }
-        }}
-      />
-      <ul id="chooser-list" role="listbox" ref={list} aria-label={title}>
-        {shown.length === 0 && <li className="empty">{empty}</li>}
-        {shown.map((row, i) => (
-          <li key={row.id} id={`row-${row.id}`} role="option" aria-selected={i === at} onPointerMove={() => setAt(i)} onClick={(e) => pick(row, e.metaKey || e.ctrlKey)}>
-            <span className={row.mono ? "mono" : ""}>{row.name}</span>
-            {row.detail && <small>{row.detail}</small>}
-            {row.key && <kbd>{row.key}</kbd>}
-          </li>
-        ))}
-      </ul>
-      {footer}
-    </Modal>
+    <Chooser
+      title={t("Paleta de comandos", "Command palette")}
+      placeholder={t("Busca una acción, un proyecto o un ajuste", "Search an action, a project or a setting")}
+      rows={rows}
+      empty={t("Nada coincide.", "Nothing matches.")}
+      footer={<p className="hint">{t("↑ ↓ para elegir · ↩ para abrir · escribe para ver todo lo demás", "↑ ↓ to choose · ↩ to open · type to find everything else")}</p>}
+    />
   );
 }
 
-function Palette() {
-  const { panes, projects } = useWorkspace.getState();
-  const rows: Row[] = [
-    ...inPalette().map((action) => ({ id: action, name: actionName(action), key: keyFor(action), run: () => perform(action) })),
-    ...Object.values(panes).map((pane) => ({
-      id: pane.id,
-      name: `${t("Ir a", "Go to")} ${paneTitle(pane, terms.get(pane.id)?.snapshot().title ?? "")}`,
-      detail: shortPath(terms.get(pane.id)?.snapshot().cwd || pane.cwd),
-      run: () => focusPane(pane.id),
-    })),
-    ...sections().map(({ id, name }) => ({ id: `settings ${id}`, name: `${t("Ajustes", "Settings")}: ${name}`, run: () => openDialog({ type: "settings", section: id }) })),
-    ...projects.map((project) => ({ id: project.id, name: `${t("Abrir", "Open")} ${project.name}`, detail: shortPath(project.path), run: () => void openTab({ cwd: project.path }) })),
-  ];
-  return <Chooser title={t("Paleta de comandos", "Command palette")} placeholder={t("Qué quieres hacer", "What do you want to do")} rows={rows} empty={t("Nada coincide.", "Nothing matches.")} />;
+function Uses({ name, places }: Omit<Extract<Dialog, { type: "uses" }>, "type">) {
+  return (
+    <Chooser
+      title={t(`Dónde se usa «${name}»`, `Where “${name}” is used`)}
+      placeholder={t(`${places.length} ${places.length === 1 ? "lugar" : "lugares"}: busca por archivo o por texto`, `${places.length} ${places.length === 1 ? "place" : "places"}: search by file or text`)}
+      rows={places.map((one) => ({ id: one.id, group: one.path, name: one.text, detail: `${one.path.split("/").pop()}:${one.line}`, mono: true, run: one.go }))}
+      empty={t("Ninguno coincide.", "None matches.")}
+    />
+  );
+}
+
+/** Another shell than the one that opens by itself, for this time. */
+function Shells() {
+  return (
+    <Chooser
+      title={t("Nueva terminal con otro shell", "New terminal with another shell")}
+      placeholder={t("Elige un shell", "Choose a shell")}
+      rows={shellsInOrder().map(({ profile, own }) => ({
+        id: profile.id,
+        name: profile.name,
+        detail: profile.program,
+        key: own ? byDefault() : undefined,
+        icon: <AgentMark agent={null} size={15} />,
+        run: ({ meta }) => void (meta ? splitPane("row", { profile }) : openTab({ profile })),
+      }))}
+      empty={t("Ninguno coincide.", "None matches.")}
+      footer={<p className="hint">{t("↩ abre una pestaña · ⌘/Ctrl ↩ divide a la derecha · el de siempre se cambia en Ajustes › Terminal", "↩ opens a tab · ⌘/Ctrl ↩ splits to the right · the usual one is changed in Settings › Terminal")}</p>}
+    />
+  );
 }
 
 function Layouts() {
@@ -203,7 +185,7 @@ function Layouts() {
   );
 }
 
-/** What was run here before, and the favourites. Choosing one leaves it at the prompt. */
+/** What was run here before, after the ones that somebody keeps. Choosing one leaves it at the prompt. */
 function History() {
   const project = activeProject();
   const pane = activePane();
@@ -222,33 +204,27 @@ function History() {
   useEffect(() => void (project && ipc.snippets(project.id).then(setSaved, () => {})), [project]);
   const use = (command: string) => pane && prepare(pane.id, command);
   const rows: Row[] = [
-    ...filter(saved, query, (one) => `${one.name} ${one.command}`).map((one) => ({
-      id: one.id,
-      name: one.command,
-      detail: `★ ${one.name}`,
-      mono: true,
-      run: ({ meta }: { meta: boolean }) => (meta ? void ipc.snippetDelete(one.id) : use(one.command)),
-    })),
+    ...filter(saved, query, (one) => `${one.name} ${one.command}`).map((one) => ({ ...commandRow(one), group: t("Mis comandos", "My commands") })),
     ...found.map((one, at) => ({
       id: `h${at}`,
       name: one.command,
       detail: `${one.uses === 1 ? t("1 vez", "once") : t(`${one.uses} veces`, `${one.uses} times`)}${one.lastExit ? ` · ${t("falló la última vez", "failed last time")}` : ""}`,
       mono: true,
+      group: t("Lo que ejecutaste", "What you ran"),
       run: ({ meta }: { meta: boolean }) => {
-        if (!meta) return use(one.command);
-        const snippet = { id: crypto.randomUUID(), projectId: project?.id ?? null, name: one.command.slice(0, 40), command: one.command };
-        void ipc.snippetSave(snippet).then(() => toast(t("Guardado en favoritos.", "Saved to favourites.")));
+        if (meta) editCommand({ command: one.command });
+        else use(one.command);
       },
     })),
   ];
   return (
     <Chooser
-      title={t("Historial y favoritos", "History and favourites")}
+      title={t("Historial de comandos", "Command history")}
       placeholder={t("Buscar un comando", "Search a command")}
       rows={rows}
       onQuery={setQuery}
       empty={keeps ? t("Todavía no hay nada.", "Nothing yet.") : t("El historial está desactivado en este proyecto. Actívalo en Ajustes › Historial.", "History is off in this project. Turn it on in Settings › History.")}
-      footer={<p className="hint">{t("↩ lo deja en la terminal sin ejecutarlo · ⌘/Ctrl ↩ lo guarda en favoritos o lo quita", "↩ leaves it at the prompt without running it · ⌘/Ctrl ↩ adds it to favourites or removes it")}</p>}
+      footer={<p className="hint">{t("↩ lo deja en la terminal sin ejecutarlo · ⌘/Ctrl ↩ lo guarda entre los tuyos, o lo edita", "↩ leaves it at the prompt without running it · ⌘/Ctrl ↩ keeps it among yours, or edits it")}</p>}
     />
   );
 }

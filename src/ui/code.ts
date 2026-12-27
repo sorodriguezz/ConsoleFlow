@@ -2,11 +2,13 @@ import { defaultKeymap, history, historyKeymap, indentWithTab, isolateHistory } 
 import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorSelection, EditorState, type StateEffect, type TransactionSpec, type Text } from "@codemirror/state";
+import { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
+import { Compartment, EditorSelection, EditorState, type Extension, type StateEffect, type TransactionSpec, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import { t } from "../lib/i18n";
 import { bodies, fileOf, markDirty, saveFile, textOf, useEditor } from "../state/editor";
+import { type Entry, openMenu, paste } from "./Menu";
 
 /** The colours of the terminal, so that code looks the same on both sides. */
 const colors = HighlightStyle.define([
@@ -37,15 +39,31 @@ const words = () =>
     close: t("Cerrar", "Close"),
     "Go to line": t("Ir a la línea", "Go to line"),
     go: t("Ir", "Go"),
+    Completions: t("Opciones", "Completions"),
+    Diagnostics: t("Problemas", "Problems"),
+    "No diagnostics": t("Sin problemas", "No problems"),
+    "Formatting request failed": t("No se pudo dar formato", "It could not be formatted"),
+    "Signature request failed": t("No se pudieron leer sus parámetros", "Its parameters could not be read"),
   });
 
 const states = new Map<string, EditorState>();
 const scrolls = new Map<string, StateEffect<unknown>>();
 const bases = new Map<string, Text>();
 const language = new Compartment();
+/** What `help.ts` puts in each file, and what it wants to know of them. */
+const helping = new Compartment();
+const lent = new Map<string, Extension>();
+export const helper: { saved: (id: string) => void; entries: () => Entry[] } = { saved: () => {}, entries: () => [] };
 let view: EditorView | null = null;
 let shown: string | null = null;
-let onMove: (at: { line: number; column: number; chosen: number }) => void = () => {};
+export interface At {
+  line: number;
+  column: number;
+  chosen: number;
+  errors: number;
+  warnings: number;
+}
+let onMove: (at: At) => void = () => {};
 
 /** How its lines end, to save them the same way. Where they do not agree, what is odd stays as a character more. */
 type End = "\n" | "\r\n" | "mixed";
@@ -65,7 +83,12 @@ const current = (id: string) => (shown === id && view ? view.state : states.get(
 function change(id: string, spec: TransactionSpec) {
   if (shown === id && view) return view.dispatch(spec);
   const state = states.get(id);
-  if (state) states.set(id, state.update(spec).state);
+  if (!state) return;
+  // Without a view nobody else says that it is not what was saved.
+  const next = state.update(spec).state;
+  const base = bases.get(id);
+  states.set(id, next);
+  if (next.doc !== state.doc && base) markDirty(id, !next.doc.eq(base));
 }
 
 function make(id: string, whole: string): EditorState {
@@ -93,15 +116,17 @@ function make(id: string, whole: string): EditorState {
       search({ top: true }),
       syntaxHighlighting(colors),
       language.of([]),
+      helping.of(lent.get(id) ?? []),
       words(),
       EditorView.contentAttributes.of({ "aria-label": path, spellcheck: "false", autocorrect: "off", autocapitalize: "off" }),
       keymap.of([{ key: "Mod-s", preventDefault: true, run: () => (void saveFile(id), true) }, ...searchKeymap, ...historyKeymap, ...defaultKeymap, indentWithTab]),
+      EditorView.domEventHandlers({ contextmenu }),
       EditorView.updateListener.of((update) => {
         if (shown !== id) return;
         states.set(id, update.state);
         const base = bases.get(id);
         if (update.docChanged && base) markDirty(id, !update.state.doc.eq(base));
-        if (update.docChanged || update.selectionSet) tell(update.state);
+        if (update.docChanged || update.selectionSet || update.transactions.some((one) => one.effects.some((effect) => effect.is(setDiagnosticsEffect)))) tell(update.state);
       }),
     ],
   });
@@ -118,6 +143,7 @@ function make(id: string, whole: string): EditorState {
       markDirty(id, !state.doc.eq(bases.get(id)!));
       // Undoing what is written from now on stops here first, at what was saved.
       change(id, { annotations: isolateHistory.of("full") });
+      helper.saved(id);
     },
     replace: (text) => {
       const state = current(id);
@@ -153,7 +179,48 @@ export async function speak(id: string) {
 function tell(state: EditorState) {
   const { main } = state.selection;
   const line = state.doc.lineAt(main.head);
-  onMove({ line: line.number, column: main.head - line.from + 1, chosen: main.to - main.from });
+  const found = { error: 0, warning: 0, info: 0, hint: 0 };
+  forEachDiagnostic(state, (one) => found[one.severity]++);
+  onMove({ line: line.number, column: main.head - line.from + 1, chosen: main.to - main.from, errors: found.error, warnings: found.warning });
+}
+/** What is done with text, and what is known of what is under the pointer. */
+function contextmenu(event: MouseEvent, view: EditorView) {
+  const at = view.posAtCoords({ x: event.clientX, y: event.clientY });
+  const { main } = view.state.selection;
+  if (at !== null && (main.empty || at < main.from || at > main.to)) view.dispatch({ selection: { anchor: at } });
+  const { from, to, empty } = view.state.selection.main;
+  const fixed = view.state.readOnly;
+  const on = (run: () => void) => () => (view.focus(), run());
+  const help = helper.entries();
+  event.preventDefault();
+  openMenu({ x: event.clientX, y: event.clientY }, [
+    ...help,
+    ...(help.length > 0 ? ["-" as const] : []),
+    { label: t("Cortar", "Cut"), disabled: empty || fixed, run: on(() => document.execCommand("cut")) },
+    { label: t("Copiar", "Copy"), disabled: empty, run: on(() => void navigator.clipboard.writeText(view.state.sliceDoc(from, to))) },
+    { label: t("Pegar", "Paste"), disabled: fixed, run: on(() => void paste()) },
+    { label: t("Seleccionar todo", "Select all"), run: on(() => view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } })) },
+  ]);
+  return true;
+}
+
+// --- For `help.ts` -----------------------------------------------------------------------------------
+
+export const viewOf = (id: string) => (shown === id ? view : null);
+export const idShown = () => shown;
+export const docOf = (id: string) => current(id)?.doc;
+/** Its text, ready to be changed without being in front. */
+export function ready(id: string) {
+  const text = textOf(id);
+  if (!states.has(id) && text !== undefined) states.set(id, make(id, text));
+  return states.has(id);
+}
+export { change };
+export function lend(id: string, what: Extension | null) {
+  if ((lent.get(id) ?? null) === what) return;
+  if (what) lent.set(id, what);
+  else lent.delete(id);
+  change(id, { effects: [helping.reconfigure(what ?? []), setDiagnosticsEffect.of([])] });
 }
 
 export function mount(parent: HTMLElement, moved: typeof onMove): () => void {
@@ -174,15 +241,17 @@ function keep() {
 /** Puts a file in front. The others wait with their cursor, their history and where they were. */
 export function put(id: string) {
   if (!view) return;
-  for (const old of states.keys()) if (!fileOf(old)) for (const map of [states, scrolls, bases]) map.delete(old);
+  for (const old of states.keys()) if (!fileOf(old)) for (const map of [states, scrolls, bases, lent]) map.delete(old);
   if (shown === id) return;
   keep();
   const text = textOf(id);
   if (!states.has(id) && text === undefined) return;
   const state = states.get(id) ?? make(id, text ?? "");
   states.set(id, state);
-  shown = id;
+  // Meanwhile it is neither of the two: whoever asks for a text while they change places takes the one that is kept.
+  shown = null;
   view.setState(state);
+  shown = id;
   const scroll = scrolls.get(id);
   if (scroll) view.dispatch({ effects: scroll });
   tell(state);

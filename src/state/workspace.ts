@@ -1,9 +1,10 @@
 import { create } from "zustand";
-import type { AgentStatus, Attachment, Changed, Cli, GitInfo, Profile, Project, ProjectPrefs } from "../lib/contracts";
+import type { AgentStatus, Attachment, Changed, Cli, GitInfo, Profile, Project, ProjectPrefs, Snippet } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName, platform } from "../lib/platform";
-import { type Block, closeTerm, terms, termOf } from "../term/term";
+import { addressOf, type Remote, sshArgs, wrongWith } from "../lib/remote";
+import { type Block, closeTerm, terms, termOf, type Typed } from "../term/term";
 import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, resize, split, type Tab } from "./layout";
 import { flushSettings, settings, useSettings } from "./settings";
 
@@ -16,6 +17,9 @@ export interface Pane {
   title: string | null;
   /** The one its agent had, to go on with it another day: its name, or `LAST` for the ones that do not say it. */
   conversation?: string;
+  /** The other computer it is connected to: its saved connection, if it has one, and its address. `cwd` and the project
+   *  are then the ones it was opened from, where the next terminal opens. */
+  remote?: { id: string | null; at: string; /** It takes files there or brings them, and ends. */ copy?: boolean; /** The terminal whose connection it goes through. */ via?: string };
   /** What an agent was started with. Not kept: a restored agent starts empty. */
   task?: string;
 }
@@ -26,10 +30,20 @@ export type Dialog =
   | { type: "history" }
   /** A file to look at, and not to edit. */
   | { type: "view"; file: Attachment; line: number | null }
+  /** Where a name is used, to go to one of them. */
+  | { type: "uses"; name: string; places: { id: string; path: string; line: number; text: string; go: () => void }[] }
   | { type: "agent"; root?: string }
   | { type: "about" }
   | { type: "usage" }
   | { type: "layouts" }
+  | { type: "shells" }
+  | { type: "remotes" }
+  /** The commands somebody keeps, one to write down, and one whose holes are filled. */
+  | { type: "commands" }
+  | { type: "command"; snippet: Partial<Snippet> }
+  | { type: "fill"; pane: string; snippet: Snippet }
+  /** One to write down: with its `id`, the one that is being changed. And the session it was made for. */
+  | { type: "remote"; remote: Partial<Remote>; pane?: string }
   | { type: "confirm"; title: string; body: string; action: string; danger?: boolean; detail?: string; /** A third way out, neither going on nor back. */ other?: string; onOther?: () => void; done: (yes: boolean) => void }
   | { type: "ask"; title: string; label: string; value: string; action: string; done: (value: string | null) => void };
 export interface Toast {
@@ -53,6 +67,8 @@ interface Store {
   closed: Closed[];
   focusMode: boolean;
   inspectorTab: InspectorTab;
+  /** What is looked for in the files: their names, or what is written in them. */
+  looksFor: "names" | "text";
   dialog: Dialog | null;
   toasts: Toast[];
   clis: Cli[] | null;
@@ -62,11 +78,29 @@ interface Store {
   /** What each session wrote in its turns, the newest first. Only while the app is open. */
   turns: Record<string, AgentStatus[]>;
   git: Record<string, { info: GitInfo; files: Changed[] } | null>;
+  /** Of the connections: the folder of the server that is being looked at. */
+  far: Record<string, Far>;
   /** What each session listens on. */
   ports: Record<string, number[]>;
   finding: string | null;
+  /** The output that is being looked at by lines: the one of a block, or all there is. */
+  filtering: { pane: string; block: string | null } | null;
   folded: string | null;
   windowFocused: boolean;
+}
+
+/** The folder of a server that is in the panel. */
+export interface Far {
+  /** `ssh://name/path`; empty until the server says it. */
+  root: string;
+  home: string;
+  /** Where the terminal is, or the folder that was chosen. */
+  at: string;
+  /** It goes where the terminal goes. */
+  followed: boolean;
+  chosen: string | null;
+  /** Why it cannot be looked at. It is not asked again until somebody says so. */
+  problem: string | null;
 }
 
 export const useWorkspace = create<Store>(() => ({
@@ -80,6 +114,7 @@ export const useWorkspace = create<Store>(() => ({
   closed: [],
   focusMode: false,
   inspectorTab: "files",
+  looksFor: "names",
   dialog: null,
   toasts: [],
   clis: null,
@@ -87,8 +122,10 @@ export const useWorkspace = create<Store>(() => ({
   observed: {},
   turns: {},
   git: {},
+  far: {},
   ports: {},
   finding: null,
+  filtering: null,
   folded: null,
   windowFocused: true,
 }));
@@ -99,6 +136,12 @@ export const activeTab = (s = get()): Tab | undefined => s.tabs.find((tab) => ta
 export const activePane = (s = get()): Pane | undefined => s.panes[activeTab(s)?.focused ?? ""];
 export const projectOf = (id: string | undefined, s = get()) => s.projects.find((project) => project.id === id);
 export const activeProject = (s = get()) => projectOf(activePane(s)?.projectId, s);
+/** The folder whose files are in the panel and in the editor: of the project in front, or of the server it is connected
+ *  to. Empty while the server has not said it. */
+export const rootInFront = (s = get()): string => {
+  const pane = activePane(s);
+  return pane?.remote ? (s.far[pane.remote.via ?? pane.id]?.root ?? "") : (projectOf(pane?.projectId, s)?.path ?? "");
+};
 /** The folder an agent or a search works on: the repository, or the project itself. */
 export const rootOf = (project: Project | undefined) => project?.path ?? platform.home;
 export const visiblePanes = (s = get()): string[] => {
@@ -162,14 +205,15 @@ interface Opening {
   agent?: string | null;
   task?: string;
   title?: string | null;
+  remote?: Pane["remote"];
 }
-async function newPane({ cwd, profile, agent = null, task, title = null }: Opening): Promise<Pane> {
+async function newPane({ cwd, profile, agent = null, task, title = null, remote }: Opening): Promise<Pane> {
   const chosen = profile ?? defaultProfile();
   const from = activePane();
   const where = cwd ?? (chosen.cwd || (from && terms.get(from.id)?.snapshot().cwd) || from?.cwd || platform.home);
   const project = await learnProject(where);
   const { name, program, args, env } = chosen;
-  return { id: crypto.randomUUID(), profile: { name, program, args, env }, cwd: where, projectId: project.id, agent, title, task };
+  return { id: crypto.randomUUID(), profile: { name, program, args, env }, cwd: where, projectId: project.id, agent, title, task, remote };
 }
 export async function openTab(opening: Opening = {}): Promise<string> {
   const pane = await newPane(opening);
@@ -184,11 +228,13 @@ export async function openTab(opening: Opening = {}): Promise<string> {
   return pane.id;
 }
 export async function splitPane(dir: "row" | "column", opening: Opening = {}, target?: string): Promise<string> {
-  const tab = activeTab();
+  // What it goes beside may be in a tab that is not the one in front.
+  const tab = (target && get().tabs.find((one) => panesOf(one.root).includes(target))) || activeTab();
   if (!tab) return openTab(opening);
-  const beside = target ?? tab.focused;
+  const beside = target && panesOf(tab.root).includes(target) ? target : tab.focused;
   const pane = await newPane(opening);
   set((s) => ({
+    active: tab.id,
     panes: { ...s.panes, [pane.id]: pane },
     tabs: s.tabs.map((one) =>
       one.id === tab.id ? { ...one, root: keepEven(one.root, split(one.root, beside, pane.id, dir, crypto.randomUUID())), focused: pane.id, maximized: false } : one,
@@ -238,7 +284,7 @@ export function launch(pane: Pane, fresh = true, resume = false) {
   if (pane.agent && !again) noteConversation(pane.id, pane.agent in RESUME && pane.agent !== "claude" ? LAST : undefined);
   const { program, args, env } = pane.profile;
   void refreshGit(pane.id, pane.cwd);
-  void term.start({ program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent }, fresh);
+  void term.start({ program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent, remote: pane.remote !== undefined, via: pane.remote?.via }, fresh);
 }
 
 /** What the terminal tells, taken to where it matters. Set once by the parts that listen. */
@@ -249,6 +295,10 @@ export const listeners = {
   bell: (_pane: Pane) => {},
   exit: (_pane: Pane) => {},
   key: (_event: KeyboardEvent): boolean => false,
+  /** What is written at its prompt, or null when it has none now. */
+  typed: (_pane: Pane, _typed: Typed | null) => {},
+  /** A key at the prompt, before the shell gets it: true when it was for what is offered there. */
+  offered: (_pane: Pane, _event: KeyboardEvent): boolean => false,
   files: (_pane: Pane, _files: File[]) => {},
   /** What was typed in it, as its program gets it. */
   input: (_pane: Pane, _data: string) => {},
@@ -256,6 +306,10 @@ export const listeners = {
   /** Somebody went to a terminal: it has to be in sight. */
   shown: () => {},
   open: (_pane: Pane, _text: string) => {},
+  /** Something may have changed on the server of that connection. */
+  look: async (_pane: Pane): Promise<void> => {},
+  /** These terminals are about to be closed: false when what is not saved made somebody stay. */
+  closing: async (_ids: string[]): Promise<boolean> => true,
   /** False when what is not saved made somebody stay. */
   leaving: async (): Promise<boolean> => true,
 };
@@ -285,9 +339,16 @@ function wire(id: string) {
       listeners.exit(one);
       // `exit` at the prompt is the way to close it; what failed or was an agent stays to be read.
       const { exit } = termOf(id).snapshot();
-      if (!one.agent && exit?.exitCode === 0 && !exit.signal) void closePane(id, true);
+      if (one.agent || exit?.exitCode !== 0 || exit.signal) return;
+      if (one.remote?.copy) toast(t(`Listo: ${one.profile.name}.`, `Done: ${one.profile.name}.`));
+      void closePane(id, true);
     }),
     key: (event) => listeners.key(event),
+    typed: when((one, typed: Typed | null) => listeners.typed(one, typed)),
+    offered: (event) => {
+      const one = pane();
+      return one !== undefined && listeners.offered(one, event);
+    },
     files: when((one, files: File[]) => listeners.files(one, files)),
     input: when((one, data: string) => listeners.input(one, data)),
     open: when((one, text: string) => listeners.open(one, text)),
@@ -321,7 +382,9 @@ const asking = new Map<string, number>();
 export const refreshAllGit = () => {
   for (const id of Object.keys(get().panes)) void refreshGit(id);
 };
-export async function refreshGit(id: string, path = terms.get(id)?.snapshot().cwd ?? get().panes[id]?.cwd) {
+export async function refreshGit(id: string, path = terms.get(id)?.snapshot().cwd || get().panes[id]?.cwd) {
+  const pane = get().panes[id];
+  if (pane?.remote) return (await listeners.look(pane), get().git[id] ?? null);
   if (!path) return null;
   const turn = (asking.get(id) ?? 0) + 1;
   asking.set(id, turn);
@@ -344,7 +407,11 @@ async function atWork(ids: string[]): Promise<string[]> {
       const term = terms.get(id);
       const phase = term?.snapshot().phase;
       if (!term || (phase !== "running" && phase !== "starting")) return null;
-      if (get().panes[id]?.agent) return get().panes[id].profile.name;
+      const pane = get().panes[id];
+      if (pane?.agent) return pane.profile.name;
+      // What runs there is not known here, and it may end with the connection.
+      if (pane?.remote?.copy) return pane.profile.name;
+      if (pane?.remote) return t(`la conexión con ${pane.title ?? pane.profile.name}`, `the connection to ${pane.title ?? pane.profile.name}`);
       const front = await ipc.termForeground(id).catch(() => null);
       return front && !front.isShell ? front.name : null;
     }),
@@ -352,20 +419,27 @@ async function atWork(ids: string[]): Promise<string[]> {
   return names.filter((name): name is string => name !== null);
 }
 
+const CUTS = () => t("Lo que esté corriendo en ese servidor puede detenerse.", "What is running on that server may stop.");
+
 export async function closePane(id: string, ended = false) {
   const tab = get().tabs.find((one) => panesOf(one.root).includes(id));
   if (!tab) return;
   if (!ended) {
     const running = await atWork([id]);
     if (running.length > 0) {
-      const yes = await confirm({
-        title: t(`¿Cerrar y detener ${running[0]}?`, `Close and stop ${running[0]}?`),
-        body: t("Se detendrá junto con todo lo que haya iniciado.", "It will stop, along with everything it started."),
-        action: t("Cerrar y detener", "Close and stop"),
-        danger: true,
-      });
+      const yes = await confirm(
+        get().panes[id]?.remote && !get().panes[id].remote?.copy
+          ? { title: t(`¿Cerrar ${running[0]}?`, `Close ${running[0]}?`), body: CUTS(), action: t("Cerrar la conexión", "Close the connection"), danger: true }
+          : {
+              title: t(`¿Cerrar y detener ${running[0]}?`, `Close and stop ${running[0]}?`),
+              body: t("Se detendrá junto con todo lo que haya iniciado.", "It will stop, along with everything it started."),
+              action: t("Cerrar y detener", "Close and stop"),
+              danger: true,
+            },
+      );
       if (!yes) return;
     }
+    if (!(await listeners.closing([id]))) return;
   }
   const rest = remove(tab.root, id);
   if (!rest) return finishTab(tab);
@@ -392,6 +466,7 @@ export async function closeTab(id: string) {
     });
     if (!yes) return;
   }
+  if (!(await listeners.closing(panesOf(tab.root)))) return;
   finishTab(tab);
 }
 function finishTab(tab: Tab) {
@@ -466,12 +541,16 @@ export async function restartPane(id: string, resume = false) {
   if (!pane || restarting.has(id)) return;
   const running = await atWork([id]);
   if (running.length > 0) {
-    const yes = await confirm({
-      title: t(`¿Reiniciar y detener ${running[0]}?`, `Restart and stop ${running[0]}?`),
-      body: t("Se detendrá junto con todo lo que haya iniciado.", "It will stop, along with everything it started."),
-      action: t("Reiniciar", "Restart"),
-      danger: true,
-    });
+    const yes = await confirm(
+      pane.remote && !pane.remote.copy
+        ? { title: t(`¿Cortar ${running[0]} y abrirla de nuevo?`, `Cut ${running[0]} and open it again?`), body: CUTS(), action: t("Reconectar", "Reconnect"), danger: true }
+        : {
+            title: t(`¿Reiniciar y detener ${running[0]}?`, `Restart and stop ${running[0]}?`),
+            body: t("Se detendrá junto con todo lo que haya iniciado.", "It will stop, along with everything it started."),
+            action: t("Reiniciar", "Restart"),
+            danger: true,
+          },
+    );
     if (!yes || !get().panes[id]) return;
   }
   restarting.add(id);
@@ -534,12 +613,29 @@ function bringBack(saved: Saved) {
     active: saved.active,
     panes: { ...s.panes, ...Object.fromEntries(saved.panes.map((pane) => [pane.id, pane])) },
   }));
+  renewRemotes();
   for (const pane of saved.panes) {
-    if (pane.agent) {
+    // Nor is another computer called without being asked to.
+    if (pane.agent || pane.remote) {
       wire(pane.id);
-      termOf(pane.id).hold(pane.cwd);
+      termOf(pane.id).hold(pane.remote ? "" : pane.cwd);
     } else launch(pane);
   }
+}
+/** What a session is connected to, as its saved connection says now. One that is gone leaves it as it was. */
+export function renewRemotes() {
+  const { remotes } = settings();
+  const { panes } = get();
+  const next = Object.fromEntries(
+    Object.entries(panes).map(([id, pane]) => {
+      if (!pane.remote?.id) return [id, pane];
+      const saved = remotes.find((one) => one.id === pane.remote?.id);
+      if (!saved || wrongWith(saved)) return [id, { ...pane, remote: { ...pane.remote, id: null } }];
+      return [id, { ...pane, remote: { id: saved.id, at: addressOf(saved) }, profile: { ...pane.profile, name: saved.name, args: sshArgs(saved) } }];
+    }),
+  );
+  set({ panes: next });
+  if (get().ready) settle();
 }
 const renamed = (saved: Saved): Saved => {
   const ids = new Map<string, string>();
@@ -638,7 +734,7 @@ export async function detectAgents(versions = true): Promise<Cli[]> {
 /** What a pane is called: what the user said, what the program says, or where it is. */
 export function paneTitle(pane: Pane, title: string): string {
   if (pane.title) return pane.title;
-  if (pane.agent) return pane.profile.name;
+  if (pane.agent || pane.remote) return pane.profile.name;
   // Many shells put "user@host: folder" there, which the folder already says.
   return title && !/^[\w.-]+@[\w.-]+:/.test(title) && !title.includes(pane.profile.program) ? title : baseName(pane.cwd);
 }

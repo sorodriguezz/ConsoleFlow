@@ -21,7 +21,9 @@ pnpm test:desktop         # la aplicación de verdad, manejada desde fuera
 pnpm pictures             # las imágenes del README
 ```
 
-Las pruebas usan un perfil aparte, sin tus datos ni tu historial.
+Las pruebas usan un perfil aparte, sin tus datos ni tu historial. Las de los servidores no llaman a ninguno: con
+`CONSOLEFLOW_TEST_SSH`, que solo existe con el puente de pruebas, usan el `ssh`, el `scp` y el `config` de una carpeta.
+Con `CONSOLEFLOW_TEST_LANG` se hace lo mismo con los servidores de lenguaje: solo se ven los de esa carpeta.
 
 ### Empaquetar
 
@@ -89,7 +91,9 @@ Qué puede hacer cada agente, y con qué se probó, está en [CAPACIDADES.md](CA
 - Al salir de la aplicación terminan sus procesos; al cerrar la ventana, no. No hay reconexión: lo que se retoma es la conversación del agente.
 - El editor crea, cambia y renombra archivos, pero no los borra. Abre texto de hasta 5 MB.
 - De un DOCX se ven el texto y las tablas, no el diseño.
-- En SSH y en contenedores no hay marcas por comando, salvo que ese shell las emita.
+- En SSH y en contenedores no hay marcas por comando ni sugerencias, salvo que ese shell emita las marcas.
+- Los archivos de un servidor están probados con un `sshd` en el mismo Mac y con guiones de Bash y Dash. Falta un servidor Linux real y Windows.
+- De los servidores de lenguaje solo se ha probado `clangd`; los demás hablan el mismo protocolo, pero falta usarlos.
 - Los permisos de los agentes se probaron con un programa simulado. Falta probarlos con los reales:
   [guía](PRUEBAS-MANUALES.md).
 

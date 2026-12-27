@@ -47,6 +47,19 @@ export interface TermView {
   problem: string | null;
   alternate: boolean;
   scrolled: boolean;
+  /** The command whose output is being looked at, when its first line is above what is seen. */
+  above: Block | null;
+}
+
+/** What is written at the prompt and has not been run. */
+export interface Typed {
+  text: string;
+  /** The cursor is at its end: there is nothing after it. */
+  atEnd: boolean;
+  /** Cells free after the cursor in its line. */
+  room: number;
+  /** The shell gives it colours by itself. */
+  painted: boolean;
 }
 
 export interface TermEvents {
@@ -60,6 +73,10 @@ export interface TermEvents {
   exit: () => void;
   input: (data: string) => void;
   key: (event: KeyboardEvent) => boolean;
+  /** What is at the prompt changed, or there is no prompt any more. */
+  typed: (typed: Typed | null) => void;
+  /** A key while there is a prompt: true when it was not for the shell. */
+  offered: (event: KeyboardEvent) => boolean;
   files: (files: File[]) => void;
   confirmPaste: (text: string) => Promise<boolean>;
   open: (text: string) => void;
@@ -74,6 +91,10 @@ export interface Spec {
   cwd: string;
   projectId: string;
   agent: string | null;
+  /** It is a connection: the folders and files it speaks of are of another computer. */
+  remote?: boolean;
+  /** It goes through the connection that this other terminal has open. */
+  via?: string;
 }
 
 /** Acknowledged in portions of this size: often enough not to stop the program, not once per write. */
@@ -107,6 +128,17 @@ export class Term {
   private sending = false;
   private pendingCommand: string | null = null;
   private promptMarker: IMarker | null = null;
+  /** Where what is typed starts: the end of the prompt. */
+  private from: { marker: IMarker; x: number } | null = null;
+  private wrote = "";
+  /** When the last key went and when something was last drawn, to know whether the line on screen is the one there is. */
+  private struck = 0;
+  /** The line as it will be once the letters that were typed are drawn, when it can be known. */
+  private expects: string | null = null;
+  private drew = 0;
+  /** The colours of what is typed, and what is offered after it. */
+  private paint: { key: string; decorations: IDecoration[] } = { key: "", decorations: [] };
+  private shade: { key: string; decoration: IDecoration } | null = null;
   private sized = { cols: 0, rows: 0 };
   /** Its place on screen is known, and with it how wide it is. */
   private place = () => {};
@@ -130,7 +162,7 @@ export class Term {
   promptAt = 0;
 
   constructor(readonly id: string) {
-    this.view = { phase: "starting", title: "", cwd: "", busy: null, blocks: [], integrated: false, exit: null, problem: null, alternate: false, scrolled: false };
+    this.view = { phase: "starting", title: "", cwd: "", busy: null, blocks: [], integrated: false, exit: null, problem: null, alternate: false, scrolled: false, above: null };
     this.xterm = new Terminal({
       allowProposedApi: true,
       ...this.options(),
@@ -143,9 +175,10 @@ export class Term {
     xterm.loadAddon(this.search);
     xterm.loadAddon(new Unicode11Addon());
     xterm.unicode.activeVersion = "11";
+    xterm.onWriteParsed(() => this.typed());
     xterm.onData((data) => {
       this.awake();
-      this.send(data);
+      this.keys(data);
       this.events.input?.(data);
     });
     xterm.onBinary((data) => this.send(data));
@@ -225,6 +258,7 @@ export class Term {
 
   // --- The process --------------------------------------------------------------------------------
 
+  private remote = false;
   async start(spec: Spec, fresh = true) {
     const generation = ++this.generation;
     if (!fresh) this.xterm.reset();
@@ -232,8 +266,10 @@ export class Term {
     this.unacked = 0;
     this.outbox = "";
     this.promptMarker = null;
+    this.leave();
     this.follow(spec.agent !== null);
-    this.update({ phase: "starting", cwd: spec.cwd, blocks: [], busy: null, exit: null, problem: null, title: "" });
+    this.remote = spec.remote === true;
+    this.update({ phase: "starting", cwd: this.remote ? "" : spec.cwd, blocks: [], busy: null, exit: null, problem: null, title: "" });
     // A shell that starts with the wrong width draws its first prompt twice. The ones of a tab that is
     // not in front have no place yet: they take the size of the last one that did.
     await Promise.race([this.placed, new Promise((done) => setTimeout(done, 200))]);
@@ -249,7 +285,7 @@ export class Term {
       });
       if (generation !== this.generation) return;
       // What the shell prints can arrive before this answer, and it knows better where it is.
-      const cwd = this.view.cwd === spec.cwd ? opened.cwd : this.view.cwd;
+      const cwd = this.remote ? "" : this.view.cwd === spec.cwd ? opened.cwd : this.view.cwd;
       this.update({ phase: this.view.exit ? "exited" : "running", cwd, integrated: opened.integrated });
       if (this.xterm.cols !== cols || this.xterm.rows !== rows) this.resized(this.xterm.cols, this.xterm.rows);
       this.pump();
@@ -288,6 +324,20 @@ export class Term {
     });
   }
 
+  private keys(data: string) {
+    // Run, or given up. A shell that does not say when a command starts would leave the prompt open under its output.
+    if (/[\r\n\x03\x04]/.test(data) && !data.startsWith("\x1b[200~")) this.leave();
+    const now = performance.now();
+    // Letters go after what there was, or after the ones that are not drawn yet; any other key, who knows.
+    const before = this.behind ? this.expects : (this.read()?.text ?? null);
+    this.expects = before === null ? null : data === "\x7f" ? before.slice(0, -1) : data === "\x15" ? "" : /\p{Cc}/u.test(data) ? null : before + data;
+    this.struck = now;
+    this.send(data);
+  }
+  /** The ones typed in another terminal that writes in this one too. */
+  receiveKeys(data: string) {
+    this.keys(this.xterm.modes.bracketedPasteMode ? data : data.replace(/\x1b\[20[01]~/g, ""));
+  }
   /** Keys, in order: one call at a time, and what is typed meanwhile goes in the next one. */
   send(data: string) {
     if (this.view.phase === "exited" || this.view.phase === "failed") return;
@@ -388,7 +438,7 @@ export class Term {
   /** What the user wrote in the editor and sent on purpose. */
   run(text: string) {
     this.xterm.paste(text.replace(/[\r\n]+$/, ""));
-    this.send("\r");
+    this.keys("\r");
     this.events.input?.("\r");
   }
 
@@ -509,15 +559,21 @@ export class Term {
     this.xterm.focus();
   }
   private scrolled() {
-    const { viewportY, baseY } = this.xterm.buffer.active;
-    this.update({ scrolled: viewportY < baseY });
+    const { viewportY, baseY, type } = this.xterm.buffer.active;
+    const scrolled = viewportY < baseY;
+    // Only while somebody goes through it: following the end, it would cover a line of what is being printed.
+    const above =
+      scrolled && type === "normal"
+        ? (this.view.blocks.findLast((one) => (one.start.isDisposed || one.start.line < viewportY) && (one.end === null || (!one.end.isDisposed && one.end.line > viewportY + 1))) ?? null)
+        : null;
+    this.update({ scrolled, above });
   }
 
   private key(event: KeyboardEvent): boolean {
     if (event.type !== "keydown") return true;
     // While a letter is being composed every key belongs to the input method.
     if (event.isComposing || event.keyCode === 229) return this.typing?.key(event) ?? true;
-    if (this.events.key?.(event)) {
+    if (this.events.key?.(event) || (this.from && this.events.offered?.(event))) {
       event.preventDefault();
       return false;
     }
@@ -561,13 +617,166 @@ export class Term {
     }
   }
 
+  // --- What is written at the prompt ------------------------------------------------------------
+
+  private leave() {
+    this.from?.marker.dispose();
+    this.from = null;
+    this.shadow("");
+    // The colours stay with what was run.
+    this.paint = { key: "", decorations: [] };
+    if (this.wrote === "") return;
+    this.wrote = "";
+    this.events.typed?.(null);
+  }
+  /** Looked at each time something is drawn: the shell is who writes the line, with its own keys and its own history. */
+  private typed() {
+    this.drew = performance.now();
+    if (!this.from) return;
+    const now = this.read();
+    const key = now ? `${now.text}\n${now.atEnd}${now.room}` : "-";
+    if (key === this.wrote) return;
+    this.wrote = key;
+    if (!now) this.shadow("");
+    this.events.typed?.(now);
+  }
+  /** A key was typed and the shell has not drawn it yet. Some draw nothing, or something else, and are not waited for
+   *  long. */
+  get behind(): boolean {
+    const since = performance.now() - this.struck;
+    // The shell may be drawing the letter before the last one: only the whole line says that it is up to date.
+    if (this.expects !== null) return since < 600 && this.read()?.text !== this.expects;
+    return this.struck > this.drew && since < 150;
+  }
+  /** Until the line on screen is the one that was typed. */
+  async caughtUp() {
+    while (this.behind) await new Promise((done) => setTimeout(done, 8));
+  }
+  read(): Typed | null {
+    const { from } = this;
+    const buffer = this.xterm.buffer.active;
+    if (!from || from.marker.isDisposed || this.view.busy || buffer.type === "alternate") return null;
+    const [first, last] = [from.marker.line, buffer.baseY + buffer.cursorY];
+    if (last < first || last - first > 30 || (last === first && buffer.cursorX < from.x)) return null;
+    let text = "";
+    let painted = false;
+    for (let y = first; y <= last; y++) {
+      const line = buffer.getLine(y);
+      // Several lines are a program being written, and each one has a prompt of its own. One that goes on in the next row
+      // filled its own: zsh jumps by itself, and the terminal does not know that it is the same.
+      if (!line || (y > first && !line.isWrapped && !buffer.getLine(y - 1)?.getCell(this.xterm.cols - 1)?.getChars() && buffer.getLine(y - 1)?.getCell(this.xterm.cols - 1)?.getWidth() !== 0)) return null;
+      const end = y === last ? buffer.cursorX : this.xterm.cols;
+      for (let x = y === first ? from.x : 0; x < end; x++) {
+        const cell = line.getCell(x);
+        if (!cell || cell.getWidth() === 0) continue;
+        const chars = cell.getChars();
+        text += chars || " ";
+        painted ||= chars.trim() !== "" && !cell.isFgDefault();
+      }
+    }
+    const line = buffer.getLine(last)!;
+    let room = 0;
+    while (buffer.cursorX + room < this.xterm.cols && !line.getCell(buffer.cursorX + room)?.getChars().trim()) room++;
+    // What is far at the right is another prompt. Near, it is the rest of the line, or something the shell offers.
+    const atEnd = buffer.cursorX + room >= this.xterm.cols || room >= 3;
+    return { text, atEnd, room: atEnd && buffer.cursorX + room < this.xterm.cols ? room - 1 : room, painted };
+  }
+  /** Where each letter of it is. */
+  private places(text: string): { row: number; x: number; width: number }[] {
+    const { from } = this;
+    const buffer = this.xterm.buffer.active;
+    const places: { row: number; x: number; width: number }[] = [];
+    if (!from) return places;
+    for (let y = from.marker.line; places.length < text.length; y++) {
+      const line = buffer.getLine(y);
+      if (!line) break;
+      for (let x = y === from.marker.line ? from.x : 0; x < this.xterm.cols && places.length < text.length; x++) {
+        const cell = line.getCell(x);
+        if (!cell || cell.getWidth() === 0) continue;
+        for (const _ of cell.getChars() || " ") places.push({ row: y, x, width: cell.getWidth() });
+      }
+    }
+    return places;
+  }
+  /** Gives colours to parts of what is typed, with the letters counted from its beginning. */
+  color(text: string, spans: { from: number; to: number; color: string }[]) {
+    const key = JSON.stringify([text, spans]);
+    if (key === this.paint.key) return;
+    for (const one of this.paint.decorations) one.dispose();
+    this.paint = { key, decorations: [] };
+    if (spans.length === 0) return;
+    const buffer = this.xterm.buffer.active;
+    const places = this.places(text);
+    for (const { from, to, color } of spans) {
+      for (let at = from; at < to && at < places.length; ) {
+        const { row, x } = places[at];
+        let next = at;
+        while (next < to && places[next]?.row === row) next++;
+        const last = places[next - 1];
+        const marker = this.xterm.registerMarker(row - buffer.baseY - buffer.cursorY);
+        const decoration = marker && this.xterm.registerDecoration({ marker, x, width: last.x + last.width - x, foregroundColor: color });
+        decoration?.onRender((element) => (element.style.pointerEvents = "none"));
+        if (decoration) this.paint.decorations.push(decoration);
+        at = next;
+      }
+    }
+  }
+  /** Something offered after the cursor, in grey, that is not in the terminal: neither its program nor who copies see it. */
+  shadow(text: string, note = "") {
+    const buffer = this.xterm.buffer.active;
+    const key = text && `${text}\n${note}\n${buffer.baseY + buffer.cursorY}:${buffer.cursorX}`;
+    if (key === (this.shade?.key ?? "")) return;
+    this.shade?.decoration.dispose();
+    this.shade = null;
+    const room = this.read()?.room ?? 0;
+    if (!text || room < 2) return;
+    const whole = text + (note && `  ${note}`);
+    const marker = this.xterm.registerMarker(0);
+    const decoration = marker && this.xterm.registerDecoration({ marker, x: buffer.cursorX, width: Math.min(room, [...whole].length + 1), layer: "top" });
+    if (!decoration) return;
+    this.shade = { key, decoration };
+    const fits = [...whole].length <= room;
+    decoration.onRender((element) => {
+      if (element.dataset.shadow === whole) return;
+      element.className = "xterm-decoration shadow";
+      element.dataset.shadow = whole;
+      element.setAttribute("aria-hidden", "true");
+      const { fontFamily, fontSize } = this.xterm.options;
+      Object.assign(element.style, { fontFamily, fontSize: `${fontSize}px` });
+      // As wide as the terminal's own letters, which are rounded to whole points of the screen.
+      const cell = element.getBoundingClientRect().width / Math.min(room, [...whole].length + 1);
+      const pen = document.createElement("canvas").getContext("2d");
+      if (pen && cell) {
+        pen.font = `${fontSize}px ${fontFamily}`;
+        element.style.letterSpacing = `${cell - pen.measureText("0").width}px`;
+      }
+      element.textContent = fits ? text : `${[...text].slice(0, room - 1).join("")}…`;
+      if (fits && note) {
+        const said = document.createElement("i");
+        said.textContent = `  ${note}`;
+        element.append(said);
+      }
+    });
+  }
+  /** As if it had been typed. */
+  write(text: string) {
+    this.xterm.input(text, true);
+  }
+  /** Where the cursor is in the page. */
+  get cursor(): { x: number; y: number; height: number } {
+    const screen = this.host.querySelector(".xterm-screen")?.getBoundingClientRect() ?? this.host.getBoundingClientRect();
+    const { cursorX, cursorY } = this.xterm.buffer.active;
+    const height = screen.height / this.xterm.rows;
+    return { x: screen.left + (cursorX * screen.width) / this.xterm.cols, y: screen.top + cursorY * height, height };
+  }
+
   // --- Blocks -----------------------------------------------------------------------------------
 
   private marks() {
     const { parser } = this.xterm;
     parser.registerOscHandler(7, (data) => {
       const path = readCwd(data, isWindows());
-      if (path && path !== this.view.cwd) {
+      if (path && !this.remote && path !== this.view.cwd) {
         this.update({ cwd: path });
         this.events.cwd?.(path);
       }
@@ -591,7 +800,15 @@ export class Term {
           });
         }
       }
-      else if (mark === "C") this.begin();
+      else if (mark === "B") {
+        const marker = this.xterm.registerMarker(0);
+        // Drawn again over itself, it is the same place.
+        this.from?.marker.dispose();
+        this.from = marker ? { marker, x: this.xterm.buffer.active.cursorX } : null;
+      } else if (mark === "C") {
+        this.leave();
+        this.begin();
+      }
       else if (mark === "D") this.finish(code === undefined ? null : Number.parseInt(code, 10));
       return true;
     });
@@ -704,6 +921,31 @@ export class Term {
     }
     return out.join("\n").replace(/\s+$/, "");
   }
+  /** The same line by line, with where each one is, to go to it. */
+  rowsOf(block: Block | null): { line: number; text: string }[] {
+    const buffer = this.xterm.buffer.normal;
+    const here = buffer.baseY + buffer.cursorY;
+    const from = !block || block.output.isDisposed ? 0 : block.output.line;
+    const end = block?.end && !block.end.isDisposed ? block.end.line : here + 1;
+    const out: { line: number; text: string }[] = [];
+    for (let at = from; at < end; at++) {
+      const line = buffer.getLine(at);
+      if (!line) continue;
+      const wraps = buffer.getLine(at + 1)?.isWrapped === true && at + 1 < end;
+      const text = line.translateToString(!wraps);
+      if (line.isWrapped && out.length > 0) out[out.length - 1].text += text;
+      else out.push({ line: at, text });
+    }
+    while (out.length > 0 && !out.at(-1)?.text.trim()) out.pop();
+    return out;
+  }
+  /** That line in the middle of the screen, told apart for a moment. */
+  goToLine(line: number) {
+    const buffer = this.xterm.buffer.normal;
+    this.xterm.scrollToLine(Math.max(0, line - Math.floor(this.xterm.rows / 3)));
+    const marker = this.xterm.registerMarker(line - buffer.baseY - buffer.cursorY);
+    if (marker) this.flash(marker);
+  }
   /** The last lines on screen, for a shell that marks nothing. */
   tail(count = 200): string {
     const buffer = this.xterm.buffer.normal;
@@ -716,10 +958,10 @@ export class Term {
     if (!block) return;
     if (block.start.isDisposed) return this.xterm.scrollToTop();
     this.xterm.scrollToLine(Math.max(0, block.start.line - 1));
-    this.flash(block);
+    this.flash(block.start);
   }
-  private flash(block: Block) {
-    const decoration = this.xterm.registerDecoration({ marker: block.start, x: 0, width: this.xterm.cols, height: 1 });
+  private flash(marker: IMarker) {
+    const decoration = this.xterm.registerDecoration({ marker, x: 0, width: this.xterm.cols, height: 1 });
     decoration?.onRender((element) => element.classList.add("block-flash"));
     setTimeout(() => decoration?.dispose(), 900);
   }

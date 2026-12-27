@@ -1,9 +1,15 @@
-import { Bot, SquareTerminal } from "lucide-react";
+import { Bot, Server, SquareTerminal } from "lucide-react";
 import { useId } from "react";
 import { MARKS } from "../lib/marks";
+import { agentOf } from "../state/plans";
+import type { Pane } from "../state/workspace";
 
 /** `agy` speaks with Google's models and has no mark of its own here. */
 const SAME: Record<string, string> = { agy: "gemini" };
+
+/** What there is in a pane: its agent, another computer or a shell. */
+export const PaneMark = ({ pane, size = 14 }: { pane: Pane | undefined; size?: number }) =>
+  pane?.remote ? <Server size={size} aria-hidden="true" /> : <AgentMark agent={agentOf(pane)} size={size} />;
 
 /** Of an agent, by its id. */
 export function AgentMark({ agent, size = 14 }: { agent: string | null; size?: number }) {

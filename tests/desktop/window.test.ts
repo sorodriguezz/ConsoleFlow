@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch } from "./driver";
-import { closePane, eventually, front, newTab, perform, set, sleep } from "./page";
+import { closePane, eventually, front, newTab, panes, perform, set, sleep } from "./page";
 
 /** The window is an application's, not a browser's; and it can be used with the keyboard and in English. */
 const mac = process.platform === "darwin";
@@ -180,6 +180,52 @@ describe("with the keyboard", () => {
     await app.until("the terminal to have it", () => document.activeElement?.classList.contains("xterm-helper-textarea"));
   });
 
+  it("the palette begins with what makes sense now, by groups, and the rest is found by typing", async () => {
+    const list = () => app.eval(() => [...document.querySelectorAll(".chooser li")].map((one) => ({ group: one.classList.contains("group"), text: one.querySelector("span")?.textContent ?? one.textContent! })));
+    await perform(app, "app.palette");
+    await app.until("the palette", () => document.querySelectorAll(".chooser li").length > 0);
+    const all = await list();
+    expect(all[0].group).toBe(true);
+    const groups = all.filter((one) => one.group).map((one) => one.text);
+    expect(groups).toEqual([...new Set(groups)]);
+    expect(groups).toEqual(expect.arrayContaining(["Abrir", "Esta terminal", "Ver", "ConsoleFlow"]));
+    const names = all.map((one) => one.text);
+    expect(names).toEqual(expect.arrayContaining(["Nueva pestaña", "Nueva terminal con otro shell…", "Dividir a la derecha", "Ajustes"]));
+    // What is done with keys is not in the way.
+    for (const name of ["Pestaña siguiente", "Panel anterior", "Aumentar la interfaz"]) {
+      expect(names).not.toContain(name);
+      await app.fill('[role="dialog"] input', name);
+      await app.until(name, (name) => document.querySelector('.chooser [role="option"] span')?.textContent === name, name);
+    }
+    expect((await list()).some((one) => one.group)).toBe(false);
+    await app.press("Escape");
+  });
+
+  it("another shell is chosen beside the button of a new one, here and in a project, and by its name", async () => {
+    const shell = async () => { const id = await front(app); return (await panes(app)).find((one) => one.id === id)!.profile.name; };
+    const start = await front(app);
+    const opened = async (before: string) => { await eventually("the new one", async () => (await front(app)) !== before); expect(await shell()).toBe("Bash"); await perform(app, "pane.close"); };
+    await app.click("Nueva terminal con otro shell");
+    await app.until("the default one first", () => /por defecto$/.test(document.querySelector('[role="menu"] button')?.textContent ?? ""));
+    await app.click("Bash", { within: '[role="menu"]' });
+    await opened(start);
+    await eventually("the one before", async () => (await shell()) !== "Bash");
+    const second = await front(app);
+    await app.click(/^Elegir el shell para/, { within: ".sidebar" });
+    await app.click("Bash", { within: '[role="menu"]' });
+    await opened(second);
+    await eventually("the one before", async () => (await shell()) !== "Bash");
+    const third = await front(app);
+    await perform(app, "tab.newWith");
+    await app.fill('[role="dialog"] input', "bash");
+    await app.press("Enter");
+    await opened(third);
+    await app.click("Nueva terminal con otro shell");
+    await app.click("Cambiar el shell por defecto…");
+    await app.until("where it is changed", () => document.querySelector(".settings nav [aria-current]")?.textContent === "Terminal");
+    await app.press("Escape");
+  });
+
   it("stays in the terminal just opened, though the one before was due to get it", async () => {
     const before = await newTab(app);
     // The next frame is late, as in a busy computer or with the window hidden.
@@ -255,6 +301,40 @@ describe("the look", () => {
     await set(app, "motion", "less");
     await sleep(100);
     expect(await app.eval(() => Math.max(...[...document.querySelectorAll("*")].map((one) => Number.parseFloat(getComputedStyle(one).transitionDuration) || 0)))).toBeLessThan(0.01);
+    // What closes is gone at once.
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "about" } }));
+    await app.until("the window", () => document.querySelector(".modal") !== null);
+    await app.eval(() => window.__cf.workspace.setState({ dialog: null }));
+    await sleep(20);
+    expect(await app.eval(() => document.querySelectorAll(".modal, .leaving").length)).toBe(0);
+    await set(app, "motion", "system");
+  });
+  it("what closes leaves without being in the way, and a pane that moves changes its size only once", async () => {
+    await set(app, "motion", "full");
+    const left = await app.eval(async () => {
+      const turn = () => new Promise((done) => setTimeout(done));
+      window.__cf.workspace.setState({ dialog: { type: "about" } });
+      while (!document.querySelector(".modal")) await turn();
+      window.__cf.workspace.setState({ dialog: null });
+      while (!document.querySelector(".leaving")) await turn();
+      const gone = document.querySelector<HTMLElement>(".leaving")!;
+      return { inert: gone.inert, inside: document.getElementById("root")!.contains(gone) };
+    });
+    expect(left).toEqual({ inert: true, inside: false });
+    await app.until("nothing left of it", () => document.querySelector(".leaving, .modal") === null);
+    const id = await front(app);
+    await app.eval((id) => {
+      const heard = ((window as unknown as { __sizes: number[] }).__sizes = []) as number[];
+      window.__cf.terms.get(id).xterm.onResize(({ cols }: { cols: number }) => heard.push(cols));
+    }, id);
+    await perform(app, "pane.splitRight");
+    await app.until("two", () => document.querySelectorAll("[data-pane]").length === 2);
+    await sleep(500);
+    expect(await app.eval(() => (window as unknown as { __sizes: number[] }).__sizes.length)).toBe(1);
+    // Nothing goes on moving once it is in its place.
+    expect(await app.eval(() => document.getAnimations().filter((one) => one.playState === "running" && Number.isFinite(one.effect?.getComputedTiming().endTime as number)).length)).toBe(0);
+    await perform(app, "pane.close");
+    await app.until("one", () => document.querySelectorAll("[data-pane]").length === 1);
     await set(app, "motion", "system");
   });
 });
@@ -274,7 +354,7 @@ it("Escape closes the window in front even when a terminal has the keys, and doe
 });
 
 describe("the menu of a button", () => {
-  const menus = () => app.eval(() => document.querySelectorAll('[role="menu"]').length);
+  const menus = () => app.eval(() => document.querySelectorAll('[role="menu"]:not([inert])').length);
   it("goes away with the same button, and opens again with it", async () => {
     for (const shown of [1, 0, 1, 0]) {
       await app.click(/^Más acciones de /);
@@ -305,11 +385,12 @@ describe("in English", () => {
     const wrong: string[] = [];
     const look = async (where: string) => { await sleep(150); for (const word of await words()) if (spanish.test(word)) wrong.push(`${where}: ${word}`); };
     await look("window");
-    for (const action of ["usage.show", "agent.launch", "app.palette", "history.search", "draft.edit", "app.about"]) { await perform(app, action); await look(action); await shut(); }
+    for (const action of ["remote.connect", "usage.show", "agent.launch", "app.palette", "history.search", "draft.edit", "app.about"]) { await perform(app, action); await look(action); await shut(); }
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "remote", remote: { jump: "x" } } })); await look("remote"); await shut();
     await perform(app, "app.settings");
     for (const at of [0, 1, 2, 3, 4, 5, 6, 7]) { await app.eval((at) => document.querySelectorAll<HTMLElement>('[role="dialog"] nav button')[at]?.click(), at); await look(`settings ${at}`); }
     await shut();
-    for (const panel of ["view.files", "changes.show", "attention.show"]) { await perform(app, panel); await look(panel); }
+    for (const panel of ["file.search", "changes.past", "attention.show"]) { await perform(app, panel); await look(panel); }
     expect([...new Set(wrong)]).toEqual([]);
     expect(await app.eval(() => document.documentElement.lang)).toBe("en");
   });

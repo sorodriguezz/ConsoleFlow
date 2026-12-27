@@ -32,6 +32,7 @@ escribe `node scripts/third-party.mjs` a partir de los archivos de bloqueo.
 - @codemirror/language-data 6.5.2 — MIT — https://github.com/codemirror/language-data#readme
 - @codemirror/legacy-modes 6.5.5 — MIT
 - @codemirror/lint 6.9.8 — MIT
+- @codemirror/lsp-client 6.3.2 — MIT
 - @codemirror/search 6.7.3 — MIT
 - @codemirror/state 6.7.6 — MIT
 - @codemirror/streamparser 6.0.0 — MIT
@@ -65,12 +66,16 @@ escribe `node scripts/third-party.mjs` a partir de los archivos de bloqueo.
 - crelt 1.0.7 — MIT — https://code.haverbeke.berlin/marijn/crelt
 - dompurify 3.5.2 — (MPL-2.0 OR Apache-2.0) — https://github.com/cure53/DOMPurify
 - lucide-react 1.96.0 — ISC — https://lucide.dev
+- marked 15.0.12 — MIT — https://marked.js.org
 - marked 18.4.4 — MIT — https://marked.js.org
 - pdfjs-dist 6.5.438 — Apache-2.0 — https://mozilla.github.io/pdf.js/
 - react 19.3.1 — MIT — https://react.dev/
 - react-dom 19.3.1 — MIT — https://react.dev/
 - scheduler 0.28.0 — MIT — https://react.dev/
 - style-mod 4.1.5 — MIT — https://code.haverbeke.berlin/marijn/style-mod
+- vscode-jsonrpc 10.0.2 — MIT — https://github.com/microsoft/vscode-languageserver-node/tree/main/jsonrpc
+- vscode-languageserver-protocol 3.18.7 — MIT — https://github.com/microsoft/vscode-languageserver-node/tree/main/protocol
+- vscode-languageserver-types 3.18.6 — MIT — https://github.com/microsoft/vscode-languageserver-node/tree/main/types
 - w3c-keyname 2.2.8 — MIT — https://github.com/marijnh/w3c-keyname#readme
 - zustand 5.1.1 — MIT — https://github.com/pmndrs/zustand
 - adler2 2.0.1 — 0BSD OR MIT OR Apache-2.0 — https://github.com/oyvindln/adler2
@@ -580,7 +585,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### @codemirror/lang-jinja 6.0.1
+### @codemirror/lang-jinja 6.0.1, @codemirror/lsp-client 6.3.2
 
 ````text
 MIT License
@@ -1847,7 +1852,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ````
 
-### marked 18.4.4
+### marked 15.0.12, marked 18.4.4
 
 ````text
 # License information
@@ -1944,6 +1949,22 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+````
+
+### vscode-jsonrpc 10.0.2, vscode-languageserver-protocol 3.18.7, vscode-languageserver-types 3.18.6
+
+````text
+Copyright (c) Microsoft Corporation
+
+All rights reserved.
+
+MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED *AS IS*, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ````
 
 ### w3c-keyname 2.2.8

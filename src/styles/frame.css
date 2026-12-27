@@ -15,12 +15,15 @@
 [data-full] .topbar.mac { --lead: var(--gap); }
 /* The tabs begin where the sheet does. */
 .topbar > .icon:first-child { margin-right: max(0px, calc(var(--side) - var(--lead) - 32px)); }
+.tabs .icon.narrow { width: 20px; margin-left: -4px; color: var(--dim); }
 .tabs { display: flex; align-items: center; gap: 2px; min-width: 0; margin: 0 6px 0 2px; }
 .tab { position: relative; display: flex; align-items: center; min-width: 60px; max-width: 220px; height: 30px; border-radius: var(--control); color: var(--dim); transition: background-color var(--quick), color var(--quick); }
 .tab:hover { background: var(--hover); color: var(--text); }
-.tab.active { background: var(--chosen); color: var(--text); }
+/* What a new one says comes in; its ground comes from the one that was chosen. */
+.tab > button[role="tab"] { animation: fade 200ms ease-out; }
+.tab.active { background: none; color: var(--text); }
 .tab.active .who.shell { color: var(--accent); }
-.tab.dragging { z-index: 1; background: var(--chosen); transition: none; }
+.tab.dragging { z-index: 1; transition: none; }
 .tab > button[role="tab"] { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; height: 100%; padding: 0 12px 0 10px; border-radius: var(--control); }
 .tab .close { position: absolute; right: 5px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--inner); background: var(--active); color: var(--dim); opacity: 0; transition: opacity var(--quick); }
 .tab.active .close { background: var(--chosen); color: var(--chosen-dim); }
@@ -47,6 +50,8 @@
 .sidebar.compact + .divider { pointer-events: none; }
 
 .sidebar { display: flex; flex-direction: column; flex: none; min-width: 0; max-width: 26vw; padding: 0 0 var(--gap) var(--gap); }
+/* On its way out it goes over the sheet, which already has its room. */
+.sidebar.leaving { background: var(--panel); }
 .sidebar > header { display: flex; align-items: center; gap: 2px; padding: 2px 0 6px; }
 .new-agent { display: flex; align-items: center; gap: 9px; flex: 1; min-width: 0; height: 32px; padding: 0 10px; border-radius: var(--control); transition: background-color var(--quick); }
 .new-agent:hover { background: var(--hover); }
@@ -55,6 +60,8 @@
 .sidebar > header .new-agent svg { color: var(--accent); }
 .new-agent kbd { opacity: 0; transition: opacity var(--quick); }
 .new-agent:hover kbd { opacity: 1; }
+/* Three buttons beside it: its name needs the room, and pointing at it says the key. */
+.sidebar > header .new-agent kbd { display: none; }
 .sidebar > .segmented { display: flex; margin: 0 0 6px; }
 .sidebar > .segmented button { flex: 1; padding: 0 4px; font-size: 12px; text-align: center; white-space: nowrap; }
 .sidebar-list, .file-list { flex: 1; min-height: 0; overflow: hidden scroll; }
@@ -82,7 +89,7 @@
 .session.tall .name { margin-right: var(--room); }
 .project .name, .session .name { flex: 1; min-width: 0; }
 .entry:hover > :is(.project, .session) { background: var(--hover); }
-.entry.active > .session { background: var(--chosen); }
+.entry.active > .session { background: none; }
 .entry.active { --dim: var(--chosen-dim); }
 .session small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .session:not(.agent):not(.active) .name { color: color-mix(in srgb, var(--text) 82%, var(--panel)); }
@@ -107,6 +114,9 @@
 .says.done { color: var(--ok); }
 .who { position: relative; display: grid; place-items: center; flex: none; color: var(--text); }
 .who.shell, .session:not(.agent) .who { color: var(--dim); }
+/* A connection that is open. */
+.who.live, .session:not(.agent) .who.live { color: var(--ok); }
+.session.saved .name { color: var(--dim); }
 .session.active:not(.agent) .who { color: var(--accent); }
 /* What it is up to, over its mark. Each state has its own shape too. */
 .who:is(.asks, .failed, .done, .working)::after { content: ""; position: absolute; top: -3px; right: -4px; width: 9px; height: 9px; border: 2px solid var(--panel); border-radius: 50%; background: var(--warn); }

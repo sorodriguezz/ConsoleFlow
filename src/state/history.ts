@@ -13,7 +13,8 @@ export function startHistory() {
   listeners.finished = (pane, block) => {
     finished(pane, block);
     const project = projectOf(pane.projectId);
-    if (!project || !(project.prefs.history ?? settings().historyDefault) || !mayKeep(block.raw, settings().historyExclude)) return;
+    // What is done on another computer is not of this project.
+    if (!project || pane.remote || !(project.prefs.history ?? settings().historyDefault) || !mayKeep(block.raw, settings().historyExclude)) return;
     const entry = { command: block.command, cwd: block.cwd, exitCode: block.exit, startedAt: block.startedAt, durationMs: block.endedAt === null ? null : block.endedAt - block.startedAt };
     void ipc.historyAdd(project.id, entry, settings().historyDays).catch(() => {});
   };

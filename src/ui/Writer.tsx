@@ -3,7 +3,7 @@ import type { Suggestion } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { isMac } from "../lib/platform";
-import { expand, variables } from "../lib/template";
+import { expand, usual, variables } from "../lib/template";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
 import { activePane, activeProject, focusPane, useWorkspace } from "../state/workspace";
@@ -53,8 +53,9 @@ function Writing({ text, onText, onClose }: { text: string; onText: (text: strin
     area.current?.setSelectionRange(area.current.value.length, area.current.value.length);
   }, []);
   const holes = toAgent ? [] : variables(text);
+  const own = toAgent ? {} : usual(text);
   const whole = toAgent ? text : expand(text, values);
-  const missing = holes.filter((name) => !values[name]);
+  const missing = holes.filter((name) => !(values[name] ?? own[name]));
   const close = () => {
     onClose();
     if (pane) focusPane(pane.id);
@@ -110,7 +111,7 @@ function Writing({ text, onText, onClose }: { text: string; onText: (text: strin
             {holes.map((name) => (
               <label key={name}>
                 {name}
-                <input value={values[name] ?? ""} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
+                <input value={values[name] ?? own[name] ?? ""} onChange={(e) => setValues({ ...values, [name]: e.target.value })} />
               </label>
             ))}
             <pre aria-label={t("Así se ejecutará", "This is what will run")}>{whole}</pre>

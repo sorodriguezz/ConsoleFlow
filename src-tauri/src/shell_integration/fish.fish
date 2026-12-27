@@ -7,6 +7,7 @@
 # The hooks print OSC escape sequences the terminal pane reads and never draws:
 #
 #   ESC ] 133 ; A BEL             a prompt is about to be drawn
+#   ESC ] 133 ; B BEL             the prompt ends here: what is typed starts
 #   ESC ] 633 ; E ; <b64> BEL     the command line about to run, base64 of its UTF-8
 #   ESC ] 133 ; C BEL             the command's output starts
 #   ESC ] 133 ; D ; <code> BEL    a command finished, with its exit status
@@ -278,10 +279,13 @@ if not set -q __consoleflow_fish_loaded
                 test -n "$took"
                 or set took 0
                 __consoleflow_draw $code $took
+                printf '\e]133;B\a'
                 return
             end
         end
         __consoleflow_status $code
         __consoleflow_theirs
+        # Where what is typed starts.
+        printf '\e]133;B\a'
     end
 end

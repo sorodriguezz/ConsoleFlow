@@ -16,11 +16,14 @@ import { cameBack, startAttention, useNotices } from "./state/attention";
 import { settleAll, useEditor } from "./state/editor";
 import { offerGit } from "./state/git";
 import { forget, useGiven } from "./state/given";
+import { startAssist } from "./state/assist";
+import { startFar } from "./state/far";
 import { startHistory } from "./state/history";
 import { startInstalled } from "./state/installed";
 import { startPlans } from "./state/plans";
 import { startPorts } from "./state/ports";
 import { flushSettings, loadSettings, paint, paintPrompt, settings, useSettings } from "./state/settings";
+import { startTogether } from "./state/together";
 import { startVersions, watchUpdates } from "./state/versions";
 import { listeners, saveNow, startWorkspace, useWorkspace } from "./state/workspace";
 import { terms } from "./term/term";
@@ -65,6 +68,9 @@ async function start() {
   // Sent, or given up: what is written next has nothing with it.
   listeners.input = (pane, data) => (data === "\r" || data === "\x03") && forget(pane.id);
   listeners.closed = (id) => forget(id);
+  startAssist();
+  startTogether();
+  startFar();
   listeners.leaving = settleAll;
   listeners.shown = () => useEditor.setState({ large: false });
   listeners.open = (pane, text) => void openFile(pane, text);

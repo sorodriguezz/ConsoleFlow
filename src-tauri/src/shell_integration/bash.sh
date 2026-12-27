@@ -9,6 +9,7 @@
 # The hooks print OSC escape sequences the terminal pane reads and never draws:
 #
 #   ESC ] 133 ; A BEL             a prompt is about to be drawn
+#   ESC ] 133 ; B BEL             the prompt ends here: what is typed starts
 #   ESC ] 633 ; E ; <b64> BEL     the command line about to run, base64 of its UTF-8
 #   ESC ] 133 ; C BEL             the command's output starts
 #   ESC ] 133 ; D ; <code> BEL    a command finished, with its exit status
@@ -289,11 +290,16 @@ if [ -z "${__consoleflow_bash_loaded-}" ]; then
     return $s
   }
 
+  __consoleflow_typed='\[\e]133;B\a\]'
+
   # Runs last in PROMPT_COMMAND: the folder and A, right before PS1 is drawn. Passes on the status
   # it was given, so PS1 sees exactly what it saw before this file existed.
   __consoleflow_prompt_end() {
     local s=$?
+    # Where the prompt ends and what is typed starts, as a part of it: it is said again when it is drawn again.
+    PS1="${PS1%"$__consoleflow_typed"}"
     __consoleflow_prompt "${__consoleflow_status-0}"
+    PS1="$PS1$__consoleflow_typed"
     __consoleflow_cwd
     builtin printf '\033]133;A\007'
     __consoleflow_histcmd="${HISTCMD-}"

@@ -11,7 +11,7 @@ export function startPorts() {
   setInterval(() => {
     const { panes } = useWorkspace.getState();
     if (asking || document.hidden || !settings().sidebar) return;
-    const busy = Object.values(panes).some((pane) => pane.agent || terms.get(pane.id)?.snapshot().busy);
+    const busy = Object.values(panes).some((pane) => pane.agent || pane.remote || terms.get(pane.id)?.snapshot().busy);
     if (Date.now() - last < (busy ? 5_000 : 30_000)) return;
     last = Date.now();
     asking = true;

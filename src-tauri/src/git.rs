@@ -14,6 +14,8 @@ pub struct GitInfo {
     pub root: String,
     /// The branch, or the short commit when there is none.
     pub branch: String,
+    /// The commit it is at. Empty before the first one.
+    pub head: String,
     pub detached: bool,
     pub upstream: Option<String>,
     pub ahead: u32,
@@ -86,11 +88,17 @@ fn answer(out: std::process::Output) -> Result<Vec<u8>, String> {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    if let Some(far) = crate::far::at(dir) {
+        return far.git(args, false);
+    }
     answer(prepared(dir, args)?.output().map_err(|e| format!("git: {e}"))?)
 }
 
 /// The same where a hook may run: its programs are looked for in `path`.
 fn git_with(dir: &Path, args: &[&str], path: &str) -> Result<Vec<u8>, String> {
+    if let Some(far) = crate::far::at(dir) {
+        return far.git(args, true);
+    }
     answer(prepared(dir, args)?.env("PATH", path).output().map_err(|e| format!("git: {e}"))?)
 }
 
@@ -99,7 +107,7 @@ pub fn root_of(path: &Path) -> Option<PathBuf> {
     path.ancestors().find(|dir| dir.join(".git").exists()).map(Path::to_path_buf)
 }
 
-fn read(root: &str, text: &str) -> (GitInfo, Vec<Changed>) {
+pub fn read(root: &str, text: &str) -> (GitInfo, Vec<Changed>) {
     let mut info = GitInfo { root: root.into(), ..Default::default() };
     let mut files = vec![];
     let mut commit = String::new();
@@ -107,6 +115,9 @@ fn read(root: &str, text: &str) -> (GitInfo, Vec<Changed>) {
     while let Some(line) = fields.next() {
         if let Some(head) = line.strip_prefix("# branch.oid ") {
             commit = head.chars().take(7).collect();
+            if head != "(initial)" {
+                info.head = head.into();
+            }
         } else if let Some(head) = line.strip_prefix("# branch.head ") {
             info.detached = head == "(detached)";
             info.branch = head.into();
@@ -154,11 +165,141 @@ fn read(root: &str, text: &str) -> (GitInfo, Vec<Changed>) {
 }
 
 pub fn status(dir: &Path) -> Result<(GitInfo, Vec<Changed>), String> {
+    if let Some(far) = crate::far::at(dir) {
+        return crate::far::look(&far.name, Some(&far.dir), None)?.git.ok_or_else(|| "not a repository".into());
+    }
     let root = root_of(dir).ok_or("not a repository")?;
     let out = git(&root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?;
     let (mut info, files) = read(&root.to_string_lossy(), &String::from_utf8_lossy(&out));
     info.worktree = root.join(".git").is_file();
     Ok((info, files))
+}
+
+/// One of the past.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Past {
+    pub id: String,
+    pub author: String,
+    /// In milliseconds.
+    pub at: i64,
+    pub subject: String,
+    /// The branches and tags that are at it.
+    pub names: Vec<String>,
+}
+
+fn is_commit(id: &str) -> Result<&str, String> {
+    if id.len() >= 7 && id.chars().all(|c| c.is_ascii_hexdigit()) {
+        Ok(id)
+    } else {
+        Err("that is not a commit".into())
+    }
+}
+
+/// The commits of where it is, the last one first; with `path`, the ones that touched that file, also by its old names.
+pub fn log(root: &Path, path: Option<&str>, skip: usize, limit: usize) -> Result<Vec<Past>, String> {
+    if git(root, &["rev-parse", "--verify", "-q", "HEAD"]).is_err() {
+        return Ok(vec![]);
+    }
+    let (skip, limit) = (format!("--skip={skip}"), format!("--max-count={}", limit.min(200)));
+    let mut args = vec![
+        "log",
+        "--no-show-signature",
+        "--format=%H%x1f%an%x1f%at%x1f%D%x1f%s%x1e",
+        "--decorate=short",
+        &skip,
+        &limit,
+    ];
+    if let Some(path) = path {
+        args.extend(["--follow", "--no-patch", "--", inside(path)?]);
+    }
+    let out = git(root, &args)?;
+    let read = |one: &str| {
+        let mut parts = one.trim_start_matches('\n').splitn(5, '\u{1f}');
+        Some(Past {
+            id: parts.next().filter(|id| !id.is_empty())?.into(),
+            author: parts.next()?.into(),
+            at: parts.next()?.parse::<i64>().ok()? * 1000,
+            names: parts
+                .next()?
+                .split(", ")
+                .map(|name| name.trim_start_matches("HEAD -> ").trim_start_matches("tag: "))
+                .filter(|name| !name.is_empty() && *name != "HEAD" && !name.ends_with("/HEAD"))
+                .map(str::to_string)
+                .collect(),
+            subject: parts.next()?.into(),
+        })
+    };
+    Ok(String::from_utf8_lossy(&out).split('\u{1e}').filter_map(read).collect())
+}
+
+/// What one of them says, and the files it changed from the one before. Of a merge, what it brought.
+pub fn commit_files(root: &Path, id: &str) -> Result<(String, Vec<Changed>), String> {
+    let id = is_commit(id)?;
+    let message = git(root, &["show", "-s", "--no-show-signature", "--format=%B", id])?;
+    let out = git(
+        root,
+        &["show", "--no-show-signature", "--first-parent", "-m", "--format=", "--name-status", "-z", "-M", id],
+    )?;
+    let text = String::from_utf8_lossy(&out).into_owned();
+    let mut fields = text.split('\0').map(|one| one.trim_start_matches('\n'));
+    let mut files = vec![];
+    while let Some(mark) = fields.next().filter(|mark| !mark.is_empty()) {
+        let moved = mark.starts_with(['R', 'C']);
+        let from = if moved { fields.next().map(str::to_string) } else { None };
+        let Some(path) = fields.next() else { break };
+        let state = match &mark[..1] {
+            "A" => "added",
+            "D" => "deleted",
+            "R" | "C" => "renamed",
+            _ => "modified",
+        };
+        files.push(Changed { path: path.into(), from, state, staged: false, partly: false });
+    }
+    Ok((String::from_utf8_lossy(&message).trim().to_string(), files))
+}
+
+/// Takes back the last commit and leaves what it changed staged, as it was before it; answers its message. Only the
+/// one that was seen, and only while nobody else can have it.
+pub fn undo_commit(root: &Path, id: &str) -> Result<String, String> {
+    let id = is_commit(id)?;
+    let head = git(root, &["rev-parse", "HEAD"])?;
+    if String::from_utf8_lossy(&head).trim() != id {
+        return Err("MOVED".into());
+    }
+    if !git(root, &["for-each-ref", "--count=1", "--contains", id, "--format=%(refname)", "refs/remotes"])?.is_empty() {
+        return Err("PUBLISHED".into());
+    }
+    let parents = git(root, &["show", "-s", "--no-show-signature", "--format=%P", id])?;
+    match String::from_utf8_lossy(&parents).split_whitespace().count() {
+        0 => return Err("FIRST".into()),
+        1 => {}
+        _ => return Err("MERGED".into()),
+    }
+    let message = git(root, &["show", "-s", "--no-show-signature", "--format=%B", id])?;
+    git(root, &["reset", "-q", "--soft", "HEAD~1"])?;
+    Ok(String::from_utf8_lossy(&message).trim().to_string())
+}
+
+/// What one commit did to a file.
+pub fn diff_in(root: &Path, path: &str, from: Option<&str>, id: &str) -> Result<FileDiff, String> {
+    let (id, path) = (is_commit(id)?, inside(path)?);
+    let there = |at: String| git(root, &["cat-file", "blob", &at]).unwrap_or_default();
+    let old = there(format!("{id}^:{}", from.map_or(Ok(path), inside)?));
+    Ok(compared(path, &old, &there(format!("{id}:{path}"))))
+}
+
+fn compared(path: &str, old: &[u8], new: &[u8]) -> FileDiff {
+    let mut result = FileDiff {
+        path: path.into(),
+        binary: old.contains(&0) || new.contains(&0),
+        too_big: old.len().max(new.len()) > MAX_DIFF,
+        hunks: vec![],
+    };
+    if !result.binary && !result.too_big {
+        result.hunks = patch::hunks(&String::from_utf8_lossy(old), &String::from_utf8_lossy(new));
+    }
+    result
 }
 
 /// A file as it was in the last commit, or in the one `since` says, against how it is now.
@@ -167,14 +308,19 @@ pub fn diff(root: &Path, path: &str, from: Option<&str>, since: Option<&str>) ->
     if Path::new(path).components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
         return Err("outside the project".into());
     }
-    let mut result = FileDiff { path: path.into(), binary: false, too_big: false, hunks: vec![] };
+    let too_big = || FileDiff { path: path.into(), binary: false, too_big: true, hunks: vec![] };
     let new = match std::fs::symlink_metadata(&file) {
+        _ if crate::far::at(root).is_some() => {
+            match crate::far::at(root).map_or(Ok(None), |far| far.bytes(path, MAX_DIFF)) {
+                Err(code) if code == "TOO_BIG" => return Ok(too_big()),
+                bytes => bytes?.unwrap_or_default(),
+            }
+        }
         Ok(meta) if meta.is_symlink() => {
             std::fs::read_link(&file).map(|t| t.to_string_lossy().into_owned().into_bytes()).unwrap_or_default()
         }
         Ok(meta) if meta.len() as usize > MAX_DIFF => {
-            result.too_big = true;
-            return Ok(result);
+            return Ok(too_big());
         }
         Ok(_) => std::fs::read(&file).map_err(|e| e.to_string())?,
         Err(_) => vec![],
@@ -184,12 +330,7 @@ pub fn diff(root: &Path, path: &str, from: Option<&str>, since: Option<&str>) ->
         return Err("that is not a commit".into());
     }
     let old = git(root, &["show", &format!("{since}:{}", from.unwrap_or(path))]).unwrap_or_default();
-    result.too_big = old.len() > MAX_DIFF;
-    result.binary = old.contains(&0) || new.contains(&0);
-    if !result.binary && !result.too_big {
-        result.hunks = patch::hunks(&String::from_utf8_lossy(&old), &String::from_utf8_lossy(&new));
-    }
-    Ok(result)
+    Ok(compared(path, &old, &new))
 }
 
 fn inside(path: &str) -> Result<&str, String> {
@@ -212,8 +353,17 @@ pub fn stage(root: &Path, paths: &[String], on: bool) -> Result<(), String> {
         // Before the first commit there is nothing to go back to.
         (false, true) => vec!["rm", "-r", "-q", "--cached", "--"],
     };
+    // A command line only takes so much, and least of all the one that goes to another computer.
+    let fixed = args.len();
+    let mut length = 0;
     for path in paths {
+        if length + path.len() > 20_000 {
+            git(root, &args)?;
+            args.truncate(fixed);
+            length = 0;
+        }
         args.push(inside(path)?);
+        length += path.len() + 3;
     }
     git(root, &args).map(drop)
 }
@@ -274,6 +424,11 @@ pub async fn sync(root: &Path, what: Sync, path: &str) -> Result<(), String> {
         Sync::Push if info.upstream.is_some() => vec!["push", "-q"],
         Sync::Push => vec!["push", "-q", "-u", remote, &info.branch],
     };
+    if let Some(far) = crate::far::at(root) {
+        let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+        let work = move || far.git(&args.iter().map(String::as_str).collect::<Vec<_>>(), true).map(drop);
+        return tokio::task::spawn_blocking(work).await.map_err(|e| e.to_string())?;
+    }
     let mut command = prepared(root, &args)?;
     command.env("PATH", path);
     if std::env::var_os("SSH_ASKPASS").is_none() {
@@ -347,6 +502,10 @@ fn main_copy(root: &Path) -> Result<Worktree, String> {
 
 /// `None` where there is nothing to compare with: the main branch itself, or no branch at all.
 pub fn work(root: &Path) -> Result<Option<Work>, String> {
+    // The copies apart are for the agents of this computer.
+    if crate::far::at(root).is_some() {
+        return Ok(None);
+    }
     let (info, dirty) = status(root)?;
     if info.detached {
         return Ok(None);
@@ -558,6 +717,69 @@ mod tests {
         sync(&dir, Sync::Pull, &path).await.unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("a ñ.txt")).unwrap(), "more");
         std::fs::remove_dir_all(server).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn what_was_done_is_told_and_the_last_of_it_taken_back() {
+        let (dir, path) = (repo(), std::env::var("PATH").unwrap_or_default());
+        for (key, value) in [("user.name", "Ana Ñ"), ("user.email", "t@example.invalid"), ("commit.gpgsign", "false")]
+        {
+            git(&dir, &["config", key, value]).unwrap();
+        }
+        std::fs::write(dir.join("a ñ.txt"), "one\nthree\n").unwrap();
+        commit(&dir, "segundo: con, comas\n\nY su porqué.", true, &path).unwrap();
+        git(&dir, &["tag", "v1"]).unwrap();
+        git(&dir, &["mv", "a ñ.txt", "b.txt"]).unwrap();
+        std::fs::write(dir.join("nuevo"), "x\n").unwrap();
+        commit(&dir, "tercero", true, &path).unwrap();
+
+        let all = log(&dir, None, 0, 50).unwrap();
+        assert_eq!(
+            all.iter().map(|one| one.subject.as_str()).collect::<Vec<_>>(),
+            ["tercero", "segundo: con, comas", "first"]
+        );
+        assert_eq!(
+            (all[0].names.join(" "), all[1].names.join(" "), all[1].author.as_str()),
+            ("principal".into(), "v1".into(), "Ana Ñ")
+        );
+        assert!(all[0].at > 1_600_000_000_000);
+        assert_eq!(log(&dir, None, 1, 1).unwrap(), all[1..2]);
+        // The file by the name it has now, from before it had it.
+        assert_eq!(log(&dir, Some("b.txt"), 0, 50).unwrap().len(), 3);
+        assert_eq!(log(&dir, Some("nuevo"), 0, 50).unwrap().len(), 1);
+        assert!(log(&dir, Some("../x"), 0, 50).is_err());
+
+        let (message, files) = commit_files(&dir, &all[1].id).unwrap();
+        assert_eq!(
+            (message.as_str(), files.len(), files[0].path.as_str()),
+            ("segundo: con, comas\n\nY su porqué.", 1, "a ñ.txt")
+        );
+        let changed = diff_in(&dir, "a ñ.txt", None, &all[1].id).unwrap();
+        assert!(
+            changed.hunks[0].lines.contains(&"-two".to_string())
+                && changed.hunks[0].lines.contains(&"+three".to_string())
+        );
+        let (_, files) = commit_files(&dir, &all[0].id).unwrap();
+        assert_eq!(
+            files.iter().map(|one| (one.path.as_str(), one.state)).collect::<Vec<_>>(),
+            [("b.txt", "renamed"), ("nuevo", "added")]
+        );
+        assert!(diff_in(&dir, "b.txt", files[0].from.as_deref(), &all[0].id).unwrap().hunks.is_empty());
+        // The first of all has nothing before it.
+        assert_eq!(commit_files(&dir, &all[2].id).unwrap().1[0].state, "added");
+        assert_eq!(diff_in(&dir, "a ñ.txt", None, &all[2].id).unwrap().hunks[0].lines.len(), 2);
+        assert!(commit_files(&dir, "--output=x").is_err() && diff_in(&dir, "../x", None, &all[0].id).is_err());
+
+        assert_eq!(undo_commit(&dir, &all[1].id).unwrap_err(), "MOVED");
+        assert_eq!(undo_commit(&dir, &all[0].id).unwrap(), "tercero");
+        assert!(status(&dir).unwrap().1.iter().all(|one| one.staged) && dir.join("nuevo").exists());
+        // One that somebody else can have stays.
+        git(&dir, &["update-ref", "refs/remotes/origin/principal", "HEAD"]).unwrap();
+        assert_eq!(undo_commit(&dir, &all[1].id).unwrap_err(), "PUBLISHED");
+        git(&dir, &["update-ref", "-d", "refs/remotes/origin/principal"]).unwrap();
+        undo_commit(&dir, &all[1].id).unwrap();
+        assert_eq!(undo_commit(&dir, &all[2].id).unwrap_err(), "FIRST");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

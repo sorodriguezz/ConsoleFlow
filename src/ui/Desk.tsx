@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n";
 import { restore, useEditor } from "../state/editor";
 import { useSettings } from "../state/settings";
-import { activeProject, useWorkspace } from "../state/workspace";
+import { rootInFront, useWorkspace } from "../state/workspace";
 import { Divider } from "./bits";
 import { Panes } from "./Panes";
 
@@ -10,7 +10,7 @@ const Editor = lazy(() => import("./Editor"));
 
 /** What is worked on: the terminals, and beside them the files that are open. */
 export function Desk() {
-  const root = useWorkspace((s) => activeProject(s)?.path);
+  const root = useWorkspace((s) => rootInFront(s) || undefined);
   const focus = useWorkspace((s) => s.focusMode);
   const any = useEditor((s) => root !== undefined && s.active[root] !== undefined);
   const large = useEditor((s) => s.large) && any;

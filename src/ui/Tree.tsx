@@ -1,15 +1,21 @@
-import { ChevronRight, Ellipsis, FilePlus2, FileText as FileIcon, Folder, FolderPlus, X } from "lucide-react";
+import { ChevronRight, Ellipsis, FilePlus2, FileText as FileIcon, Folder, FolderPlus, TextSearch, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import type { Changed, Entry as Item, Found } from "../lib/contracts";
+import type { Changed, Entry as Item, Found, Hit } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { baseName, platform, shortPath } from "../lib/platform";
+import { baseName, isWindows, platform, shortPath } from "../lib/platform";
+import { readFar } from "../lib/remote";
 import { absolute, fileError, openInEditor, renamed, useEditor } from "../state/editor";
-import { activePane, activeProject, askText, openTab, refreshGit, toast, useWorkspace } from "../state/workspace";
+import { activePane, activeProject, askText, openTab, refreshGit, rootInFront, toast, useWorkspace } from "../state/workspace";
+import { download, upload } from "../state/remotes";
 import { IconButton } from "./bits";
+import { FarFolder, NoFar, useFar } from "./Far";
 import { agentPane, canTell, giveAgent, insertPaths, showFile, showInFolder } from "./files";
+import { hasGit } from "../state/installed";
 import { type Entry, menuBelow, openMenu } from "./Menu";
+import { showPast } from "./Past";
+import { goFar } from "../state/far";
 
 /** What is unfolded in each project, and what was in each folder the last time. */
 const useTree = create<{ open: Record<string, string[]>; seen: Record<string, Item[]>; failed: Record<string, string> }>(() => ({ open: {}, seen: {}, failed: {} }));
@@ -30,6 +36,8 @@ async function read(root: string, dir: string) {
   }
 }
 const refresh = (root: string) => Promise.all(["", ...(useTree.getState().open[root] ?? [])].map((dir) => read(root, dir)));
+/** While it is being looked at: agents and commands make files too. Each folder of a server is a question to it. */
+const EVERY = (root: string) => (!readFar(root) ? 3000 : isWindows() ? 60_000 : 9000);
 function unfold(root: string, dir: string, on: boolean) {
   useTree.setState((s) => ({ open: { ...s.open, [root]: on ? [...new Set([...(s.open[root] ?? []), dir])] : (s.open[root] ?? []).filter((one) => one !== dir) } }));
   if (on) void read(root, dir);
@@ -39,7 +47,7 @@ function reveal(root: string, path: string) {
   for (let dir = above(path); dir; dir = above(dir)) unfold(root, dir, true);
 }
 
-const open = (root: string, path: string) => openInEditor(root, path).catch((error) => void showFile(absolute({ root, path }), fileError(error, path)));
+const open = (root: string, path: string) => openInEditor(root, path).catch((error) => void (readFar(root) ? toast(fileError(error, path)) : showFile(absolute({ root, path }), fileError(error, path))));
 
 /** More than these are not read one by one: another letter does more. */
 const MOST = 200;
@@ -54,27 +62,30 @@ interface Row {
 
 export function Files() {
   const project = useWorkspace(activeProject);
-  const root = project?.path ?? "";
+  const pane = useWorkspace(activePane);
+  const root = useWorkspace(rootInFront);
+  const far = useFar(pane);
+  const there = readFar(root);
   const { open: unfolded, seen, failed } = useTree();
-  const git = useWorkspace((s) => s.git[activePane(s)?.id ?? ""]);
+  const git = useWorkspace((s) => s.git[activePane(s)?.remote?.via ?? activePane(s)?.id ?? ""]);
   const front = useEditor((s) => s.files.find((one) => one.id === s.active[root])?.path);
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Found[] | null>(null);
+  const inside = useWorkspace((s) => s.looksFor === "text");
   const [here, setHere] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const isHome = root === platform.home;
+  const isHome = there ? there.dir === far?.home || there.dir === "/" : root === platform.home;
 
   useEffect(() => {
     if (!root) return;
     setQuery("");
     void refresh(root);
-    // While it is being looked at: agents and commands make files too.
     const timer = setInterval(() => {
       if (document.hidden) return;
       void refresh(root);
       const pane = activePane();
-      if (pane) void refreshGit(pane.id);
-    }, 3000);
+      if (pane && !pane.remote) void refreshGit(pane.id);
+    }, EVERY(root));
     return () => clearInterval(timer);
   }, [root]);
   useEffect(() => {
@@ -83,14 +94,14 @@ export function Files() {
     setHere(front);
   }, [root, front]);
   useEffect(() => {
-    if (!query.trim() || !root) return setFound(null);
+    if (!query.trim() || !root || inside) return setFound(null);
     let old = false;
     const timer = setTimeout(() => void ipc.findFiles(root, query, MOST).then((all) => !old && setFound(all), () => !old && setFound([])), 80);
     return () => {
       old = true;
       clearTimeout(timer);
     };
-  }, [root, query]);
+  }, [root, query, inside]);
   useEffect(() => {
     if (here) list.current?.querySelector('[data-here="true"]')?.scrollIntoView({ block: "nearest" });
   }, [here]);
@@ -114,7 +125,8 @@ export function Files() {
     return { states, touched };
   }, [git, root]);
 
-  if (!project) return <p className="empty">{t("Abre una carpeta para ver sus archivos.", "Open a folder to see its files.")}</p>;
+  if (pane?.remote && (!root || far?.problem)) return <NoFar pane={pane} />;
+  if (!project || !pane) return <p className="empty">{t("Abre una carpeta para ver sus archivos.", "Open a folder to see its files.")}</p>;
 
   const make = async (dir: string, folder: boolean) => {
     const name = await askText({
@@ -153,6 +165,24 @@ export function Files() {
     const whole = absolute({ root, path: row.path });
     const dir = row.isDir ? row.path : above(row.path);
     const pane = activePane();
+    const history = !row.isDir && (there || hasGit()) && git?.info.root === root ? [{ label: t("Ver su historial", "See its history"), run: () => showPast({ root, path: row.path }) }] : [];
+    if (there && pane?.remote) {
+      const connection = useWorkspace.getState().panes[pane.remote.via ?? pane.id] ?? pane;
+      return [
+        ...(row.isDir ? [] : [{ label: t("Abrir", "Open"), run: () => void open(root, row.path) }, "-" as const]),
+        { label: t("Nuevo archivo…", "New file…"), run: () => void make(dir, false) },
+        { label: t("Nueva carpeta…", "New folder…"), run: () => void make(dir, true) },
+        { label: t("Cambiar nombre…", "Rename…"), run: () => void rename(row) },
+        "-",
+        { label: t("Bajar a este equipo…", "Download to this computer…"), run: () => void download(connection, whole) },
+        { label: t("Subir un archivo aquí…", "Upload a file here…"), run: () => void ipc.pickFile().then((path) => void (path && upload(connection, [path], absolute({ root, path: dir })))) },
+        "-",
+        ...(row.isDir ? [{ label: t("Ver solo esta carpeta", "See only this folder"), run: () => void goFar(connection.id, whole) }] : []),
+        { label: t("Escribir la ruta en la terminal", "Type the path in the terminal"), run: () => void insertPaths(connection, [whole]) },
+        ...history,
+        { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(whole) },
+      ];
+    }
     return [
       ...(row.isDir ? [] : [{ label: t("Abrir", "Open"), run: () => void open(root, row.path) }, "-" as const]),
       { label: t("Nuevo archivo…", "New file…"), run: () => void make(dir, false) },
@@ -161,6 +191,7 @@ export function Files() {
       "-",
       ...(row.isDir ? [{ label: t("Abrir una terminal aquí", "Open a terminal here"), run: () => void openTab({ cwd: whole }) }] : canTell() ? [{ label: t("Adjuntar al agente", "Attach to the agent"), disabled: !agentPane(), run: () => giveAgent([whole]) }] : []),
       { label: t("Escribir la ruta en la terminal", "Type the path in the terminal"), disabled: !pane, run: () => void (pane && insertPaths(pane, [whole])) },
+      ...history,
       { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(whole) },
       { label: showInFolder.name(), run: () => void showInFolder.run(whole) },
     ];
@@ -185,9 +216,11 @@ export function Files() {
   return (
     <>
       <div className="files-head">
-        <span className="name" title={shortPath(root)}>
-          {project.name}
+        <span className="name" title={there ? there.dir : shortPath(root)}>
+          {there ? baseName(there.dir) || "/" : project.name}
+          {there && <small> {pane.title ?? pane.profile.name}</small>}
         </span>
+        {there && <FarFolder pane={pane} />}
         <IconButton label={t("Nuevo archivo", "New file")} onClick={() => void make("", false)}>
           <FilePlus2 size={14} />
         </IconButton>
@@ -201,13 +234,16 @@ export function Files() {
           <input
             type="text"
             className="find-file"
-            placeholder={t("Buscar archivos y carpetas", "Find files and folders")}
-            aria-label={t("Buscar archivos y carpetas", "Find files and folders")}
+            placeholder={inside ? t("Buscar dentro de los archivos", "Search inside the files") : t("Buscar archivos y carpetas", "Find files and folders")}
+            aria-label={inside ? t("Buscar dentro de los archivos", "Search inside the files") : t("Buscar archivos y carpetas", "Find files and folders")}
             value={query}
             spellCheck={false}
             onChange={(e) => (setQuery(e.target.value), setHere(""))}
             onKeyDown={(e) => {
               if (e.key === "Escape" && query) setQuery("");
+              else if (inside && e.key === "ArrowDown") document.querySelector<HTMLElement>(".hits button")?.focus();
+              else if (inside && e.key === "Enter") document.querySelector<HTMLElement>(".hits button")?.click();
+              else if (inside) return;
               else if (e.key === "ArrowDown") step(shown[0]);
               else if (e.key === "Enter" && shown[0] && query) press(shown[0]);
               else return;
@@ -216,13 +252,24 @@ export function Files() {
             }}
           />
           {query && (
-            <IconButton label={t("Borrar la búsqueda", "Clear the search")} onClick={() => setQuery("")}>
+            <IconButton label={t("Borrar la búsqueda", "Clear the search")} className="clear" onClick={() => setQuery("")}>
               <X size={12} />
             </IconButton>
           )}
+          <IconButton
+            label={t("Buscar dentro de los archivos", "Search inside the files")}
+            active={inside}
+            onClick={() => {
+              useWorkspace.setState({ looksFor: inside ? "names" : "text" });
+              document.querySelector<HTMLInputElement>(".find-file")?.focus();
+            }}
+          >
+            <TextSearch size={14} />
+          </IconButton>
         </div>
       )}
-      <div ref={list} className="file-list tree" role="tree" aria-label={t(`Archivos de ${project.name}`, `Files of ${project.name}`)}>
+      {inside && query.trim() && !isHome && <Inside root={root} query={query} />}
+      <div ref={list} hidden={inside && query.trim() !== "" && !isHome} className="file-list tree" role="tree" aria-label={t(`Archivos de ${there ? pane.profile.name : project.name}`, `Files of ${there ? pane.profile.name : project.name}`)}>
         {problem && <p className="empty">{problem}</p>}
         {!problem && shown.length === 0 && seen[at(root, "")] && <p className="empty">{found ? t("Nada se llama así en este proyecto.", "Nothing is called that in this project.") : t("Esta carpeta está vacía.", "This folder is empty.")}</p>}
         {shown.map((row, i) => {
@@ -275,5 +322,73 @@ export function Files() {
         {found && found.length >= MOST && <p className="empty">{t(`Se muestran los ${MOST} más parecidos. Escribe algo más para afinar.`, `These are the ${MOST} closest. Type more to narrow it down.`)}</p>}
       </div>
     </>
+  );
+}
+
+/** The lines that have what is looked for, under their file. */
+function Inside({ root, query }: { root: string; query: string }) {
+  const [found, setFound] = useState<{ all: Hit[]; cut: boolean } | null>(null);
+  const [folded, setFolded] = useState<string[]>([]);
+  useEffect(() => {
+    let old = false;
+    const timer = setTimeout(() => void ipc.searchText(root, query).then((hits) => !old && setFound(hits), () => !old && setFound({ all: [], cut: false })), 200);
+    return () => {
+      old = true;
+      clearTimeout(timer);
+    };
+  }, [root, query]);
+  const files = useMemo(() => {
+    const by = new Map<string, Hit[]>();
+    for (const hit of found?.all ?? []) by.set(hit.path, [...(by.get(hit.path) ?? []), hit]);
+    return [...by];
+  }, [found]);
+  const go = (hit: Hit) => openInEditor(root, hit.path, hit.line).catch((error) => toast(fileError(error, hit.path)));
+  const lines = found?.all.length ?? 0;
+  return (
+    <div
+      className="file-list hits"
+      role="group"
+      aria-label={t("Dónde está escrito", "Where it is written")}
+      onKeyDown={(e) => {
+        const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button")];
+        const next = all[all.indexOf(e.target as HTMLElement) + by];
+        (next ?? (by < 0 ? document.querySelector<HTMLElement>(".find-file") : null))?.focus();
+      }}
+    >
+      {found && (
+        <p className="empty" aria-live="polite">
+          {lines === 0
+            ? t("Ningún archivo del proyecto lo tiene. No se mira en lo que Git ignora.", "No file of the project has it. What Git ignores is not looked at.")
+            : `${found.cut ? t("Más de ", "More than ") : ""}${t(lines === 1 ? "1 línea" : `${lines} líneas`, lines === 1 ? "1 line" : `${lines} lines`)} · ${t(files.length === 1 ? "1 archivo" : `${files.length} archivos`, files.length === 1 ? "1 file" : `${files.length} files`)}`}
+        </p>
+      )}
+      {files.map(([path, hits]) => {
+        const open = !folded.includes(path);
+        return (
+          <section key={path}>
+            <button type="button" className="file" title={path} aria-expanded={open} onClick={() => setFolded(open ? [...folded, path] : folded.filter((one) => one !== path))}>
+              <ChevronRight size={14} className={open ? "open" : ""} />
+              <span className="name">{baseName(path)}</span>
+              <small className="name">{above(path)}</small>
+              <small className="mark">{hits.length}</small>
+            </button>
+            {open &&
+              hits.map((hit) => (
+                <button key={hit.line} type="button" className="hit" title={`${path}:${hit.line}`} onClick={() => void go(hit)}>
+                  <small>{hit.line}</small>
+                  <code>
+                    {hit.text.slice(0, hit.from)}
+                    <mark>{hit.text.slice(hit.from, hit.to)}</mark>
+                    {hit.text.slice(hit.to)}
+                  </code>
+                </button>
+              ))}
+          </section>
+        );
+      })}
+    </div>
   );
 }

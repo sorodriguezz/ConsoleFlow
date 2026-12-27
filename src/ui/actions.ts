@@ -1,17 +1,19 @@
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { type Action, ACTIONS, defaultKey, keymap, keyOf, showKey } from "../lib/keys";
-import { isMac } from "../lib/platform";
+import { type Action, defaultKey, keymap, keyOf, showKey } from "../lib/keys";
+import { isMac, platform } from "../lib/platform";
 import { goToNext } from "../state/attention";
 import { closeInFront, fileInFront, useEditor } from "../state/editor";
 import { isPossible } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
+import { toggleTogether } from "../state/together";
 import {
-  activePane, activeTab, closePane, closeWindow, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, reopenTab, restartPane, saveLayoutAs,
+  activePane, activeTab, closePane, closeWindow, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, reopenTab, restartPane, rootInFront, saveLayoutAs,
   selectTab, splitPane, stepPane, stepTab, toast, toggleMaximize, useWorkspace, listeners,
 } from "../state/workspace";
 import { terms } from "../term/term";
 import { attachPaths, openFile, tellAgent } from "./files";
+import { showPast } from "./Past";
 
 export const actionName = (action: Action): string =>
   ({
@@ -21,6 +23,8 @@ export const actionName = (action: Action): string =>
     "window.close": t("Cerrar la ventana", "Close window"),
     "app.about": t("Acerca de ConsoleFlow", "About ConsoleFlow"),
     "tab.new": t("Nueva pestaña", "New tab"),
+    "tab.newWith": t("Nueva terminal con otro shell…", "New terminal with another shell…"),
+    "remote.connect": t("Conectar a un servidor por SSH…", "Connect to a server over SSH…"),
     "tab.next": t("Pestaña siguiente", "Next tab"),
     "tab.previous": t("Pestaña anterior", "Previous tab"),
     "pane.splitRight": t("Dividir a la derecha", "Split right"),
@@ -30,6 +34,7 @@ export const actionName = (action: Action): string =>
     "pane.next": t("Panel siguiente", "Next pane"),
     "pane.previous": t("Panel anterior", "Previous pane"),
     "pane.equalize": t("Igualar el tamaño de los paneles", "Even out the panes"),
+    "pane.together": t("Escribir en todas las terminales a la vez", "Type in all the terminals at once"),
     "pane.restart": t("Reiniciar la sesión del panel", "Restart the pane's session"),
     "layout.restore": t("Reabrir la pestaña cerrada", "Reopen closed tab"),
     "layout.save": t("Guardar distribución…", "Save layout…"),
@@ -49,17 +54,21 @@ export const actionName = (action: Action): string =>
     "block.next": t("Bloque siguiente", "Next block"),
     "block.previousFailed": t("Error anterior", "Previous error"),
     "block.attachError": t("Pasar el último error al agente", "Give the last error to the agent"),
+    "block.filter": t("Filtrar la última salida…", "Filter the last output…"),
     "file.openUnderCursor": t("Abrir archivo bajo el cursor", "Open file under cursor"),
     "file.attach": t("Adjuntar un archivo…", "Attach a file…"),
     "file.find": t("Buscar un archivo del proyecto", "Find a file of the project"),
+    "file.search": t("Buscar dentro de los archivos", "Search inside the files"),
     "view.files": t("Archivos del proyecto", "Project files"),
-    "history.search": t("Historial y favoritos", "History and favourites"),
+    "history.search": t("Historial de comandos", "Command history"),
+    "command.saved": t("Mis comandos…", "My commands…"),
     "draft.edit": t("Redactar en varias líneas", "Write in several lines"),
     "agent.launch": t("Iniciar un agente…", "Start an agent…"),
     "attention.next": t("Ir a la siguiente solicitud", "Go to the next request"),
     "attention.show": t("Avisos", "Notices"),
     "usage.show": t("Consumo de las suscripciones", "Subscription usage"),
     "changes.show": t("Cambios y Git", "Changes and Git"),
+    "changes.past": t("Historial de Git", "Git history"),
     "project.open": t("Abrir una carpeta…", "Open a folder…"),
   })[action];
 
@@ -100,6 +109,10 @@ export function perform(action: Action) {
       return void closeWindow();
     case "tab.new":
       return void openTab();
+    case "tab.newWith":
+      return openDialog({ type: "shells" });
+    case "remote.connect":
+      return openDialog({ type: "remotes" });
     case "tab.next":
       return stepTab(1);
     case "tab.previous":
@@ -122,6 +135,8 @@ export function perform(action: Action) {
       return stepPane(-1);
     case "pane.equalize":
       return equalizePanes();
+    case "pane.together":
+      return toggleTogether();
     case "pane.restart": {
       const pane = activePane();
       return void (pane && restartPane(pane.id));
@@ -165,6 +180,10 @@ export function perform(action: Action) {
       return void term()?.step(-1, true);
     case "block.attachError":
       return tellLastError();
+    case "block.filter": {
+      const pane = activePane();
+      return pane && useWorkspace.setState({ folded: null, filtering: { pane: pane.id, block: term()?.snapshot().blocks.at(-1)?.id ?? null } });
+    }
     case "file.openUnderCursor": {
       const pane = activePane();
       return void (pane && openFile(pane, term()?.underCursor() ?? ""));
@@ -175,13 +194,17 @@ export function perform(action: Action) {
         if (path && pane) void attachPaths(pane, [path]);
       });
     case "file.find":
-      useWorkspace.setState({ inspectorTab: "files" });
+    case "file.search":
+      if (!rootInFront() || rootInFront() === platform.home) toast(t("Abre la carpeta de un proyecto para buscar en ella.", "Open the folder of a project to search in it."));
+      useWorkspace.setState({ inspectorTab: "files", looksFor: action === "file.search" ? "text" : "names" });
       s.inspector || set("inspector", true);
       return void requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".find-file")?.select()));
     case "view.files":
       return show("files");
     case "history.search":
       return openDialog({ type: "history" });
+    case "command.saved":
+      return openDialog({ type: "commands" });
     case "draft.edit":
       window.dispatchEvent(new CustomEvent("cf:draft", { detail: null }));
       return;
@@ -195,6 +218,8 @@ export function perform(action: Action) {
       return openDialog({ type: "usage" });
     case "changes.show":
       return show("changes");
+    case "changes.past":
+      return showPast();
     case "project.open":
       return void ipc.pickFolder().then((path) => path && openTab({ cwd: path }));
   }
@@ -251,7 +276,3 @@ export function installKeys() {
     perform(action);
   });
 }
-export const inPalette = () => (Object.keys(ACTIONS) as Action[])
-  .filter((action) => action !== "app.palette" && isPossible(action))
-  // The ones about the app itself, after the ones about the work.
-  .sort((a, b) => Number(/^(app|window)\./.test(a)) - Number(/^(app|window)\./.test(b)));

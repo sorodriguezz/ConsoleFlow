@@ -155,13 +155,15 @@ export class App {
   async click(name: string | RegExp, options: { within?: string; nth?: number } = {}): Promise<void> {
     const arg = { source: typeof name === "string" ? name : name.source, exact: typeof name === "string", within: options.within ?? null, nth: options.nth ?? 0 };
     const find = (a: typeof arg) => {
-      const root = a.within ? document.querySelector(a.within) : document;
+      // What is on its way out is still seen, but nobody can press it.
+      const here = (one: Element) => !one.closest("[inert]");
+      const root = a.within ? [...document.querySelectorAll(a.within)].find(here) : document;
       const all = [...(root?.querySelectorAll<HTMLElement>('button,[role="button"],[role="menuitem"],[role="option"],[role="tab"],[role="radio"],[role="treeitem"],label,summary,a') ?? [])];
       const matches = (text: string | null | undefined) => {
         const plain = (text ?? "").replace(/\s+/g, " ").trim();
         return a.exact ? plain === a.source : new RegExp(a.source).test(plain);
       };
-      const hit = all.filter((e) => e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled && (matches(e.getAttribute("aria-label")) || matches(e.textContent)))[a.nth];
+      const hit = all.filter((e) => here(e) && e.getClientRects().length > 0 && !(e as HTMLButtonElement).disabled && (matches(e.getAttribute("aria-label")) || matches(e.textContent)))[a.nth];
       if (!hit) return false;
       hit.scrollIntoView({ block: "nearest" });
       const at = hit.getBoundingClientRect();
@@ -182,7 +184,7 @@ export class App {
     await this.until(
       `a field ${selector}`,
       ({ selector, value }) => {
-        const field = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector)].find((e) => e.getClientRects().length > 0);
+        const field = [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(selector)].find((e) => !e.closest("[inert]") && e.getClientRects().length > 0);
         if (!field) return false;
         field.focus();
         const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
