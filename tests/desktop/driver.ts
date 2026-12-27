@@ -262,6 +262,15 @@ export async function launch(profile = newProfile(), env?: Record<string, string
     const { setLanguage, settings } = (window as unknown as { __cf: { setLanguage: (language: string, locale: string) => string; settings: { getState: () => { set: (key: string, value: string) => void } } } }).__cf;
     setLanguage("es", "es");
     settings.getState().set("language", "es");
+    // The web view of Windows answers a promise to these, and the other two nothing: an effect that gives it back
+    // to React by mistake takes the whole page down, and only there.
+    const all = Element.prototype as unknown as Record<string, (...args: unknown[]) => unknown>;
+    for (const name of ["scroll", "scrollTo", "scrollBy", "scrollIntoView"]) {
+      const own = all[name];
+      all[name] = function (this: Element, ...args) {
+        return Promise.resolve(own.apply(this, args));
+      };
+    }
     // The window takes the keyboard when it opens: what whoever is at the machine was typing does not
     // go into the shells of the suite. The keys of the suite are never "trusted".
     const w = window as unknown as { __strangers: number; __own?: boolean };

@@ -485,6 +485,8 @@ export async function rename(view: EditorView) {
   const here = placeIn(view, plugin);
   const next = (await askText({ title: t(`Cambiar el nombre de «${name}»`, `Rename “${name}”`), label: t("Nombre nuevo", "New name"), value: name, action: t("Cambiar", "Rename") }))?.trim();
   if (!next || next === name || !servers.has(server.key)) return;
+  // A tab closed just now would be closed for the server in the middle of this, and look like a text that changed.
+  server.desk.tidy();
   const before = plugin.client.workspaceMapping();
   try {
     const all = editsOf(await plugin.client.request<lsp.RenameParams, lsp.WorkspaceEdit | null>("textDocument/rename", { ...here, newName: next }));

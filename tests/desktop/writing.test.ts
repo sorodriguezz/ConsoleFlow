@@ -24,6 +24,8 @@ beforeAll(async () => {
   writeFileSync(join(repo, "src/a.txt"), "2");
   app = await launch();
   await run(app, `cd ${repo}`);
+  // The folder is long, and in the window of a small screen what is offered beside the command would not fit.
+  await run(app, "PROMPT='%# '");
 });
 afterAll(closeAll);
 
@@ -63,7 +65,8 @@ describe("while a command is written", () => {
     await app.type("echo u");
     await shaded("no dos/tres cuatro");
     // It is not in the terminal: whoever reads it sees only what was typed.
-    expect((await app.screen()).endsWith("echo u")).toBe(true);
+    // In a narrow window the row may end in the middle of it.
+    expect((await app.screen()).replaceAll("\n", "").slice(-8)).toBe("% echo u");
     await key("ArrowRight", { altKey: true });
     await writes("echo uno");
     await key("ArrowRight", { altKey: true });
@@ -94,18 +97,20 @@ describe("while a command is written", () => {
   });
 
   it("each part has its colour, and a program that does not exist has none", async () => {
+    /** How much there is of each colour, in order: what does not fit in a row is painted in two. */
     const colors = async () =>
       app.eval((id) => {
-        const term = window.__cf.terms.get(id);
-        return term.paint.decorations.map((one: { options: { x: number; width: number; foregroundColor: string } }) => [one.options.width, one.options.foregroundColor]);
+        const sizes = new Map<string, number>();
+        for (const { options } of window.__cf.terms.get(id).paint.decorations as { options: { width: number; foregroundColor: string } }[]) sizes.set(options.foregroundColor, (sizes.get(options.foregroundColor) ?? 0) + options.width);
+        return [...sizes.values()];
       }, await front(app));
     await app.type('ls -la "a b"');
-    await eventually("three colours", async () => new Set((await colors()).map((one: [number, string]) => one[1])).size === 3);
-    expect((await colors()).map((one: [number, string]) => one[0])).toEqual([2, 3, 5]);
+    await eventually("three colours", async () => (await colors()).length === 3);
+    expect(await colors()).toEqual([2, 3, 5]);
     await clear();
     await app.type("noexiste -a");
     await writes("noexiste -a");
-    expect((await colors()).map((one: [number, string]) => one[0])).toEqual([2]);
+    expect(await colors()).toEqual([2]);
     await clear();
   });
 

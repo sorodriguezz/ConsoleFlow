@@ -45,6 +45,8 @@ async function start(folder: string, say: string) {
 const settle = async () => {
   await app.eval(() => window.__cf.workspace.setState({ toasts: [] }));
   await sleep(450);
+  // Without a graphics card they may still be half way.
+  await app.eval(() => { for (const one of document.getAnimations()) if (one.effect?.getComputedTiming().endTime !== Infinity) one.finish(); });
 };
 const seen: string[] = [];
 async function take(name: string, size: [number, number] = [1280, 800], themes: ("light" | "dark")[] = ["light", "dark"]) {

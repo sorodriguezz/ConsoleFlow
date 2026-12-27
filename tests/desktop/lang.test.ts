@@ -57,7 +57,8 @@ process.stdin.on("data", (d) => {
     const m = JSON.parse(rest.subarray(head + 4, head + 4 + size).toString()); rest = rest.subarray(head + 4 + size);
     fs.appendFileSync(${JSON.stringify(heard)}, JSON.stringify(m) + "\\n");
     const result = m.method && does[m.method] ? does[m.method](m.params) : undefined;
-    if (m.id !== undefined && m.method) say(does[m.method] ? { id: m.id, result: result ?? null } : { id: m.id, error: { code: -32601, message: "no" } });
+    // Long enough for a tab that was closed just before to be closed for it too.
+    if (m.id !== undefined && m.method) setTimeout(say, m.method === "textDocument/rename" ? 600 : 0, does[m.method] ? { id: m.id, result: result ?? null } : { id: m.id, error: { code: -32601, message: "no" } });
   }
 });
 process.stdin.on("end", () => process.exit(0));

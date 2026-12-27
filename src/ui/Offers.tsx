@@ -21,7 +21,10 @@ export function Offers() {
     box.current.style.left = `${Math.max(8, Math.min(x - menu.typed.length * letter - 10, window.innerWidth - width - 8))}px`;
     box.current.style.top = `${below + tall > window.innerHeight - 8 ? Math.max(8, y - tall - 6) : below}px`;
   }, [menu]);
-  useEffect(() => box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }), [menu]);
+  // In braces: Chromium answers a promise, and React would call it as what undoes the effect.
+  useEffect(() => {
+    box.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [menu]);
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => (!["pointerdown", "wheel"].includes(e.type) || !box.current?.contains(e.target as Node)) && closeMenu();

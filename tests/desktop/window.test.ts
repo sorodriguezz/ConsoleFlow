@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch } from "./driver";
-import { closePane, eventually, front, newTab, panes, perform, set, sleep } from "./page";
+import { closePane, eventually, front, newTab, perform, set, sleep } from "./page";
 
 /** The window is an application's, not a browser's; and it can be used with the keyboard and in English. */
 const mac = process.platform === "darwin";
@@ -202,19 +202,20 @@ describe("with the keyboard", () => {
   });
 
   it("another shell is chosen beside the button of a new one, here and in a project, and by its name", async () => {
-    const shell = async () => { const id = await front(app); return (await panes(app)).find((one) => one.id === id)!.profile.name; };
+    // Both at once: between two questions the one in front may close.
+    const shell = () => app.eval(() => { const s = window.__cf.workspace.getState(); return s.panes[s.tabs.find((tab: { id: string }) => tab.id === s.active)?.focused]?.profile.name as string | undefined; });
     const start = await front(app);
     const opened = async (before: string) => { await eventually("the new one", async () => (await front(app)) !== before); expect(await shell()).toBe("Bash"); await perform(app, "pane.close"); };
     await app.click("Nueva terminal con otro shell");
     await app.until("the default one first", () => /por defecto$/.test(document.querySelector('[role="menu"] button')?.textContent ?? ""));
     await app.click("Bash", { within: '[role="menu"]' });
     await opened(start);
-    await eventually("the one before", async () => (await shell()) !== "Bash");
+    await eventually("the one before", async () => ![undefined, null, "Bash"].includes(await shell()));
     const second = await front(app);
     await app.click(/^Elegir el shell para/, { within: ".sidebar" });
     await app.click("Bash", { within: '[role="menu"]' });
     await opened(second);
-    await eventually("the one before", async () => (await shell()) !== "Bash");
+    await eventually("the one before", async () => ![undefined, null, "Bash"].includes(await shell()));
     const third = await front(app);
     await perform(app, "tab.newWith");
     await app.fill('[role="dialog"] input', "bash");

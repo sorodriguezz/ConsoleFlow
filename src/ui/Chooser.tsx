@@ -15,7 +15,11 @@ export function Chooser({ title, placeholder, rows, onQuery, empty, footer }: { 
   useEffect(() => setAt(0), [query]);
   // By what they are for, until something is typed: then the best one goes first.
   const grouped = !query.trim();
-  useEffect(() => (at === 0 ? list.current?.scrollTo(0, 0) : list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" })), [at]);
+  // In braces: Chromium answers a promise to these, and React would call it as what undoes the effect.
+  useEffect(() => {
+    if (at === 0) list.current?.scrollTo(0, 0);
+    else list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [at]);
   const pick = (row: Row | undefined, meta: boolean) => {
     if (!row) return;
     close();
