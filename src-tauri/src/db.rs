@@ -84,6 +84,9 @@ pub fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
+/// These data are of a version that came after this one: they are left as they are.
+pub const NEWER: &str = "NEWER";
+
 impl Db {
     pub fn open(path: &std::path::Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
@@ -97,7 +100,7 @@ impl Db {
             .map_err(text)?;
         let version = conn.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0)).map_err(text)? as usize;
         if version > MIGRATIONS.len() {
-            return Err("this profile was written by a newer ConsoleFlow".into());
+            return Err(NEWER.into());
         }
         for (at, step) in MIGRATIONS.iter().enumerate().skip(version) {
             let tx = conn.transaction().map_err(text)?;
@@ -355,6 +358,13 @@ mod tests {
         assert!(db.snippets(&b.id).unwrap().is_empty());
         db.forget_project(&a.id).unwrap();
         assert!(db.suggest(&a.id, "", 5).unwrap().is_empty() && db.snippets(&a.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_a_newer_one_wrote_is_left_as_it_is() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", MIGRATIONS.len() as i64 + 1).unwrap();
+        assert_eq!(Db::prepare(conn).err().as_deref(), Some(NEWER));
     }
 
     #[test]

@@ -21,6 +21,10 @@ pnpm test:desktop         # la aplicación de verdad, manejada desde fuera
 pnpm pictures             # las imágenes del README
 ```
 
+`pnpm tauri dev` guarda sus datos en su propia carpeta, `dev.sorodriguezz.consoleflow.dev`, al lado de la de la aplicación instalada,
+y las dos pueden estar abiertas a la vez. Empieza vacía. Si compartieran los datos, la de desarrollo podría pasarlos a un formato
+que la instalada aún no entiende. Con `CONSOLEFLOW_DATA_DIR` se elige otra carpeta.
+
 Las pruebas usan un perfil aparte, sin tus datos ni tu historial. Las de los servidores no llaman a ninguno: con
 `CONSOLEFLOW_TEST_SSH`, que solo existe con el puente de pruebas, usan el `ssh`, el `scp` y el `config` de una carpeta.
 Con `CONSOLEFLOW_TEST_LANG` se hace lo mismo con los servidores de lenguaje: solo se ven los de esa carpeta.

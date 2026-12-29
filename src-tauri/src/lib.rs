@@ -63,6 +63,36 @@ pub(crate) fn install_tls() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
+const RELEASES: &str = "https://github.com/sorodriguezz/ConsoleFlow/releases/latest";
+
+/// Its data do not open: why, and what to do. In the language of the system, because the chosen one is in there.
+fn say_it_does_not_open(app: &tauri::App, error: &str) {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    use tauri_plugin_opener::OpenerExt;
+    let spanish = sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("es"));
+    let t = |es: &'static str, en: &'static str| if spanish { es } else { en };
+    let newer = error == db::NEWER;
+    let told = if newer {
+        t(
+            "Tus datos son de una versión más nueva de ConsoleFlow, y esta no puede abrirlos. Siguen intactos: instala la última versión y ahí estarán.",
+            "Your data are from a newer version of ConsoleFlow, and this one cannot open them. They are untouched: install the latest version and they will be there.",
+        )
+        .to_string()
+    } else {
+        let what = t("No se pudieron abrir tus datos.", "Your data could not be opened.");
+        format!("{what}\n\n{error}\n\n{}", paths::database().display())
+    };
+    let dialog = app.dialog().message(told).title("ConsoleFlow").kind(MessageDialogKind::Error);
+    if !newer {
+        dialog.blocking_show();
+    } else if dialog
+        .buttons(MessageDialogButtons::OkCancelCustom(t("Descargar", "Download").into(), t("Cerrar", "Close").into()))
+        .blocking_show()
+    {
+        let _ = app.opener().open_url(RELEASES, None::<&str>);
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     commands::started();
@@ -82,6 +112,9 @@ pub fn run() {
         builder
     };
 
+    let mut context = tauri::generate_context!();
+    // Also to open beside the installed one: there is only one of each.
+    context.config_mut().identifier = paths::app_id().into();
     let app = builder
         .manage(outside::Waiting::default())
         .plugin(tauri_plugin_dialog::init())
@@ -89,14 +122,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             attach::clean();
-            let db = db::Db::open(&paths::database()).inspect_err(|error| {
-                use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
-                app.dialog()
-                    .message(format!("{error}\n\n{}", paths::database().display()))
-                    .title("ConsoleFlow")
-                    .kind(MessageDialogKind::Error)
-                    .blocking_show();
-            })?;
+            let db = db::Db::open(&paths::database()).unwrap_or_else(|error| {
+                say_it_does_not_open(app, &error);
+                std::process::exit(1)
+            });
             let english = match db.setting("language").as_ref().and_then(|v| v.as_str()) {
                 Some("es") => false,
                 Some("auto") => !sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("es")),
@@ -267,7 +296,7 @@ pub fn run() {
             commands::usage_rows,
             commands::usage_forget,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("ConsoleFlow could not start");
 
     app.run(|app, event| match event {
