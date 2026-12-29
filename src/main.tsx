@@ -12,16 +12,20 @@ import { ipc } from "./lib/ipc";
 import type { Action } from "./lib/keys";
 import { ACTIONS } from "./lib/keys";
 import { platform } from "./lib/platform";
+import { startProgress } from "./state/progress";
+import { grabFrom } from "./ui/drag";
+import { openAsked } from "./ui/outside";
 import { cameBack, startAttention, useNotices } from "./state/attention";
 import { settleAll, useEditor } from "./state/editor";
 import { offerGit } from "./state/git";
-import { forget, useGiven } from "./state/given";
+import { forget, forgetAll, useGiven } from "./state/given";
 import { startAssist } from "./state/assist";
 import { startFar } from "./state/far";
 import { startHistory } from "./state/history";
 import { startInstalled } from "./state/installed";
 import { startPlans } from "./state/plans";
 import { startPorts } from "./state/ports";
+import { keepScreens, readScreens, startScreens } from "./state/screens";
 import { flushSettings, loadSettings, paint, paintPrompt, settings, useSettings } from "./state/settings";
 import { startTogether } from "./state/together";
 import { startVersions, watchUpdates } from "./state/versions";
@@ -29,7 +33,7 @@ import { listeners, saveNow, startWorkspace, useWorkspace } from "./state/worksp
 import { terms } from "./term/term";
 import { installKeys, perform } from "./ui/actions";
 import { App } from "./ui/App";
-import { attachFiles, attachPaths, openFile } from "./ui/files";
+import { attachFiles, attachPaths, openFile, peekAt, sendGiven, sentPicture, show } from "./ui/files";
 import { textMenu } from "./ui/Menu";
 
 async function start() {
@@ -59,6 +63,7 @@ async function start() {
   installBrowserManners(textMenu);
   installKeys();
   startAttention();
+  startProgress();
   void watchFullScreen();
   startHistory();
   startPlans();
@@ -66,8 +71,13 @@ async function start() {
   watchUpdates();
   listeners.files = (pane, files) => void attachFiles(pane, files);
   // Sent, or given up: what is written next has nothing with it.
-  listeners.input = (pane, data) => (data === "\r" || data === "\x03") && forget(pane.id);
-  listeners.closed = (id) => forget(id);
+  listeners.input = (pane, data) => data === "\r" ? sendGiven(pane.id) : data === "\x03" && forget(pane.id);
+  listeners.picture = (pane, number, which) => sentPicture(pane.id, number, which);
+  listeners.held = grabFrom;
+  listeners.peek = peekAt;
+  listeners.view = (file) => (peekAt(null), show(file));
+  listeners.closed = forgetAll;
+  startScreens();
   startAssist();
   startTogether();
   startFar();
@@ -77,9 +87,9 @@ async function start() {
   void listen<string>("menu:action", ({ payload }) => {
     if (payload in ACTIONS) perform(payload as Action);
   });
-  window.addEventListener("beforeunload", () => void Promise.all([saveNow(), flushSettings()]));
+  window.addEventListener("beforeunload", () => void Promise.all([saveNow(), flushSettings(), keepScreens()]));
   await Promise.all([document.fonts.load('14px "JetBrains Mono Variable"'), document.fonts.load('14px "ConsoleFlow Symbols"', "\ue0b0")]).catch(() => {});
-  await startWorkspace(boot.layouts);
+  await startWorkspace(boot.layouts, await readScreens());
   // Only in the builds that `tests/desktop` drives: a release has no such thing.
   if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, given: useGiven, ipc, cameBack, openFile, attachPaths } });
   const root = document.getElementById("root");
@@ -89,6 +99,9 @@ async function start() {
         <App />
       </StrictMode>,
     );
+  // Folders from the Finder, also the ones that came while this was starting.
+  void listen("outside:open", () => void openAsked());
+  void openAsked();
   void offerGit();
   startInstalled();
   // The suites ask when they want to.

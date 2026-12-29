@@ -37,6 +37,8 @@ const MIGRATIONS: &[&str] = &[
        PRIMARY KEY (hour, agent, model)) WITHOUT ROWID;
      CREATE TABLE usage_files (path TEXT PRIMARY KEY, offset INTEGER NOT NULL, mark TEXT NOT NULL) WITHOUT ROWID;
      CREATE TABLE usage_seen (id INTEGER PRIMARY KEY);",
+    // What each terminal showed, to show it again when the app opens.
+    "CREATE TABLE screens (pane TEXT PRIMARY KEY, body TEXT NOT NULL, saved_at INTEGER NOT NULL) WITHOUT ROWID;",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -297,6 +299,32 @@ impl Db {
             .map_err(text)
     }
 
+    /// What the terminals show, and since when. Of the ones that are not in `open` nothing is kept.
+    pub fn save_screens(&self, screens: &[(String, String)], open: &[String]) -> Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction().map_err(text)?;
+        tx.execute(
+            "DELETE FROM screens WHERE pane NOT IN (SELECT value FROM json_each(?1))",
+            [serde_json::to_string(open).map_err(text)?],
+        )
+        .map_err(text)?;
+        for (pane, body) in screens.iter().filter(|(pane, _)| open.contains(pane)) {
+            tx.execute(
+                "INSERT OR REPLACE INTO screens (pane, body, saved_at) VALUES (?1,?2,?3)",
+                params![pane, body, now()],
+            )
+            .map_err(text)?;
+        }
+        tx.commit().map_err(text)
+    }
+
+    pub fn screens(&self) -> Result<Vec<(String, String, i64)>> {
+        let conn = self.conn();
+        let mut query = conn.prepare("SELECT pane, body, saved_at FROM screens").map_err(text)?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).map_err(text)?;
+        Ok(rows.flatten().collect())
+    }
+
     pub fn delete_layout(&self, id: &str) -> Result<()> {
         self.conn().execute("DELETE FROM layouts WHERE id = ?1", [id]).map(drop).map_err(text)
     }
@@ -327,6 +355,23 @@ mod tests {
         assert!(db.snippets(&b.id).unwrap().is_empty());
         db.forget_project(&a.id).unwrap();
         assert!(db.suggest(&a.id, "", 5).unwrap().is_empty() && db.snippets(&a.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_a_terminal_showed_goes_with_it() {
+        let db = Db::memory();
+        let screen = |id: &str, body: &str| (id.to_string(), body.to_string());
+        let kept = || db.screens().unwrap().into_iter().map(|(id, body, _)| format!("{id}{body}")).collect::<Vec<_>>();
+        let both = ["a".to_string(), "b".to_string()];
+        db.save_screens(&[screen("a", "1"), screen("b", "1"), screen("gone", "1")], &both).unwrap();
+        assert_eq!(kept(), ["a1", "b1"]);
+        // Only what changed is sent; the rest stays while its terminal is open.
+        db.save_screens(&[screen("b", "2")], &both).unwrap();
+        assert_eq!(kept(), ["a1", "b2"]);
+        db.save_screens(&[], &both[1..]).unwrap();
+        assert_eq!(kept(), ["b2"]);
+        db.save_screens(&[], &[]).unwrap();
+        assert!(kept().is_empty());
     }
 
     #[test]

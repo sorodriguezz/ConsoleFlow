@@ -101,7 +101,7 @@ describe("while a command is written", () => {
     const colors = async () =>
       app.eval((id) => {
         const sizes = new Map<string, number>();
-        for (const { options } of window.__cf.terms.get(id).paint.decorations as { options: { width: number; foregroundColor: string } }[]) sizes.set(options.foregroundColor, (sizes.get(options.foregroundColor) ?? 0) + options.width);
+        for (const { decoration: { options } } of window.__cf.terms.get(id).paint.decorations as { decoration: { options: { width: number; foregroundColor: string } } }[]) sizes.set(options.foregroundColor, (sizes.get(options.foregroundColor) ?? 0) + options.width);
         return [...sizes.values()];
       }, await front(app));
     await app.type('ls -la "a b"');

@@ -53,7 +53,11 @@ daría: Claude Code la convierte en `[Image #1]`. Una captura pegada no tiene ru
 de la aplicación, que se vacía al abrir y al salir. Lo que venía de una carpeta temporal del sistema se copia ahí, porque
 puede desaparecer.
 
-- La miniatura es un recordatorio, no un envío. Se va al pulsar Intro o `Ctrl+C`.
+- La miniatura es un recordatorio, no un envío. Se va al pulsar Intro o `Ctrl+C`, y también si se borra en el mensaje lo que
+  la representa. En ese caso solo se oculta: deshacer el borrado la trae de vuelta.
+- Lo enviado se vuelve a ver desde su `[Image #1]`, al pasar por encima o al pulsarlo.
+- Lo que se suelta va al panel donde cae, tenga o no el teclado. macOS y Linux dan esa posición en puntos y Windows en píxeles,
+  aunque Tauri la llame física en todos.
 - Quitarla con la ✕ también quita del mensaje lo que la representa: `[Image #1]` o la ruta. No hay una orden para eso, así
   que se hace como lo haría una persona (`message.ts`): se busca en pantalla dentro del mensaje que se está escribiendo, se
   llega con las flechas, se borra y se vuelve, mirando después de cada paso. Si no se encuentra o hay duda de cuál es, no se
@@ -94,8 +98,8 @@ pregunta antes, y no se ofrece para archivos nuevos, porque Git no podría devol
 
 ## 12. Reabrir no repite
 
-Se restauran carpetas, perfiles, pestañas y divisiones con shells nuevos. Los comandos y los agentes no vuelven a
-ejecutarse. Reconectar con procesos vivos después de salir necesitaría un supervisor aparte; no está hecho. Para no perderlos
+Se restauran carpetas, perfiles, pestañas y divisiones con shells nuevos, debajo de lo que mostraba cada terminal (sección 39).
+Los comandos y los agentes no vuelven a ejecutarse. Reconectar con procesos vivos después de salir necesitaría un supervisor aparte; no está hecho. Para no perderlos
 basta con cerrar la ventana en vez de salir (sección 26).
 
 Lo que sí vuelve, si se pide, es la conversación de un agente (sección 22).
@@ -118,7 +122,7 @@ cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta
 
 - No hay barra de estado. La carpeta y la rama están en la cabecera de su terminal, que es donde sirven cuando hay
   varias. El consumo son unos anillos junto a «Ajustes», uno por
-  suscripción: por fuera el límite que se acabará antes, por dentro el siguiente; al pasar por encima salen todos.
+  suscripción, que se vacían con lo que queda (amarillo desde el 25 %, rojo desde el 10 %): por fuera el límite que se acabará antes, por dentro el siguiente; al pasar por encima salen todos.
 - Dividir, maximizar y cerrar aparecen al pasar por la cabecera de cada terminal, y en la paleta y los atajos.
 - Un panel maximizado tapa a los demás y parecería el único: «Ver los 2 paneles» queda siempre a la vista en su cabecera.
 - «Copiar al seleccionar» lo dice cada vez, porque nada más en la pantalla cambia. Buscar en la terminal también selecciona,
@@ -151,13 +155,21 @@ descarga a petición.
 
 CodeMirror 6, que carga cada lenguaje solo cuando hace falta. La aplicación solo lee y escribe dentro de un proyecto
 abierto, sin salir por enlaces simbólicos y sin entrar en `.git`. Guardar reemplaza el archivo entero de una vez y
-conserva sus fines de línea; si otro programa lo cambió mientras tanto, se pregunta antes de pisarlo. No borra archivos.
+conserva sus fines de línea; si otro programa lo cambió mientras tanto, se pregunta antes de pisarlo.
+
+- Se abre a la derecha de las terminales, o debajo si no caben las dos cosas.
+- Borrar pregunta y manda a la Papelera del sistema. En un servidor no hay, así que es definitivo y se dice. De un enlace se
+  borra solo el enlace.
+- Una imagen se reconoce por su contenido, no por su nombre, y ocupa una pestaña como cualquier archivo.
+- Una página HTML se ve en un marco aislado: no ejecuta scripts ni pide nada a la red. Para eso está «Abrir en el navegador».
+- Markdown, HTML, CSV y SVG se ven con formato, como código o ambos; se recuerda lo último elegido. Quien va a una línea ve el código.
+  Las imágenes de fuera del proyecto no se cargan: queda su texto.
 
 ## 18. Una terminal, no un chat
 
 La aplicación tenía un asistente con chat, proveedores con clave, Ollama y llama.cpp, y una barra para escribirle bajo las
 terminales. Se quitó entero: los agentes ya tienen su interfaz, y la barra ocupaba sitio para algo que se usaba poco. A
-la derecha quedan los archivos, Git y los avisos. Escribir en varias líneas sigue ahí, pero solo aparece al pedirlo (`⌘E`).
+la derecha quedan los archivos y Git, y los avisos se abren desde la campana, sin ocupar ese panel. Escribir en varias líneas sigue ahí, pero solo aparece al pedirlo (`⌘E`).
 
 Las tablas de la base de datos que usaba no se borran de los perfiles que ya las tuvieran.
 
@@ -362,3 +374,42 @@ el comando de cada uno, y se deja en la terminal sin ejecutar.
 - Lo que un servidor dice de un nombre llega como HTML. Solo se deja la forma del texto, sin imágenes, enlaces ni atributos.
 - El que termina no se arranca otra vez solo: se dice, con su última línea y un botón. El que nadie usa se detiene: al minuto sin archivos abiertos, a los diez si son de un proyecto que no se ve.
 - Los archivos de un servidor SSH no tienen esta ayuda: el programa tendría que estar allí.
+
+## 39. Lo que mostraba cada terminal
+
+Al abrir vuelve el texto de cada terminal, con sus colores, y una línea que dice de cuándo es. Es texto: nada se ejecuta otra vez.
+
+- Se guarda un segundo después de cada comando, cada 20 segundos mientras algo imprime, y al salir. Un corte de luz se lleva solo lo último.
+- Son como mucho 3000 líneas por terminal, en la misma base de datos. Se van con su terminal, y todas al apagarlo en Ajustes → General.
+- Lo que parece una clave se oculta antes de llegar al disco, aunque los colores o el borde de la pantalla la partan. Los comandos con un
+  espacio delante o excluidos del historial no se guardan, ni lo que imprimieron. Ocultar baja el riesgo y no lo elimina.
+- De un programa a pantalla completa (`vim`, `less`) vuelve lo que había debajo, no su pantalla.
+- La carpeta la dice el shell en su prompt. Con `cd proyecto && claude` no vuelve al prompt en horas, así que se le pregunta al sistema. En
+  Windows no se puede: PowerShell cambia de carpeta sin decírselo.
+
+## 40. Varias cuentas del mismo agente
+
+Claude Code y Codex guardan su sesión con su carpeta, y una variable dice cuál es (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`). Una cuenta agregada es
+una carpeta de ConsoleFlow; la principal es la de siempre, sin variable, y no se toca. Inicia sesión el propio programa, en el navegador.
+
+- Instrucciones, skills y ajustes se enlazan, no se copian: un cambio se ve en todas. Lo que es de la cuenta no se comparte.
+- La elegida vale para lo que se abra después, también para quien escribe `claude` en una terminal. Una sesión abierta no cambia de cuenta.
+- Quitar una cierra su sesión y lleva su carpeta a la Papelera, con sus conversaciones. No se puede mientras esté en uso.
+- Antigravity no tiene cómo separar las cuentas: solo tiene una.
+
+## 41. Lo que hace cualquier terminal
+
+- **Rueda.** El emulador manda un aviso por gesto y frena el trackpad a un tercio. Aquí, en los programas que usan el ratón o toda la
+  pantalla, es un paso por cada línea recorrida. La velocidad se elige en Ajustes.
+- **Portapapeles.** Un programa puede dejar texto (OSC 52), también desde un servidor. Si pregunta qué hay, no se le contesta: puede ser
+  una clave.
+- **Progreso, campana y avisos.** OSC 9;4 es una barra en la terminal, en su pestaña y en el Dock. La campana ilumina la terminal y marca
+  la pestaña que no se ve. Se entienden los avisos de iTerm (9), rxvt (777) y kitty (99).
+- **Colores de un comando.** Van encima del texto. Si un programa escribe otra cosa en esas celdas, se quitan.
+- **Enlaces.** Uno partido por el borde es uno solo, aunque el salto lo haya puesto el programa.
+- **Arrastrar entre terminales.** Una ruta, una imagen, una dirección o lo seleccionado. Dentro de su terminal el puntero sigue seleccionando;
+  solo al salir a otra se lleva algo. Se llega a otra pestaña esperando sobre ella, o por su fila en la barra lateral.
+- **Desde fuera.** Una carpeta en el icono del Dock, «Abrir con» o `open -a ConsoleFlow .` abre una terminal ahí. Lo soltado que no es un
+  archivo se escribe tal cual.
+- **Divisores.** Como en CodeFlow: un tirador, luz donde está el puntero y, al arrastrar, una flecha hacia donde va.
+- Falta: varias ventanas, imágenes dibujadas en la terminal (sixel, iTerm, kitty), el protocolo de teclado de kitty y la entrada segura de teclado.

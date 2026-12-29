@@ -53,15 +53,6 @@ struct Answer {
     row: UsageRow,
 }
 
-pub fn folders() -> Vec<(&'static str, PathBuf)> {
-    let home = dirs::home_dir().unwrap_or_default();
-    let own = |name: &str, usual: &str| std::env::var_os(name).map(PathBuf::from).unwrap_or_else(|| home.join(usual));
-    vec![
-        ("claude", own("CLAUDE_CONFIG_DIR", ".claude").join("projects")),
-        ("codex", own("CODEX_HOME", ".codex").join("sessions")),
-    ]
-}
-
 fn records(folder: &Path) -> Vec<PathBuf> {
     ignore::WalkBuilder::new(folder)
         .standard_filters(false)
@@ -399,9 +390,9 @@ mod tests {
     #[ignore]
     fn the_real_ones() {
         let (db, start) = (Db::memory(), std::time::Instant::now());
-        read(&db, &folders(), &|| false, &|_, _| {}).unwrap();
+        read(&db, &crate::accounts::records(&db), &|| false, &|_, _| {}).unwrap();
         let first = start.elapsed();
-        read(&db, &folders(), &|| false, &|_, _| {}).unwrap();
+        read(&db, &crate::accounts::records(&db), &|| false, &|_, _| {}).unwrap();
         println!(
             "{} rows, first {first:?}, again {:?}, {:?}",
             rows(&db).unwrap().len(),

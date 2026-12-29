@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { readCommand, readCwd, readNotification } from "./osc";
+import { readClipboard, readCommand, readCwd, readNotification, readPieces, readProgress } from "./osc";
 
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const line = (text: string) => `E;${base64(new TextEncoder().encode(text))}`;
@@ -20,4 +20,25 @@ test("a program's notice is text, short and without tricks", () => {
   expect(readNotification(777, "notify;Build;ok; 3 s")).toBe("Build: ok; 3 s");
   expect(readNotification(777, "other;x")).toBeNull();
   expect(readNotification(9, "x".repeat(999))).toHaveLength(160);
+});
+
+test("what a program leaves in the clipboard, and never what it asks for", () => {
+  const said = base64(new TextEncoder().encode("año 🌱"));
+  expect(readClipboard(`c;${said}`)).toBe("año 🌱");
+  expect(readClipboard(`;${said}`)).toBe("año 🌱");
+  for (const wrong of ["c;?", "c;", said, "c;%%%", `c;${base64(new Uint8Array([0xff, 0xfe]))}`]) expect(readClipboard(wrong), wrong).toBeNull();
+});
+test("how far a program is", () => {
+  expect(["4;1;40", "4;1;400", "4;2;80", "4;3", "4;4;10", "4;0", "4;0;"].map(readProgress)).toEqual([
+    { state: "going", value: 40 }, { state: "going", value: 100 }, { state: "failed", value: 80 }, { state: "going", value: null }, { state: "paused", value: 10 }, null, null,
+  ]);
+  for (const other of ["9;/tmp", "4;9", "hola"]) expect(readProgress(other)).toBeUndefined();
+});
+test("a notification of kitty, whole or in pieces", () => {
+  const pieces = new Map<string, string>();
+  expect(readPieces(pieces, ";Listo")).toBe("Listo");
+  expect(readPieces(pieces, "i=1:d=0:p=title;Pruebas")).toBeNull();
+  expect(readPieces(pieces, "i=1:p=body;todo bien")).toBe("Pruebas: todo bien");
+  expect(readPieces(pieces, "i=1:p=close;")).toBeNull();
+  expect(pieces.size).toBe(0);
 });

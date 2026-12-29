@@ -8,18 +8,29 @@
 //   edita <file>        changes a file, and says so · usa <file>: stays reading it
 //   pegar               from now on, what is pasted arrives marked, as in the real one
 //   grita               prints something that looks like a question, and is not
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 if (process.argv.includes("--version")) {
   console.log("9.9.9 (Claude Code)");
   process.exit(0);
 }
+// Signing in, in its own folder: the real one opens the browser and waits.
+const folder = process.env.CLAUDE_CONFIG_DIR ?? "";
+if (process.argv[2] === "auth") {
+  const signed = `${folder}/signed`;
+  if (process.argv[3] === "logout") rmSync(signed, { force: true });
+  else if (process.env.FAKE_LOGIN === "never" || existsSync(`${folder}/skills/espera`)) await new Promise((done) => setTimeout(done, 60_000));
+  else await new Promise((done) => setTimeout(() => done(writeFileSync(signed, "")), 300));
+  process.exit(0);
+}
+const other = folder.includes("/accounts/");
 // Its control protocol, for the one question that is asked there: how much of the plan is used.
 if (process.argv.includes("--input-format")) {
   createInterface({ input: process.stdin }).on("line", (line) => {
     const { request_id, request } = JSON.parse(line);
     const limit = (group, percent, hours, model) => ({ kind: group, group, percent, resets_at: new Date(Date.now() + hours * 3_600_000).toISOString(), scope: model ? { model: { display_name: model } } : null });
-    const answer = request.subtype === "get_usage" ? { subscription_type: "max", rate_limits_available: true, rate_limits: { limits: [limit("session", Number(process.env.FAKE_USED ?? 42), 2.2), limit("weekly", 68, 97), limit("weekly", 12, 97, "Fable")] } } : {};
+    const answer = request.subtype === "get_usage" ? { subscription_type: other ? "pro" : "max", rate_limits_available: true, rate_limits: { limits: [limit("session", other ? 12 : Number(process.env.FAKE_USED ?? 42), 2.2), limit("weekly", other ? 23 : 68, 97), limit("weekly", 12, 97, "Fable")] } } : {};
     console.log(JSON.stringify({ type: "control_response", response: { subtype: "success", request_id, response: answer } }));
   }).on("close", () => process.exit(0));
 } else void terminal();
@@ -52,6 +63,7 @@ async function ask(command) {
 }
 
 console.log("claude de prueba");
+if (other) console.log("con otra cuenta");
 const again = process.argv.indexOf("--resume");
 if (again > 0) console.log(`retoma ${process.argv[again + 1]}`);
 createInterface({ input: process.stdin }).on("line", async (line) => {

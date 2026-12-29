@@ -45,7 +45,7 @@ afterAll(closeAll);
 describe("on a computer without agents or Git", () => {
   it("nothing speaks of agents, usage or changes", async () => {
     await app.until("the panel", () => document.querySelector(".inspector [role=tab]"));
-    expect(await tabs()).toEqual(["Archivos", "Avisos"]);
+    expect(await tabs()).toEqual(["Archivos"]);
     expect(await body()).not.toMatch(/agente|Consumo|Cambios/i);
     expect(await app.eval(() => document.querySelector('.sidebar [aria-label="Consumo"], .plan-ring'))).toBeNull();
     expect(await app.eval(() => document.querySelector(".sidebar .new-agent")?.textContent)).toContain("Nueva terminal");

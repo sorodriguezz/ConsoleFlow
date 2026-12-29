@@ -3,14 +3,18 @@ import { type CSSProperties, useEffect, useRef } from "react";
 import { leaving, startMoving, useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { useCompact } from "../lib/room";
+import { useFlash } from "../state/attention";
 import { useSettings } from "../state/settings";
 import { dismissToast, useWorkspace } from "../state/workspace";
 import { keyFor, perform } from "./actions";
 import { Button, IconButton } from "./bits";
 import { Desk } from "./Desk";
 import { Dialogs } from "./Dialogs";
+import { useDragged } from "./drag";
+import { SentPeek } from "./Given";
 import { Inspector } from "./Inspector";
 import { MenuHost } from "./Menu";
+import { Notices } from "./Notices";
 import { Offers } from "./Offers";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
@@ -46,10 +50,30 @@ export function App() {
       )}
       <Dialogs />
       <Offers />
+      <SentPeek />
+      <Notices />
       <MenuHost />
       <Toasts />
+      <Dragged />
+      <Flash />
     </div>
   );
+}
+
+/** What is being taken from the list of files to a terminal. */
+function Dragged() {
+  const held = useDragged();
+  return held && (
+    <div className="dragged" aria-hidden="true" style={{ left: held.x + 12, top: held.y + 10 }}>
+      {held.name}
+    </div>
+  );
+}
+
+/** A light around the window, once, when an agent finishes. */
+function Flash() {
+  const times = useFlash((s) => s.times);
+  return times > 0 && <div key={times} className="flash" aria-hidden="true" />;
 }
 
 function Toasts() {

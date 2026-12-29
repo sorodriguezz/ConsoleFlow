@@ -616,6 +616,16 @@ impl Place {
         )
         .map(drop)
     }
+
+    /// For good: there is no trash there. Of a link, only the link.
+    pub fn remove(&self, path: &str) -> Result<(), String> {
+        self.run(
+            "root \"$1\"; f=$1/$2; within \"${f%/*}\"; there \"$f\" || exit 41; rm -rf -- \"$f\" 2>/dev/null || exit 44",
+            &[named(path)?],
+            None,
+        )
+        .map(drop)
+    }
 }
 
 #[cfg(all(test, unix))]
@@ -755,6 +765,10 @@ mod tests {
         }
         assert_eq!(place.create("fuera/nuevo", false), Err("OUTSIDE".into()));
         assert_eq!(place.rename("fuera/secreto", "mio"), Err("OUTSIDE".into()));
+        for path in ["fuera/secreto", "../secreto", ".git/config", ".git", "", "."] {
+            assert_eq!(place.remove(path), Err("OUTSIDE".into()), "{path}");
+        }
+        place.remove("enlace").unwrap();
         assert_eq!(place.list("fuera").map(|_| ()), Err("OUTSIDE".into()));
         assert_eq!(std::fs::read_to_string(far.0.join("secreto")).unwrap(), "x");
     }
@@ -792,6 +806,9 @@ mod tests {
             let _ = std::fs::remove_dir_all(far.path(".git"));
         }
         assert_eq!(place.search("-e").unwrap().all, []);
+        place.remove("docs").unwrap();
+        assert!(!far.path("docs").exists());
+        assert_eq!(place.remove("docs"), Err("GONE".into()));
     }
 
     #[test]

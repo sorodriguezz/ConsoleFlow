@@ -50,6 +50,18 @@ enum Ask {
         from: usize,
         length: usize,
     },
+    /// Files let go over the window, as the system tells it: with a clipboard of its own, and not that of the machine.
+    Drop {
+        id: u64,
+        paths: Vec<String>,
+        x: f64,
+        y: f64,
+    },
+    /// What the Finder and the Dock ask for.
+    Open {
+        id: u64,
+        paths: Vec<std::path::PathBuf>,
+    },
     Mark {
         id: u64,
         text: String,
@@ -185,6 +197,11 @@ fn answer(app: &tauri::AppHandle, window: &WebviewWindow, ask: Ask) {
         Ask::RightClick { id, x, y } => right_click(app, window, id, x, y),
         Ask::Keys { id, keys } => type_keys(window, id, keys),
         Ask::Replace { id, text, from, length } => replace(window, id, text, from, length),
+        Ask::Drop { id, paths, x, y } => drop_files(window, id, paths, x, y),
+        Ask::Open { id, paths } => {
+            crate::outside::open(app, paths);
+            say(json!({ "id": id, "ok": true, "value": null }));
+        }
         Ask::Mark { id, text, offered } => mark(window, id, text, offered),
         Ask::Close { id } => say(json!({ "id": id, "ok": window.close().is_ok(), "value": null })),
         Ask::BringUp { id } => {
@@ -254,6 +271,76 @@ fn type_keys(window: &WebviewWindow, id: u64, keys: Vec<(u16, String)>) {
             }
         }
         say(json!({ "id": id, "ok": true, "value": null }));
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+fn drop_files(_window: &WebviewWindow, id: u64, _paths: Vec<String>, _x: f64, _y: f64) {
+    say(json!({ "id": id, "ok": false, "value": "files are only dropped on macOS" }));
+}
+
+#[cfg(target_os = "macos")]
+mod dragging {
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyObject, NSObject};
+    use objc2::{define_class, msg_send, AnyThread, DefinedClass};
+    use objc2_foundation::NSPoint;
+
+    pub struct Held {
+        board: Retained<AnyObject>,
+        at: NSPoint,
+    }
+    define_class!(
+        /// The two things that are asked of a drag.
+        #[unsafe(super(NSObject))]
+        #[name = "ConsoleFlowTestDrag"]
+        #[ivars = Held]
+        pub struct Drag;
+
+        impl Drag {
+            #[unsafe(method_id(draggingPasteboard))]
+            fn board(&self) -> Retained<AnyObject> {
+                self.ivars().board.clone()
+            }
+            #[unsafe(method(draggingLocation))]
+            fn at(&self) -> NSPoint {
+                self.ivars().at
+            }
+        }
+    );
+    impl Drag {
+        pub fn new(board: Retained<AnyObject>, at: NSPoint) -> Retained<Self> {
+            let this = Self::alloc().set_ivars(Held { board, at });
+            // SAFETY: NSObject's own initializer.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn drop_files(window: &WebviewWindow, id: u64, paths: Vec<String>, x: f64, y: f64) {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_foundation::{NSArray, NSPoint, NSRect, NSString};
+    let _ = window.with_webview(move |webview| {
+        // SAFETY: tauri's live WKWebView, on the main thread, and documented AppKit methods.
+        let done: bool = unsafe {
+            let view = &*webview.inner().cast::<AnyObject>();
+            let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), pasteboardWithUniqueName];
+            let urls: Vec<Retained<AnyObject>> = paths
+                .iter()
+                .map(|path| msg_send![class!(NSURL), fileURLWithPath: &*NSString::from_str(path)])
+                .collect();
+            let _: isize = msg_send![&*board, clearContents];
+            let _: bool = msg_send![&*board, writeObjects: &*NSArray::from_retained_slice(&urls)];
+            let frame: NSRect = msg_send![view, frame];
+            let drag = dragging::Drag::new(board.clone(), NSPoint::new(x, frame.size.height - y));
+            let _: usize = msg_send![view, draggingEntered: &*drag];
+            let _: usize = msg_send![view, draggingUpdated: &*drag];
+            let done = msg_send![view, performDragOperation: &*drag];
+            let () = msg_send![&*board, releaseGlobally];
+            done
+        };
+        say(json!({ "id": id, "ok": done, "value": null }));
     });
 }
 

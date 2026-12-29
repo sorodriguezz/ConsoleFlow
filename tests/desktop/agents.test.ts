@@ -110,6 +110,9 @@ describe("three agents in three projects", () => {
   it("an answer that is for something else does nothing", async () => {
     await app.type("permiso touch c.txt\r", at.tienda);
     const asked = await eventually("the request", async () => (await open(app)).find((n) => n.kind === "permission"));
+    // A long folder stays inside its box.
+    await app.until("the box", () => document.querySelector(".notices .request") !== null);
+    expect(await app.eval(() => { const box = document.querySelector<HTMLElement>(".notices .request")!; return box.scrollWidth <= box.clientWidth; })).toBe(true);
     await expect(app.invoke("notice_answer", { id: asked.id, fingerprint: "0".repeat(64), approval: { decision: "allow" } })).rejects.toThrow();
     expect((await open(app)).some((n) => n.id === asked.id)).toBe(true);
     await app.type("2\r", at.tienda);

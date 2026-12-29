@@ -7,6 +7,14 @@ import { PROMPT, type PromptChoice, promptColors } from "../lib/prompt";
 import type { Remote } from "../lib/remote";
 import { DARK, LIGHT, palette, type Theme } from "../lib/theme";
 
+export interface Account {
+  id: string;
+  agent: string;
+  name: string;
+  /** It has the instructions, skills and settings of the main one. */
+  share: boolean;
+}
+
 export interface Settings {
   language: "auto" | "es" | "en";
   /** `system`, `dark`, `light` or the id of an own theme. */
@@ -23,6 +31,14 @@ export interface Settings {
   cursorBlink: boolean;
   scrollback: number;
   copyOnSelect: boolean;
+  /** A program may leave text in the clipboard. It never gets to read it. */
+  programsCopy: boolean;
+  /** How far the terminals go with the wheel or the trackpad. */
+  scrollSpeed: number;
+  /** A terminal lights up when its program rings. */
+  bell: boolean;
+  /** The icon in the Dock or the task bar calls when something waits and another app is in front. */
+  bounce: boolean;
   optionIsMeta: boolean;
   screenReader: boolean;
   blocks: boolean;
@@ -39,6 +55,8 @@ export interface Settings {
   gitOffered: boolean;
   /** Closing the window leaves everything running behind it, instead of quitting. */
   background: boolean;
+  /** What each terminal showed comes back when the app opens. */
+  recall: boolean;
   /** It was already said where it goes. */
   backgroundTold: boolean;
   shell: string;
@@ -65,6 +83,14 @@ export interface Settings {
   agentsHere: string[];
   /** Asks each subscription how much is used, while its agent is being used. */
   planMeter: boolean;
+  /** The accounts that were added, besides the main one of each agent. */
+  accounts: Account[];
+  /** What the main one is called, by agent. */
+  accountNames: Record<string, string>;
+  /** The one that is used in what is opened from now on, by agent. Without it, the main one. */
+  accountNow: Record<string, string>;
+  /** The window lights up for a moment when an agent finishes. */
+  flash: boolean;
   /** The last answer of each, to show something before asking again. */
   plans: Plan[];
   /** Reads the counts in the agents' own records. */
@@ -79,6 +105,8 @@ export interface Settings {
   codeHelpIn: Record<string, boolean>;
   /** How much of the room beside the terminals is the editor's. */
   editorShare: number;
+  /** How Markdown, pages, tables and SVG are seen in the editor: as they look, as they are written, or both. */
+  rendered: "view" | "code" | "both";
   inspector: boolean;
   inspectorWidth: number;
 }
@@ -92,12 +120,16 @@ export const DEFAULTS: Settings = {
   zoom: 1,
   themes: [],
   fontFamily: "",
-  fontSize: 14,
+  fontSize: 12,
   lineHeight: 1.2,
   cursorStyle: "bar",
   cursorBlink: true,
   scrollback: 10_000,
   copyOnSelect: false,
+  programsCopy: true,
+  scrollSpeed: 1.5,
+  bell: true,
+  bounce: true,
   optionIsMeta: false,
   screenReader: false,
   blocks: true,
@@ -109,6 +141,7 @@ export const DEFAULTS: Settings = {
   prompt: PROMPT,
   gitOffered: false,
   background: true,
+  recall: true,
   backgroundTold: false,
   shell: "",
   profiles: [],
@@ -129,6 +162,10 @@ export const DEFAULTS: Settings = {
   customAgents: [],
   agentsHere: [],
   planMeter: true,
+  accounts: [],
+  accountNames: {},
+  accountNow: {},
+  flash: true,
   plans: [],
   usageLogs: false,
   sidebar: true,
@@ -137,6 +174,7 @@ export const DEFAULTS: Settings = {
   codeHelp: "ask",
   codeHelpIn: {},
   editorShare: 0.56,
+  rendered: "view",
   inspector: false,
   inspectorWidth: 340,
 };
@@ -194,6 +232,8 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   merged.prompt = { ...DEFAULTS.prompt, ...merged.prompt };
   merged.versions = { ...DEFAULTS.versions, ...merged.versions };
   merged.quiet = { ...DEFAULTS.quiet, ...merged.quiet };
+  // Before there were accounts, they were all of the main one.
+  merged.plans = merged.plans.map((plan) => ({ ...plan, account: plan.account ?? "" }));
   setLanguage(merged.language, locale);
   useSettings.setState({ settings: merged });
   // There was a switch, "Local only", that kept the app from asking anything outside. Whoever had it on still

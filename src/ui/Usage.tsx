@@ -4,10 +4,11 @@ import type { Plan, UsageRow } from "../lib/contracts";
 import { clock, compact, number, until } from "../lib/format";
 import { lang, t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
-import { levelOf, limitName, modelName, type Period, type Sum, summarize, type Usage as Summary } from "../lib/usage";
+import { leftOf, levelOf, limitName, modelName, type Period, type Sum, summarize, type Usage as Summary } from "../lib/usage";
 import { hasLogs, LOGGED, namesOf } from "../state/installed";
 import { readPlans, usePlans } from "../state/plans";
 import { useSettings } from "../state/settings";
+import { currentOf, hasMany, nameOf, PLURAL } from "../state/whose";
 import { confirm, openDialog } from "../state/workspace";
 import { Button, IconButton, Modal, Segmented } from "./bits";
 import { AgentMark } from "./Marks";
@@ -21,6 +22,8 @@ export function Usage() {
   const plans = useSettings((s) => s.settings.plans);
   const logs = useSettings((s) => s.settings.usageLogs);
   const logged = useSettings(hasLogs);
+  const here = useSettings((s) => s.settings.agentsHere);
+  const plural = PLURAL.filter((agent) => here.includes(agent));
   // They have limits too, and no way to ask for them.
   const silent = namesOf(["opencode", "gemini"]);
   const { reading, problem } = usePlans();
@@ -60,7 +63,14 @@ export function Usage() {
           {problem && <p className="problem">{errorText(problem)}</p>}
           <div className="plans">
             {plans.map((plan) => (
-              <PlanCard key={plan.id} plan={plan} />
+              <PlanCard key={`${plan.id} ${plan.account}`} plan={plan} />
+            ))}
+          </div>
+          <div className="row wrap add-accounts">
+            {plural.map((agent) => (
+              <Button key={agent} kind="quiet" onClick={() => openDialog({ type: "account", agent })}>
+                {t(`Agregar otra cuenta de ${NAMES[agent]}…`, `Add another account of ${NAMES[agent]}…`)}
+              </Button>
             ))}
           </div>
           <p className="note">{t("Lo dice cada programa con su propia sesión: ConsoleFlow no lee sus credenciales ni envía mensajes.", "Each program says so with its own sign-in: ConsoleFlow does not read its credentials or send messages.")}
@@ -126,7 +136,8 @@ export function Usage() {
   );
 }
 
-export function PlanCard({ plan }: { plan: Plan }) {
+/** Each window of a plan: how much is left of it and when it starts again; or why it is not known. */
+export function Limits({ plan }: { plan: Plan }) {
   const now = Date.now();
   const why = {
     signedOut: t("No hay una sesión abierta en este programa. Ábrelo una vez e inicia sesión.", "This program is not signed in. Open it once and sign in."),
@@ -134,22 +145,19 @@ export function PlanCard({ plan }: { plan: Plan }) {
     failed: plan.limits.length > 0 ? t("No respondió esta vez; se muestra lo último que dijo.", "It did not answer this time; this is the last it said.") : t("No respondió.", "It did not answer."),
   };
   return (
-    <article className="plan">
-      <h4>
-        <AgentMark agent={plan.id} size={16} />
-        {plan.name}
-        {plan.plan && <small>{plan.plan[0].toUpperCase() + plan.plan.slice(1)}</small>}
-      </h4>
+    <>
       {plan.problem && <p className="dim" title={plan.detail ?? undefined}>{why[plan.problem]}</p>}
       {plan.limits.map((limit) => {
         const over = limit.resetsAt !== null && limit.resetsAt <= now;
         const used = over ? 0 : limit.used;
+        const left = leftOf(used);
+        const said = number(left, left > 0 && left < 1 ? 1 : 0);
         return (
           <div key={`${limit.kind} ${limit.scope}`} className={`limit ${levelOf(used)}`}>
             <span>{limitName(limit)}</span>
-            <b>{number(used, used > 0 && used < 1 ? 1 : 0)} %</b>
-            <div className="bar" role="meter" aria-label={limitName(limit)} aria-valuenow={Math.round(used)} aria-valuemin={0} aria-valuemax={100}>
-              <i style={{ width: `${Math.min(100, used)}%` }} />
+            <b>{t(`queda ${said} %`, `${said}% left`)}</b>
+            <div className="bar" role="meter" aria-label={limitName(limit)} aria-valuenow={Math.round(left)} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${left}%` }} />
             </div>
             <small>
               {over
@@ -162,6 +170,22 @@ export function PlanCard({ plan }: { plan: Plan }) {
           </div>
         );
       })}
+    </>
+  );
+}
+
+export function PlanCard({ plan }: { plan: Plan }) {
+  useSettings((s) => s.settings.accounts);
+  return (
+    <article className="plan">
+      <h4>
+        <AgentMark agent={plan.id} size={16} />
+        {plan.name}
+        {hasMany(plan.id) && <span className="name">· {nameOf(plan.id, plan.account)}</span>}
+        {plan.plan && <small>{plan.plan[0].toUpperCase() + plan.plan.slice(1)}</small>}
+        {hasMany(plan.id) && currentOf(plan.id) === plan.account && <small>· {t("en uso", "in use")}</small>}
+      </h4>
+      <Limits plan={plan} />
     </article>
   );
 }

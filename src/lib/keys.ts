@@ -34,7 +34,7 @@ export const ACTIONS = {
   "zoom.out": "mod+-",
   "zoom.reset": "mod+0",
   "terminal.find": "mod+f",
-  "terminal.clear": "",
+  "terminal.clear": "mod+shift+k",
   "block.previous": "mod+up",
   "block.next": "mod+down",
   "block.previousFailed": "mod+shift+up",
@@ -73,6 +73,8 @@ const OTHERWISE: Partial<Record<Action, string>> = {
   "pane.together": "alt+shift+i",
   // The one of the other is the one that divides downwards.
   "command.saved": "alt+shift+s",
+  // Theirs is the palette's.
+  "terminal.clear": "alt+shift+k",
 };
 
 export function defaultKey(action: Action, mac = isMac()): string {

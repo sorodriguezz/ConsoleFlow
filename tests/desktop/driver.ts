@@ -104,6 +104,10 @@ export class App {
   replace = (text: string, from: number, length: number) => this.ask<null>("replace", { text, from, length });
   /** What the system leaves without deciding: what it offers to go on with, in grey, or a letter being made (macOS). */
   mark = (text: string, offered = true) => this.ask<null>("mark", { text, offered });
+  /** Files let go at a point of the page, as the system tells it (macOS). Without files, words: `choose` says which. */
+  drop = (x: number, y: number, ...paths: string[]) => this.ask<null>("drop", { x, y, paths });
+  /** What the Finder and the Dock ask to open. */
+  openPaths = (...paths: string[]) => this.ask<null>("open", { paths });
   /** The button of the window that closes it, and what brings it back. */
   close = () => this.ask<null>("close");
   bringUp = () => this.ask<null>("bring_up");

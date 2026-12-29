@@ -132,8 +132,9 @@ describe("pictures", () => {
     await start(project("api"), "usa src/rutas.rs");
     await start(join(work, "tienda"), "permiso pnpm test --run");
     await perform(app, "attention.show");
-    await app.until("the request", () => document.querySelector(".inspector .request") !== null, undefined, 10_000);
+    await app.until("the request", () => document.querySelector(".notices-sheet .request") !== null, undefined, 10_000);
     await take("permiso", [1440, 900]);
+    await perform(app, "attention.show");
     await perform(app, "changes.show");
     await app.until("the changed file", () => document.querySelector(".changes button") !== null);
     await app.eval(() => document.querySelector<HTMLElement>(".changes button")!.click());

@@ -55,6 +55,54 @@ pub fn hide(text: &str) -> String {
     out
 }
 
+/// The text of a terminal as it is drawn again: each run with its style (the numbers of an SGR sequence), and what
+/// looks like a credential hidden even when its colours, or the edge of the screen, broke it in pieces. A run without
+/// a style is one of those edges: it is drawn, and it is not part of the text.
+pub fn hide_drawn(runs: &[(Option<String>, String)]) -> String {
+    let whole: String = runs.iter().filter(|(style, _)| style.is_some()).map(|(_, text)| text.as_str()).collect();
+    let found = find(&whole);
+    let mut hidden = found.iter().peekable();
+    let mut out = String::with_capacity(whole.len() + runs.len() * 8);
+    let (mut at, mut now) = (0, "");
+    for (style, text) in runs {
+        let Some(style) = style else {
+            // Inside of what is hidden there is no edge to keep.
+            if hidden.peek().is_none_or(|(start, _)| at <= *start) {
+                out.push_str(text);
+            }
+            continue;
+        };
+        if style != now {
+            out.push_str("\x1b[0");
+            if !style.is_empty() {
+                out.push(';');
+                out.push_str(style);
+            }
+            out.push('m');
+            now = style;
+        }
+        let end = at + text.len();
+        let mut from = at;
+        while let Some((start, stop)) = hidden.peek().filter(|(start, _)| *start < end) {
+            if *start >= at {
+                out.push_str(&whole[from..*start]);
+                out.push_str("[•••]");
+            }
+            from = (*stop).min(end);
+            if *stop > end {
+                break;
+            }
+            hidden.next();
+        }
+        out.push_str(&whole[from..end]);
+        at = end;
+    }
+    if !now.is_empty() {
+        out.push_str("\x1b[0m");
+    }
+    out
+}
+
 /// A file that usually holds credentials.
 pub fn is_secret_file(path: &Path) -> bool {
     let parts: Vec<String> = path.iter().map(|p| p.to_string_lossy().to_lowercase()).collect();
@@ -83,6 +131,23 @@ pub fn is_secret_file(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_in_pieces_is_hidden_and_the_colours_stay() {
+        let run = |style: &str, text: &str| (Some(style.to_string()), text.to_string());
+        let edge = || (None, "\r\n".to_string());
+        let shown = hide_drawn(&[
+            run("", "ñ $ "),
+            run("32", "export"),
+            run("", " A=sk-ant-api03-zY9xW8v"),
+            edge(),
+            run("1;33", "U7tzY9xW8vU7t"),
+            run("", "\r\nend"),
+        ]);
+        assert_eq!(shown, "ñ $ \x1b[0;32mexport\x1b[0m A=[•••]\x1b[0;1;33m\x1b[0m\r\nend");
+        assert_eq!(hide_drawn(&[run("", "a"), edge(), run("31", "b")]), "a\r\n\x1b[0;31mb\x1b[0m");
+        assert_eq!(hide_drawn(&[]), "");
+    }
 
     #[test]
     fn signs_are_hidden_and_the_rest_is_left() {

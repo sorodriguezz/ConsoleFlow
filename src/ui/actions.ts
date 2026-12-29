@@ -213,7 +213,7 @@ export function perform(action: Action) {
     case "attention.next":
       return goToNext();
     case "attention.show":
-      return show("notices");
+      return useWorkspace.setState((s) => ({ noticesOpen: !s.noticesOpen }));
     case "usage.show":
       return openDialog({ type: "usage" });
     case "changes.show":

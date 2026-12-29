@@ -57,6 +57,18 @@ fn looks_like_text(head: &[u8]) -> bool {
     !head.contains(&0) && strange * 20 <= head.len().max(20)
 }
 
+/// Pictures that are not decoded here: the window draws those that its system knows.
+fn only_drawn(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(b"\x00\x00\x00\x0cJXL ") || head.starts_with(b"\xff\x0a") {
+        return Some("image/jxl");
+    }
+    match (head.get(4..8)?, head.get(8..12)?) {
+        (b"ftyp", b"avif" | b"avis") => Some("image/avif"),
+        (b"ftyp", b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"mif1" | b"msf1") => Some("image/heic"),
+        _ => None,
+    }
+}
+
 /// By what it contains; the name only tells text from text.
 fn classify(path: &Path, head: &[u8]) -> (FileKind, Option<&'static str>) {
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -65,7 +77,13 @@ fn classify(path: &Path, head: &[u8]) -> (FileKind, Option<&'static str>) {
         Ok(image::ImageFormat::Jpeg) => return (FileKind::Image, Some("image/jpeg")),
         Ok(image::ImageFormat::WebP) => return (FileKind::Image, Some("image/webp")),
         Ok(image::ImageFormat::Gif) => return (FileKind::Image, Some("image/gif")),
+        Ok(image::ImageFormat::Bmp) if !looks_like_text(head) => return (FileKind::Image, Some("image/bmp")),
+        Ok(image::ImageFormat::Ico) => return (FileKind::Image, Some("image/x-icon")),
+        Ok(image::ImageFormat::Tiff) => return (FileKind::Image, Some("image/tiff")),
         _ => {}
+    }
+    if let Some(mime) = only_drawn(head) {
+        return (FileKind::Image, Some(mime));
     }
     if head.windows(5).take(1024).any(|w| w == b"%PDF-") {
         return (FileKind::Pdf, Some("application/pdf"));
@@ -151,7 +169,7 @@ impl Attachments {
             sensitive: crate::secret_scan::is_secret_file(&real) || crate::secret_scan::is_secret_file(path),
             problem: None,
         };
-        if kind == FileKind::Image {
+        if kind == FileKind::Image && only_drawn(&head).is_none() {
             match image::ImageReader::open(&real).and_then(|r| r.with_guessed_format()).map(|r| r.into_dimensions()) {
                 Ok(Ok((width, height))) => {
                     (attachment.width, attachment.height) = (Some(width), Some(height));
@@ -371,6 +389,10 @@ mod tests {
         all.remove(&picture.id);
         for (name, content, kind) in [
             ("a.png", &b"not a picture"[..], FileKind::Text),
+            ("a.heic", b"\0\0\0\x18ftypheic\0\0\0\0", FileKind::Image),
+            ("a.avif", b"\0\0\0\x18ftypavif\0\0\0\0", FileKind::Image),
+            ("a.mp4", b"\0\0\0\x18ftypisom\0\0\0\0", FileKind::Other),
+            ("b.txt", b"BM es una marca de autos", FileKind::Text),
             ("a.pdf", b"%PDF-1.7\n", FileKind::Pdf),
             ("a.svg", b"<svg xmlns='x'/>", FileKind::Svg),
             ("a.bin", b"\0\x01\x02", FileKind::Other),

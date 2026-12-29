@@ -11,7 +11,7 @@ con tu carpeta y tu rama. No pide cuenta, no envía estadísticas y no necesita 
 
 **Es tu terminal.** Pestañas, divisiones en las dos direcciones, búsqueda, enlaces, ratón y programas de pantalla
 completa. Cada comando queda marcado con su resultado y su duración: puedes saltar entre ellos, plegarlos, copiar solo la
-salida, filtrar sus líneas o pasarle el último error al agente. En una salida larga, el comando que la imprimió se queda arriba. Al volver a abrir recuperas carpetas y divisiones, y no se repite ningún comando.
+salida, filtrar sus líneas o pasarle el último error al agente. En una salida larga, el comando que la imprimió se queda arriba. Al volver a abrir recuperas carpetas, divisiones y lo que mostraba cada terminal, y no se repite ningún comando.
 
 **Te ayuda mientras escribes.** Sugiere en gris lo último que ejecutaste y empieza igual (`→` lo acepta), ofrece con `Tab` lo que
 sigue en `git`, `docker`, `npm` y otros, colorea el comando y, si te equivocas, propone el correcto. Nunca ejecuta nada por ti.
@@ -72,7 +72,8 @@ actividad por día, hora y modelo. Se lo pregunta a cada programa; no lee sus cr
 
 **Adjunta y mira lo que adjuntas.** Pega una captura o arrastra un archivo sobre un agente: entra en el mensaje que estás
 escribiendo, igual que en su propia terminal, y debajo queda una miniatura. Pasa por encima para verla grande; con
-su ✕ la quitas también del mensaje. No se envía nada hasta que tú pulsas Intro.
+su ✕ la quitas también del mensaje, y si borras su `[Image #1]` se va sola. Una vez enviada, pasa por encima de ese texto o
+púlsalo para volver a verla. No se envía nada hasta que tú pulsas Intro.
 
 ![Una captura adjunta al mensaje para un agente](docs/img/adjuntar-claro.png)
 
@@ -133,7 +134,7 @@ ahí también se cambia el que se abre siempre, y se conecta con un servidor.
   hay algo en marcha.
 - Con un servidor se habla por SSH. No hay Telnet ni puerto serie. En su sesión no se marcan los comandos ni hay sugerencias, y sus
   archivos no tienen la ayuda del lenguaje. Desde Windows, ver sus archivos necesita que entres con una clave SSH, no con contraseña.
-- El editor crea, cambia y renombra archivos, pero no los borra.
+- Lo que borras en Archivos va a la Papelera. En un servidor no hay: ahí se borra del todo, y se avisa antes.
 
 Qué ofrece cada agente está en [CAPACIDADES.md](docs/CAPACIDADES.md). Si quieres compilarla o colaborar, empieza por
 [DESARROLLO.md](docs/DESARROLLO.md).

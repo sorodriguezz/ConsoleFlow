@@ -30,9 +30,13 @@ Se pueden adjuntar a un agente todos: recibe la ruta y él decide qué hacer. Lo
 
 | | Ver |
 |---|---|
-| PNG, JPEG, WebP, GIF | miniatura, y en grande con zoom |
-| SVG | como dibujo, sin ejecutar nada |
-| PDF | páginas, búsqueda y zoom |
-| Markdown, texto, código, JSON, CSV | sí; los del proyecto se abren en el editor |
+| PNG, JPEG, WebP, GIF, BMP, ICO, TIFF | miniatura, y en grande con zoom; las del proyecto, en una pestaña del editor |
+| AVIF, HEIC, JPEG XL | en grande, si el sistema sabe dibujarlos; sin miniatura |
+| SVG | como dibujo, como código o ambos, sin ejecutar nada |
+| PDF | páginas, búsqueda y zoom; los del proyecto, en una pestaña |
+| HTML | la página, su código o ambos, con sus estilos e imágenes del proyecto; sin scripts ni red. Completa, en el navegador |
+| Markdown | con formato, como código o ambos; no pide nada a otros servidores |
+| CSV, TSV | como tabla, como texto o ambos |
+| Texto, código, JSON | sí; los del proyecto se abren en el editor |
 | DOCX | texto y tablas; no su diseño |
 | Otros | no; abrir fuera |

@@ -98,6 +98,7 @@ describe("a file of the server", () => {
   it("is opened, changed and saved there", async () => {
     await app.click(/^LEEME\.md/);
     await eventually("its text", async () => (await editor()).includes("# Tienda"));
+    await app.click("Código");
     await app.eval(() => { const one = document.querySelector<HTMLElement>(".cm-content")!; one.focus(); document.execCommand("insertText", false, "Hola. "); });
     await app.until("it is not saved", () => document.querySelector(".file-tab.dirty") !== null);
     await saveKey();

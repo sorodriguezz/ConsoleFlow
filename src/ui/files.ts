@@ -4,12 +4,12 @@ import { errorText, ipc } from "../lib/ipc";
 import { isWindows } from "../lib/platform";
 import { readFar } from "../lib/remote";
 import { fileError, openInEditor, within } from "../state/editor";
-import { forget, remember, useGiven } from "../state/given";
+import { forget, markOf, present, remember, send, useGiven } from "../state/given";
 import { hasAgents } from "../state/installed";
 import { agentOf } from "../state/plans";
 import { upload } from "../state/remotes";
 import { activePane, activeProject, focusPane, openDialog, type Pane, projectOf, toast, useWorkspace, visiblePanes } from "../state/workspace";
-import { type Given, numbersOf, pieceOf } from "../term/message";
+import { chipsIn, follow, type Given, pieceOf } from "../term/message";
 import { terms } from "../term/term";
 
 export const showInFolder = {
@@ -56,6 +56,10 @@ export function agentPane(): Pane | undefined {
 
 /** Typed where that program is writing, as it reads a path, and never sent. */
 export async function insertPaths(pane: Pane, paths: string[]): Promise<boolean> {
+  if (!running(pane)) {
+    toast(t("Esa terminal no está en marcha. Iníciala y vuelve a soltarlo.", "That terminal is not running. Start it and drop it again."));
+    return false;
+  }
   try {
     const text = await ipc.quotePaths(agentOf(pane) ? "agent" : pane.remote ? "sh" : pane.profile.program, paths);
     if (!terms.get(pane.id)?.draft(`${text} `)) throw new Error();
@@ -77,27 +81,71 @@ const asTyped = (pane: Pane, all: Attachment[]): Promise<Given[]> => {
   const how = agentOf(pane) ? "agent" : pane.profile.program;
   return Promise.all(all.map(async (one) => ({ typed: one.path && (await ipc.quotePaths(how, [one.path]).catch(() => null)), kind: one.kind })));
 };
-/** Tells the number that each of them has in the message, now and when it changes, until it is told to stop. */
-export function watchNumbers(id: string, all: Attachment[], tell: (numbers: (string | null)[]) => void): () => void {
+/** Being taken out with the arrows: until the cursor is back it is not over. */
+const busy = new Set<string>();
+const looking = new Map<string, () => void>();
+/** The message just sent may still be on screen: what it has is not of the next one. */
+const leaving = new Map<string, { chips: string; until: number }>();
+/** Keeps what is known of what is in the message of that pane up to date, until it is told to stop. */
+export function watchGiven(id: string, all: Attachment[]): () => void {
   let timer: ReturnType<typeof setInterval> | undefined;
   let gone = false;
+  let look = () => {};
   const pane = useWorkspace.getState().panes[id];
   if (pane)
     void asTyped(pane, all).then((given) => {
-      let last = "";
-      const look = () => {
-        const term = terms.get(id);
-        const now = term ? numbersOf(term.drawn(), given) : [];
-        if (last !== (last = now.join())) tell(now);
-      };
       if (gone) return;
+      look = () => {
+        const term = terms.get(id);
+        if (!term || busy.has(id)) return;
+        const was = all.map(markOf);
+        const screen = term.drawn();
+        const old = leaving.get(id);
+        if (old && Date.now() < old.until && chipsIn(screen) === old.chips) return;
+        leaving.delete(id);
+        const now = follow(screen, given, was);
+        if (JSON.stringify(now) !== JSON.stringify(was)) useGiven.setState(({ marks }) => ({ marks: { ...marks, ...Object.fromEntries(all.map((one, i) => [one.id, now[i]])) } }));
+      };
+      looking.set(id, look);
       look();
-      timer = setInterval(look, 400);
+      timer = setInterval(look, 250);
     });
   return () => {
     gone = true;
     clearInterval(timer);
+    if (looking.get(id) === look) looking.delete(id);
   };
+}
+/** Intro: a last look, while the message is still there. */
+export function sendGiven(id: string) {
+  looking.get(id)?.();
+  const term = terms.get(id);
+  const chips = term && useGiven.getState().by[id] ? chipsIn(term.drawn()) : "";
+  if (chips) leaving.set(id, { chips, until: Date.now() + 1500 });
+  send(id);
+}
+/** The picture that a `[Image #2]` already sent stands for. `which` tells, from the last, among several with that number. */
+export function sentPicture(id: string, number: string, which: () => number | null): Attachment | null {
+  const alike = (useGiven.getState().sent[id] ?? []).filter((one) => one.number === number);
+  if (alike.length < 2) return alike[0]?.file ?? null;
+  const at = which();
+  return at === null ? null : (alike[alike.length - 1 - at]?.file ?? null);
+}
+let over = 0;
+/** Seen in large by the pointer, or no longer. */
+export function peekAt(file: Attachment | null, x = 0, y = 0) {
+  const turn = ++over;
+  const { peek } = useGiven.getState();
+  if (peek) {
+    URL.revokeObjectURL(peek.url);
+    useGiven.setState({ peek: null });
+  }
+  // Opened, there is something over the terminal, which may still say that the pointer is there.
+  const covered = () => useWorkspace.getState().dialog !== null;
+  if (!file || file.problem || covered()) return;
+  void ipc.attachThumbnail(file.id, 960).then((data) => {
+    if (turn === over && !covered()) useGiven.setState({ peek: { file, url: URL.createObjectURL(new Blob([data], { type: "image/png" })), left: x, bottom: window.innerHeight - y + 14 } });
+  }, () => {});
 }
 let taking = Promise.resolve();
 /** Out of the message again, with what stands for it there. One at a time: each looks at where the others are. */
@@ -105,11 +153,12 @@ export const takeBack = (id: string, file: Attachment) => (taking = taking.then(
 async function take(id: string, file: Attachment) {
   const pane = useWorkspace.getState().panes[id];
   const term = terms.get(id);
-  const all = useGiven.getState().by[id] ?? [];
+  const all = present(id);
   if (!pane || !term || !all.includes(file)) return;
   term.focus();
   const given = await asTyped(pane, all);
-  const done = await term.erase((screen) => pieceOf(screen, given, all.indexOf(file)));
+  busy.add(id);
+  const done = await term.erase((screen) => pieceOf(screen, given, all.indexOf(file))).finally(() => busy.delete(id));
   forget(id, file.id);
   if (done === "stuck") toast(t("No se pudo quitar del mensaje. Bórralo ahí.", "It could not be taken out of the message. Delete it there."));
 }

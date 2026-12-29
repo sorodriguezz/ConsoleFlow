@@ -5,7 +5,7 @@ import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from
 import { forEachDiagnostic, setDiagnosticsEffect } from "@codemirror/lint";
 import { Compartment, EditorSelection, EditorState, type Extension, type StateEffect, type TransactionSpec, type Text } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
-import { tags } from "@lezer/highlight";
+import { highlightTree, tags } from "@lezer/highlight";
 import { t } from "../lib/i18n";
 import { bodies, fileOf, markDirty, saveFile, textOf, useEditor } from "../state/editor";
 import { type Entry, openMenu, paste } from "./Menu";
@@ -152,7 +152,7 @@ function make(id: string, whole: string): EditorState {
       if (endOf(next) !== end || next.length + mark.length !== text.length) {
         const again = make(id, text);
         states.set(id, again);
-        if (shown === id) view?.setState(again);
+        if (shown === id) view?.setState(again), tell(again);
         void speak(id);
         return markDirty(id, false);
       }
@@ -264,6 +264,21 @@ export function go(line: number | null) {
   }
   view.focus();
   useEditor.setState({ jump: null });
+}
+/** The colours of the editor in a piece of code outside it. */
+export async function paintCode(code: HTMLElement, name: string) {
+  const text = code.textContent ?? "";
+  if (text.length > 100_000) return;
+  const support = await LanguageDescription.matchLanguageName(languages, name, true)?.load().catch(() => undefined);
+  if (!support || code.textContent !== text) return;
+  const parts: (Node | string)[] = [];
+  let at = 0;
+  highlightTree(support.language.parser.parse(text), colors, (from, to, className) => {
+    if (from > at) parts.push(text.slice(at, from));
+    parts.push(Object.assign(document.createElement("span"), { className, textContent: text.slice(from, to) }));
+    at = to;
+  });
+  code.replaceChildren(...parts, text.slice(at));
 }
 export const find = () => view && openSearchPanel(view);
 /** What is chosen, with the lines it takes; or nothing. */

@@ -40,3 +40,52 @@ export function readNotification(code: 9 | 777, data: string): string | null {
   const clean = text.replace(/\p{C}/gu, " ").replace(/\s+/g, " ").trim().slice(0, 160);
   return clean || null;
 }
+
+/** What a program leaves in the clipboard (OSC 52), as `vim`, `tmux` or something over SSH do. One that asks for what is
+ *  in it gets no answer: it may be a password. */
+export function readClipboard(data: string): string | null {
+  const at = data.indexOf(";");
+  const body = data.slice(at + 1);
+  if (at < 0 || !body || body === "?" || body.length > 1_400_000) return null;
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(atob(body), (c) => c.charCodeAt(0))) || null;
+  } catch {
+    return null;
+  }
+}
+
+/** How far a program says it is. `value` is null when it does not know. */
+export interface Progress {
+  state: "going" | "failed" | "paused";
+  value: number | null;
+}
+/** The progress in an OSC 9;4: `null` when it is over, `undefined` when it is something else. */
+export function readProgress(data: string): Progress | null | undefined {
+  const match = /^4;([0-4])(?:;(\d{1,3})?)?$/.exec(data);
+  if (!match) return undefined;
+  const value = match[2] ? Math.min(100, Number(match[2])) : null;
+  return ([null, { state: "going", value: value ?? 0 }, { state: "failed", value }, { state: "going", value: null }, { state: "paused", value }] as const)[Number(match[1])];
+}
+
+/** A notification as kitty has them (OSC 99), which may come in pieces. `pieces` keeps them until the last one. */
+export function readPieces(pieces: Map<string, string>, data: string): string | null {
+  const at = data.indexOf(";");
+  if (at < 0) return null;
+  const about = Object.fromEntries(data.slice(0, at).split(":").map((one) => [one.slice(0, 1), one.slice(2)]));
+  if (about.p && about.p !== "title" && about.p !== "body") return null;
+  let text = data.slice(at + 1);
+  if (about.e === "1") {
+    try {
+      text = new TextDecoder().decode(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)));
+    } catch {
+      return null;
+    }
+  }
+  const id = about.i ?? "";
+  const before = pieces.get(id) ?? "";
+  const whole = (before + (before && about.p === "body" ? ": " : "") + text).slice(0, 2000);
+  pieces.delete(id);
+  if (about.d !== "0") return readNotification(777, `notify;${whole}`);
+  if (pieces.size < 20) pieces.set(id, whole);
+  return null;
+}

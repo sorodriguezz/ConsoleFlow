@@ -3,14 +3,14 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { isMac } from "../lib/platform";
-import { needsAnswer, useNotices } from "../state/attention";
+import { needsAnswer, useBells, useNotices } from "../state/attention";
 import { type Tab, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
 import { closeTab, moveTab, openTab, paneTitle, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
-import { IconButton, Mark } from "./bits";
+import { IconButton, Mark, ProgressBar } from "./bits";
 import { PaneMark } from "./Marks";
 import { menuBelow, openMenu } from "./Menu";
 import { profileEntries } from "./entries";
@@ -21,14 +21,16 @@ export const useTerm = (id: string) => {
 };
 
 /** What a tab's sessions are up to, in one mark: what waits for the user goes first. */
-function useTabState(tab: Tab): { state: "asks" | "failed" | "working" | "idle"; label: string } {
+function useTabState(tab: Tab): { state: "asks" | "failed" | "working" | "rang" | "idle"; label: string } {
   const ids = panesOf(tab.root);
   const asks = useNotices((s) => s.all.some((n) => n.state === "open" && needsAnswer(n) && ids.includes(n.sessionId)));
   const failed = useNotices((s) => s.all.some((n) => n.state === "open" && n.kind === "failed" && ids.includes(n.sessionId)));
   const working = useWorkspace((s) => ids.some((id) => workingSince(s, id) !== null));
+  const rang = useBells((s) => ids.some((id) => s[id]?.unseen));
   if (asks) return { state: "asks", label: t("espera tu respuesta", "waiting for you") };
   if (failed) return { state: "failed", label: t("algo falló", "something failed") };
   if (working) return { state: "working", label: t("trabajando", "working") };
+  if (rang) return { state: "rang", label: t("sonó", "it rang") };
   return { state: "idle", label: "" };
 }
 
@@ -87,6 +89,7 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
       }}
     >
       {active && <Mark group="tabs" />}
+      {view.progress && <ProgressBar progress={view.progress} />}
       <button
         type="button"
         role="tab"
@@ -120,7 +123,7 @@ export function TopBar() {
   const row = useRef<HTMLDivElement>(null);
   useGlide(row, ":scope > .tab, :scope > .icon", tabs.map((one) => one.id).join());
   const notices = useNotices((s) => s.all);
-  const inspectorTab = useWorkspace((s) => s.inspectorTab);
+  const showing = useWorkspace((s) => s.noticesOpen);
   const { sidebar, inspector } = useSettings((s) => s.settings);
   const open = notices.filter((n) => n.state === "open");
   const asks = open.filter(needsAnswer).length;
@@ -157,8 +160,8 @@ export function TopBar() {
       <IconButton
         label={asks > 0 ? t(`Avisos: ${asks} por responder`, `Notices: ${asks} to answer`) : t("Avisos", "Notices")}
         shortcut={keyFor("attention.show")}
-        active={inspector && inspectorTab === "notices"}
-        className={asks > 0 ? "asks" : ""}
+        active={showing}
+        className={`bell ${asks > 0 ? "asks" : ""}`}
         onClick={() => perform("attention.show")}
       >
         <Bell size={16} />

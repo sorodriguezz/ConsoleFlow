@@ -485,6 +485,46 @@ pub fn rename(root: &Path, from: &str, to: &str) -> Result<(), String> {
     std::fs::rename(from, to).map_err(told)
 }
 
+/// A page of the project, for the browser: nothing else is opened with whatever the system has for it.
+pub fn page(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let real = inside(root, path)?;
+    let name = real.extension().map(|one| one.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !real.is_file() || !matches!(name.as_str(), "html" | "htm" | "xhtml") {
+        return Err("NOT_TEXT".into());
+    }
+    Ok(real)
+}
+
+/// To the trash of this computer, from where it can come back. A server has none.
+pub fn remove(root: &Path, path: &str) -> Result<(), String> {
+    if let Some(far) = crate::far::at(root) {
+        return far.remove(path);
+    }
+    let path = itself(root, path)?;
+    path.symlink_metadata().map_err(told)?;
+    discard(&path)
+}
+
+/// Without asking the Finder, which would want a permission of its own.
+#[cfg(not(any(test, feature = "test-bridge")))]
+pub fn discard(path: &Path) -> Result<(), String> {
+    #[allow(unused_mut)]
+    let mut bin = trash::TrashContext::default();
+    #[cfg(target_os = "macos")]
+    trash::macos::TrashContextExtMacos::set_delete_method(&mut bin, trash::macos::DeleteMethod::NsFileManager);
+    bin.delete(path).map_err(|_| "NO_TRASH".into())
+}
+/// The suites do not fill the trash of whoever runs them.
+#[cfg(any(test, feature = "test-bridge"))]
+pub fn discard(path: &Path) -> Result<(), String> {
+    let gone = if path.symlink_metadata().map_err(told)?.is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
+    };
+    gone.map_err(told)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,9 +616,31 @@ mod tests {
             assert_eq!(save(root, path, "x", None).unwrap_err(), "OUTSIDE", "{path}");
             assert_eq!(create(root, path, false).unwrap_err(), "OUTSIDE", "{path}");
             assert_eq!(rename(root, "README.md", path).unwrap_err(), "OUTSIDE", "{path}");
+            assert_eq!(remove(root, path).unwrap_err(), "OUTSIDE", "{path}");
         }
         assert_eq!(rename(root, ".git", "git").unwrap_err(), "OUTSIDE");
         assert_eq!(create(root, "", true).unwrap_err(), "OUTSIDE");
+        for path in ["", ".", ".git", "src/.."] {
+            assert_eq!(remove(root, path).unwrap_err(), "OUTSIDE", "{path}");
+        }
+    }
+
+    #[test]
+    fn a_file_or_a_whole_folder_goes_and_a_link_goes_alone() {
+        let (dir, other) = (project(), Folder::new());
+        let root = dir.path();
+        create(root, "docs/guide/one.md", false).unwrap();
+        std::fs::write(other.path().join("mine"), "x").unwrap();
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(other.path(), root.join("docs/out")).unwrap();
+            assert_eq!(remove(root, "docs/out/mine").unwrap_err(), "OUTSIDE");
+        }
+        remove(root, "README.md").unwrap();
+        remove(root, "docs").unwrap();
+        assert!(!root.join("README.md").exists() && !root.join("docs").exists());
+        assert!(other.path().join("mine").exists(), "what a link points to stays");
+        assert_eq!(remove(root, "docs").unwrap_err(), "GONE");
     }
 
     #[cfg(unix)]
@@ -635,6 +697,20 @@ mod tests {
         mode(0o444);
         assert!(read(root, "src/b.ts", None).unwrap().unwrap().read_only);
         assert_eq!(save(root, "src/b.ts", "3", Some(&next)).unwrap_err(), "DENIED");
+    }
+
+    #[test]
+    fn only_a_page_goes_to_the_browser() {
+        let dir = project();
+        std::fs::write(dir.path().join("a.html"), "x").unwrap();
+        assert!(page(dir.path(), "a.html").is_ok());
+        assert!(page(dir.path(), "README.md").is_err());
+        assert!(page(dir.path(), "../a.html").is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/bin/sh", dir.path().join("b.html")).unwrap();
+            assert!(page(dir.path(), "b.html").is_err());
+        }
     }
 
     #[test]

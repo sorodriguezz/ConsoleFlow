@@ -3,10 +3,12 @@ import type { Plan } from "../lib/contracts";
 import { until } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { agentIn, limitName, tightest } from "../lib/usage";
+import { agentIn, leftOf, levelOf, limitName, tightest } from "../lib/usage";
 import { terms } from "../term/term";
+import { roomier, useAccountFrom } from "./accounts";
 import { METERED } from "./installed";
 import { settings, useSettings } from "./settings";
+import { accountsOf, currentOf, hasMany, nameOf } from "./whose";
 import { openDialog, type Pane, toast, useWorkspace } from "./workspace";
 
 const FRESH = 5 * 60_000;
@@ -24,12 +26,12 @@ export async function readPlans(ids: string[] | null = null) {
     const found = await ipc.plansRead(ids);
     const before = settings().plans;
     const next = found.map((plan) => {
-      const old = before.find((one) => one.id === plan.id);
+      const old = before.find((one) => same(one, plan));
       return plan.problem === "failed" && old?.limits.length ? { ...old, problem: plan.problem, detail: plan.detail } : plan;
     });
     warn(before, next);
-    const rest = ids ? before.filter((one) => !next.some((plan) => plan.id === one.id)) : [];
-    useSettings.getState().set("plans", [...rest, ...next].sort((a, b) => METERED.indexOf(a.id) - METERED.indexOf(b.id)));
+    const rest = ids ? before.filter((one) => !next.some((plan) => same(plan, one))) : [];
+    useSettings.getState().set("plans", [...rest, ...next].sort((a, b) => METERED.indexOf(a.id) - METERED.indexOf(b.id) || order(a) - order(b)));
   } catch (error) {
     usePlans.setState({ problem: String(error) });
   } finally {
@@ -37,15 +39,24 @@ export async function readPlans(ids: string[] | null = null) {
   }
 }
 
+const same = (a: Plan, b: Plan) => a.id === b.id && a.account === b.account;
+const order = (plan: Plan) => accountsOf(plan.id).findIndex((one) => one.id === plan.account);
+
 /** Once, when a window gets close to its end. */
 function warn(before: Plan[], now: Plan[]) {
   for (const plan of now) {
     const limit = tightest(plan);
-    if (!limit || limit.used < 90) continue;
-    const old = before.find((one) => one.id === plan.id)?.limits.find((one) => one.kind === limit.kind && one.scope === limit.scope);
-    if (old && old.used >= 90 && old.resetsAt === limit.resetsAt) continue;
+    if (!limit || levelOf(limit.used) !== "bad") continue;
+    const old = before.find((one) => same(one, plan))?.limits.find((one) => one.kind === limit.kind && one.scope === limit.scope);
+    if (old && levelOf(old.used) === "bad" && old.resetsAt === limit.resetsAt) continue;
     const again = limit.resetsAt ? t(` Se renueva en ${until(limit.resetsAt - Date.now())}.`, ` It renews in ${until(limit.resetsAt - Date.now())}.`) : "";
-    toast(`${plan.name} · ${limitName(limit)}: ${Math.floor(limit.used)} %.${again}`, { label: t("Ver", "See"), run: () => openDialog({ type: "usage" }) });
+    const whose = hasMany(plan.id) ? ` · ${nameOf(plan.id, plan.account)}` : "";
+    // With another account that has room, going on with it is what is wanted.
+    const other = plan.account === currentOf(plan.id) ? roomier(plan.id, plan.account, limit.used, { ...settings(), plans: now }) : null;
+    toast(
+      `${plan.name}${whose} · ${limitName(limit)}: ${t(`queda ${Math.round(leftOf(limit.used))} %`, `${Math.round(leftOf(limit.used))}% left`)}.${again}`,
+      other !== null ? { label: t(`Usar ${nameOf(plan.id, other)}`, `Use ${nameOf(plan.id, other)}`), run: () => useAccountFrom(plan.id, other) } : { label: t("Ver", "See"), run: () => openDialog({ type: "usage" }) },
+    );
   }
 }
 

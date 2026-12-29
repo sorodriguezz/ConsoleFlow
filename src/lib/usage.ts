@@ -78,7 +78,10 @@ export function modelName(id: string): string {
 export const byUse = (plan: Plan, now = Date.now()): PlanLimit[] =>
   plan.limits.map((limit) => (limit.resetsAt !== null && limit.resetsAt <= now ? { ...limit, used: 0, resetsAt: null } : limit)).sort((a, b) => b.used - a.used);
 export const tightest = (plan: Plan, now = Date.now()): PlanLimit | null => byUse(plan, now)[0] ?? null;
-export const levelOf = (used: number) => (used >= 90 ? "bad" : used >= 75 ? "warn" : "calm");
+/** How much is left of a limit, which is what is shown everywhere. */
+export const leftOf = (used: number) => Math.min(100, Math.max(0, 100 - used));
+/** Yellow with 25 left and red with 10, by the number that is read: 25.4 is seen as 25. */
+export const levelOf = (used: number) => (Math.round(leftOf(used)) <= 10 ? "bad" : Math.round(leftOf(used)) <= 25 ? "warn" : "calm");
 export function limitName({ kind, scope, minutes }: PlanLimit): string {
   const span =
     kind === "session"

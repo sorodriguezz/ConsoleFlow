@@ -1,6 +1,6 @@
 [package]
 name = "consoleflow"
-version = "0.1.6"
+version = "0.1.7"
 description = "ConsoleFlow — a terminal for people who work with agents"
 edition = "2021"
 license = "MIT"
@@ -61,12 +61,14 @@ ignore = "0.4"
 portable-pty = "0.9"
 sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 # Dimensions and thumbnails, with limits on what is decoded.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico", "tiff"] }
 zip = { version = "8", default-features = false, features = ["deflate-flate2"] }
 quick-xml = "0.41"
 similar = "2"
 memchr = "2"
 sys-locale = "0.3"
+# What is deleted in Files goes to the trash of the system.
+trash = { version = "5", default-features = false, features = ["coinit_apartmentthreaded"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

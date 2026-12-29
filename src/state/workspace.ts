@@ -4,9 +4,10 @@ import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName, platform } from "../lib/platform";
 import { addressOf, type Remote, sshArgs, wrongWith } from "../lib/remote";
-import { type Block, closeTerm, terms, termOf, type Typed } from "../term/term";
+import { type Block, closeTerm, type Held, terms, termOf, type Typed } from "../term/term";
 import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, resize, split, type Tab } from "./layout";
 import { flushSettings, settings, useSettings } from "./settings";
+import { accountOf, accountsNow } from "./whose";
 
 export interface Pane {
   id: string;
@@ -20,10 +21,12 @@ export interface Pane {
   /** The other computer it is connected to: its saved connection, if it has one, and its address. `cwd` and the project
    *  are then the ones it was opened from, where the next terminal opens. */
   remote?: { id: string | null; at: string; /** It takes files there or brings them, and ends. */ copy?: boolean; /** The terminal whose connection it goes through. */ via?: string };
+  /** The account of each agent there, when it is not the main one. It does not change while the terminal is open. */
+  accounts?: Record<string, string>;
   /** What an agent was started with. Not kept: a restored agent starts empty. */
   task?: string;
 }
-export type InspectorTab = "files" | "changes" | "notices";
+export type InspectorTab = "files" | "changes";
 export type Dialog =
   | { type: "palette"; query?: string }
   | { type: "settings"; section?: string }
@@ -33,6 +36,7 @@ export type Dialog =
   /** Where a name is used, to go to one of them. */
   | { type: "uses"; name: string; places: { id: string; path: string; line: number; text: string; go: () => void }[] }
   | { type: "agent"; root?: string }
+  | { type: "account"; agent: string }
   | { type: "about" }
   | { type: "usage" }
   | { type: "layouts" }
@@ -67,6 +71,8 @@ interface Store {
   closed: Closed[];
   focusMode: boolean;
   inspectorTab: InspectorTab;
+  /** What is waiting, under the bell. */
+  noticesOpen: boolean;
   /** What is looked for in the files: their names, or what is written in them. */
   looksFor: "names" | "text";
   dialog: Dialog | null;
@@ -114,6 +120,7 @@ export const useWorkspace = create<Store>(() => ({
   closed: [],
   focusMode: false,
   inspectorTab: "files",
+  noticesOpen: false,
   looksFor: "names",
   dialog: null,
   toasts: [],
@@ -206,14 +213,15 @@ interface Opening {
   task?: string;
   title?: string | null;
   remote?: Pane["remote"];
+  accounts?: Record<string, string>;
 }
-async function newPane({ cwd, profile, agent = null, task, title = null, remote }: Opening): Promise<Pane> {
+async function newPane({ cwd, profile, agent = null, task, title = null, remote, accounts = accountsNow() }: Opening): Promise<Pane> {
   const chosen = profile ?? defaultProfile();
   const from = activePane();
   const where = cwd ?? (chosen.cwd || (from && terms.get(from.id)?.snapshot().cwd) || from?.cwd || platform.home);
   const project = await learnProject(where);
   const { name, program, args, env } = chosen;
-  return { id: crypto.randomUUID(), profile: { name, program, args, env }, cwd: where, projectId: project.id, agent, title, task, remote };
+  return { id: crypto.randomUUID(), profile: { name, program, args, env }, cwd: where, projectId: project.id, agent, title, task, remote, accounts: remote ? undefined : accounts };
 }
 export async function openTab(opening: Opening = {}): Promise<string> {
   const pane = await newPane(opening);
@@ -260,7 +268,7 @@ const LAST = "last";
 const RESUME: Record<string, (pane: Pane) => string[]> = {
   claude: ({ conversation }) => ["--resume", conversation as string],
   // With two in the same folder, the last one is of only one of them: it asks which.
-  codex: (pane) => (Object.values(get().panes).filter((one) => one.agent === "codex" && one.cwd === pane.cwd).length > 1 ? ["resume"] : ["resume", "--last"]),
+  codex: (pane) => (Object.values(get().panes).filter((one) => one.agent === "codex" && one.cwd === pane.cwd && accountOf(one, "codex") === accountOf(pane, "codex")).length > 1 ? ["resume"] : ["resume", "--last"]),
   opencode: () => ["--continue"],
   agy: () => ["--continue"],
   gemini: () => ["--resume", "latest"],
@@ -283,8 +291,10 @@ export function launch(pane: Pane, fresh = true, resume = false) {
   // Claude Code will say its name with the first message; the others have one from now on.
   if (pane.agent && !again) noteConversation(pane.id, pane.agent in RESUME && pane.agent !== "claude" ? LAST : undefined);
   const { program, args, env } = pane.profile;
+  // One that was taken away since is not looked for.
+  const accounts = Object.fromEntries(Object.keys(pane.accounts ?? {}).map((agent) => [agent, accountOf(pane, agent)]).filter(([, id]) => id));
   void refreshGit(pane.id, pane.cwd);
-  void term.start({ program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent, remote: pane.remote !== undefined, via: pane.remote?.via }, fresh);
+  void term.start({ accounts, program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent, remote: pane.remote !== undefined, via: pane.remote?.via }, fresh);
 }
 
 /** What the terminal tells, taken to where it matters. Set once by the parts that listen. */
@@ -306,10 +316,18 @@ export const listeners = {
   /** Somebody went to a terminal: it has to be in sight. */
   shown: () => {},
   open: (_pane: Pane, _text: string) => {},
+  picture: (_pane: Pane, _number: string, _which: () => number | null): Attachment | null => null,
+  held: (_pane: Pane, _event: PointerEvent, _what: Held) => {},
+  peek: (_file: Attachment | null, _x?: number, _y?: number) => {},
+  view: (_file: Attachment) => {},
   /** Something may have changed on the server of that connection. */
   look: async (_pane: Pane): Promise<void> => {},
   /** These terminals are about to be closed: false when what is not saved made somebody stay. */
   closing: async (_ids: string[]): Promise<boolean> => true,
+  /** Something was printed in it. */
+  printed: (_pane: Pane) => {},
+  /** What the terminals show has to be on disk now. */
+  keeping: async (): Promise<void> => {},
   /** False when what is not saved made somebody stay. */
   leaving: async (): Promise<boolean> => true,
 };
@@ -321,13 +339,18 @@ function wire(id: string) {
   };
   termOf(id).on({
     cwd: (path) => void moved(id, path),
-    command: when((one, block: Block) => listeners.command(one, block)),
+    command: when((one, block: Block) => {
+      // `cd project && claude`: it is there, and it will not be back at its prompt to say so for a long time.
+      if (!one.remote) setTimeout(() => void findFolders([id]), 1200);
+      listeners.command(one, block);
+    }),
     finished: when((one, block: Block) => {
       void refreshGit(one.id);
       listeners.finished(one, block);
     }),
     notification: when((one, text: string) => listeners.notification(one, text)),
     bell: when((one) => listeners.bell(one)),
+    printed: when((one) => listeners.printed(one)),
     working: (since) =>
       set((s) => {
         const { [id]: _was, ...observed } = s.observed;
@@ -352,6 +375,17 @@ function wire(id: string) {
     files: when((one, files: File[]) => listeners.files(one, files)),
     input: when((one, data: string) => listeners.input(one, data)),
     open: when((one, text: string) => listeners.open(one, text)),
+    picture: (number, which) => {
+      const one = pane();
+      return one ? listeners.picture(one, number, which) : null;
+    },
+    peek: (file, x, y) => listeners.peek(file, x, y),
+    view: (file) => listeners.view(file),
+    held: when((one, event: PointerEvent, what: Held) => listeners.held(one, event, what)),
+    clip: async (text) => {
+      const done = await navigator.clipboard.writeText(text).then(() => true, () => ipc.clipboardWrite(text));
+      if (done) toast(t("Un programa copió texto al portapapeles.", "A program copied text to the clipboard."), undefined, 1800);
+    },
     // Said often, so it does not stay for long.
     copied: (done) => (done ? toast(t("Copiado.", "Copied."), undefined, 1800) : toast(t("No se pudo copiar.", "It could not be copied."))),
     confirmPaste: (text) =>
@@ -376,6 +410,17 @@ async function moved(id: string, path: string) {
   if (get().panes[id]?.cwd !== path) return;
   change({ projectId });
   settle();
+}
+/** Where the shells that are busy really are. At their prompt they say it themselves. */
+export async function findFolders(ids = Object.keys(get().panes)) {
+  const known = ids.flatMap((id) => {
+    const view = terms.get(id)?.snapshot();
+    const pane = get().panes[id];
+    return pane && !pane.remote && !pane.agent && view?.phase === "running" && view.busy ? [[id, view.cwd || pane.cwd]] : [];
+  });
+  if (known.length === 0) return;
+  const found = await ipc.termFolders(Object.fromEntries(known)).catch(() => ({}));
+  for (const [id, path] of Object.entries(found)) if (terms.get(id)?.snapshot().busy) terms.get(id)?.wentTo(path);
 }
 const asking = new Map<string, number>();
 /** The end of `cd` asks about the folder that was left while the new one is being asked about: only the last question counts. */
@@ -605,9 +650,9 @@ function readSaved(raw: unknown): Saved | null {
   return { version: 1, tabs, panes: panes.filter((pane) => used.has(pane.id)), active: tabs.some((tab) => tab.id === saved.active) ? String(saved.active) : tabs[0].id };
 }
 
-/** Puts the panes back with new shells in their folders. Nothing that ran before is run again; an agent
+/** Puts the panes back with new shells in their folders, under what they showed. Nothing that ran before is run again; an agent
  *  is left waiting for the user to start it. */
-function bringBack(saved: Saved) {
+function bringBack(saved: Saved, past?: Map<string, [string, number]>) {
   set((s) => ({
     tabs: [...s.tabs, ...saved.tabs],
     active: saved.active,
@@ -615,6 +660,8 @@ function bringBack(saved: Saved) {
   }));
   renewRemotes();
   for (const pane of saved.panes) {
+    const showed = past?.get(pane.id);
+    if (showed) termOf(pane.id).recall(...showed);
     // Nor is another computer called without being asked to.
     if (pane.agent || pane.remote) {
       wire(pane.id);
@@ -673,10 +720,10 @@ export async function saveLayoutAs() {
   set((s) => ({ layouts: [...s.layouts, [id, name.trim(), body]] }));
 }
 
-export async function startWorkspace(layouts: [string, string, unknown][]) {
+export async function startWorkspace(layouts: [string, string, unknown][], past?: Map<string, [string, number]>) {
   const saved = readSaved(layouts.find(([id]) => id === "current")?.[2] ?? null);
   set({ layouts: layouts.filter(([id]) => id !== "current") });
-  if (saved) bringBack(saved);
+  if (saved) bringBack(saved, past);
   else await openTab({ cwd: platform.home });
   set({ ready: true });
   followAccent();
@@ -691,11 +738,16 @@ export async function readyToLeave(title: string, action: string, after = ""): P
     const body = [t(`Se detendrá: ${running}.`, `This will stop: ${running}.`), after].filter(Boolean).join(" ");
     if (!(await confirm({ title, body, action, danger: true }))) return false;
   }
-  await Promise.all([saveNow(), flushSettings()]).catch(() => {});
+  await findFolders();
+  await Promise.all([saveNow(), flushSettings(), listeners.keeping()]).catch(() => {});
   return true;
 }
 export async function requestQuit() {
-  if (await readyToLeave(t("¿Salir de ConsoleFlow?", "Quit ConsoleFlow?"), t("Salir y detener", "Quit and stop"))) await ipc.quit();
+  if (await readyToLeave(t("¿Salir de ConsoleFlow?", "Quit ConsoleFlow?"), t("Salir y detener", "Quit and stop"))) {
+    // The shells end now, one by one: that is not somebody closing them, and what was saved stays as it was.
+    set({ ready: false });
+    await ipc.quit();
+  }
 }
 
 /** The window goes; what runs in it stays, and is there on coming back. Nothing is asked: nothing is lost. */
@@ -706,8 +758,9 @@ export async function closeWindow() {
     useSettings.getState().set("backgroundTold", true);
     void ipc.notifyNative("background", t("ConsoleFlow sigue abierto", "ConsoleFlow is still open"), t("Lo que corre en sus terminales continúa. Vuelve desde su icono, junto al reloj.", "What runs in its terminals goes on. Come back from its icon, beside the clock."), false).catch(() => {});
   }
+  await findFolders();
   // As when leaving: the computer may be turned off before anybody comes back.
-  await Promise.all([saveNow(), flushSettings()]).catch(() => {});
+  await Promise.all([saveNow(), flushSettings(), listeners.keeping()]).catch(() => {});
   await ipc.windowHide();
 }
 

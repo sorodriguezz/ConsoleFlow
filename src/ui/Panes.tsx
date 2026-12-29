@@ -5,16 +5,18 @@ import { leaving, usePaneMotion } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { clock, count, duration } from "../lib/format";
-import { shortPath } from "../lib/platform";
-import { needsAnswer, useNotices } from "../state/attention";
+import { isWindows, shortPath } from "../lib/platform";
+import { needsAnswer, useBells, useNotices } from "../state/attention";
 import { type Node, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
-import { useSettings } from "../state/settings";
+import { AccountChip } from "./Accounts";
+import { useDragged } from "./drag";
+import { settings, useSettings } from "../state/settings";
 import { together, toggleTogether, useTogether } from "../state/together";
 import { canResume, activeTab, closePane, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
 import { type Block, termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
-import { Button, Divider, IconButton } from "./bits";
+import { Button, Divider, IconButton, ProgressBar } from "./bits";
 import { attachPaths, canTell, openFile, showInFolder, tellAgent } from "./files";
 import { Given } from "./Given";
 import { editCommand } from "./Commands";
@@ -135,6 +137,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         )}
         {!pane.agent && !pane.remote && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
         <span className="spacer" />
+        <AccountChip pane={pane} />
         {shared && <Together onStop={toggleTogether} />}
         <span className="pane-tools">
           <IconButton label={t("Dividir a la derecha", "Split right")} shortcut={keyFor("pane.splitRight")} onClick={() => (focusPane(id, false), void splitPane("row"))}>
@@ -170,6 +173,8 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
             openMenu({ x: e.clientX, y: e.clientY }, terminalEntries(id));
           }}
         />
+        {view.progress && <ProgressBar progress={view.progress} />}
+        <Rang id={id} />
         {blocks && view.blocks.length > 0 && !view.alternate && !folded && <BlockIndex id={id} />}
         {!folded && !filtering && <Above id={id} />}
         {folded && <Folded id={id} />}
@@ -180,7 +185,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
             {t("Ir al final", "Jump to end")}
           </button>
         )}
-        {!many && !pane.agent && view.phase === "running" && view.integrated && view.blocks.length === 0 && !view.busy && !view.alternate && <Hint />}
+        {!many && !pane.agent && view.phase === "running" && view.integrated && !view.recalled && view.blocks.length === 0 && !view.busy && !view.alternate && <Hint />}
         <Drop id={id} />
       </div>
       <Given id={id} />
@@ -221,6 +226,12 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
 }
 
 const SAID: Record<string, () => string> = { "⌘": () => "Cmd", "⇧": () => t("Mayús", "Shift"), "⌥": () => t("Opción", "Option"), "⌃": () => "Ctrl" };
+
+/** Its program rang. */
+function Rang({ id }: { id: string }) {
+  const times = useBells((s) => s[id]?.times ?? 0);
+  return times > 0 ? <div key={times} className="rang" aria-hidden="true" /> : null;
+}
 
 /** The one way to find all the others, said low and with the keys by their name. It goes with the first command. */
 function Hint() {
@@ -315,7 +326,7 @@ function terminalEntries(id: string): Entry[] {
     "-",
     { label: t("Dividir a la derecha", "Split right"), key: keyFor("pane.splitRight"), run: () => perform("pane.splitRight") },
     { label: t("Dividir hacia abajo", "Split down"), key: keyFor("pane.splitDown"), run: () => perform("pane.splitDown") },
-    { label: t("Limpiar", "Clear"), run: () => xterm.clear() },
+    { label: t("Limpiar", "Clear"), key: keyFor("terminal.clear"), run: () => perform("terminal.clear") },
     "-",
     { label: t("Filtrar la última salida…", "Filter the last output…"), run: () => perform("block.filter") },
     { label: t("Mis comandos…", "My commands…"), key: keyFor("command.saved"), run: () => perform("command.saved") },
@@ -558,29 +569,41 @@ function Find({ id }: { id: string }) {
 
 /** What is dropped goes in what is being written there, as it would in the program's own terminal. */
 function Drop({ id }: { id: string }) {
-  const [over, setOver] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
+  const [outside, setOver] = useState(false);
+  // From the list of files of the app itself.
+  const inside = useDragged((s) => s?.over === id);
+  const over = outside || inside;
   const agent = useWorkspace((s) => agentOf(s.panes[id]));
   const far = useWorkspace((s) => s.panes[id]?.remote !== undefined);
   useEffect(() => {
-    const inside = (position: { x: number; y: number }) => {
-      const area = box.current?.closest(".pane")?.getBoundingClientRect();
-      // The page is drawn at its own zoom and the system does not know.
-      const [x, y] = [position.x / window.devicePixelRatio, position.y / window.devicePixelRatio];
-      return area !== undefined && x >= area.left && y >= area.top && x < area.right && y < area.bottom;
+    const under = (position: { x: number; y: number }, inside = false) => {
+      // Called physical everywhere, only Windows gives it in pixels of the screen. The page has its own zoom, which the
+      // system does not know; on Windows it is already in `devicePixelRatio`.
+      const scale = isWindows() ? window.devicePixelRatio : settings().zoom;
+      const [x, y] = [position.x / scale, position.y / scale];
+      const on = [...document.querySelectorAll<HTMLElement>(".pane[data-pane]")].find((one) => {
+        const area = one.getBoundingClientRect();
+        return x >= area.left && y >= area.top && x < area.right && y < area.bottom;
+      });
+      // Beside the terminals (the list, the tabs, the editor) it is for the one that has the keyboard.
+      if (inside) return on?.dataset.pane === id;
+      return (on?.dataset.pane ?? activeTab(useWorkspace.getState())?.focused) === id;
     };
     const listening = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "leave") return setOver(false);
-      const here = inside(payload.position);
+      const here = under(payload.position);
       if (payload.type !== "drop") return setOver(here && !useWorkspace.getState().panes[id]?.remote?.copy);
       setOver(false);
       const pane = useWorkspace.getState().panes[id];
-      if (here && pane && payload.paths.length > 0) void attachPaths(pane, payload.paths);
+      if (!pane) return;
+      if (payload.paths.length > 0) return void (here && attachPaths(pane, payload.paths));
+      // Words, or an address from the browser: as in any terminal, they are written there.
+      if (under(payload.position, true)) void ipc.droppedText().then((text) => text && termOf(id).draft(text));
     });
     return () => void listening.then((stop) => stop());
   }, [id]);
   return (
-    <div ref={box} className={`drop ${over ? "on" : ""}`} aria-hidden={!over}>
+    <div className={`drop ${over ? "on" : ""}`} aria-hidden={!over}>
       {over && <div>{agent ? t("Suelta para adjuntar", "Drop to attach") : far ? t("Suelta para subirlo al servidor", "Drop to upload it to the server") : t("Suelta para escribir la ruta", "Drop to type the path")}</div>}
     </div>
   );

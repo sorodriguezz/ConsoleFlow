@@ -22,7 +22,7 @@ use crate::db::{Db, HistoryEntry, Project, Snippet, Suggestion};
 use crate::ledger::{self, UsageRow};
 use crate::net::Failure;
 use crate::term::{self, Terminals};
-use crate::{far, files, git, git_tool, lang, plans, prompt, secret_scan, shell_integration, shells};
+use crate::{accounts, far, files, git, git_tool, lang, plans, prompt, secret_scan, shell_integration, shells};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -201,6 +201,9 @@ pub struct OpenTerminal {
     /// `claude` and the like, when what runs is an agent and not a shell.
     #[serde(default)]
     pub agent: Option<String>,
+    /// Which account each agent uses there, for the ones that do not use the main one.
+    #[serde(default)]
+    pub accounts: HashMap<String, String>,
     /// A connection to another computer.
     #[serde(default)]
     pub remote: bool,
@@ -224,6 +227,7 @@ pub struct Opened {
 pub async fn term_open(
     terminals: State<'_, Arc<Terminals>>,
     hooks: State<'_, Arc<Hooks>>,
+    db: State<'_, Db>,
     spec: OpenTerminal,
     output: Channel<InvokeResponseBody>,
 ) -> Result<Opened> {
@@ -251,6 +255,10 @@ pub async fn term_open(
             launch.args.splice(0..0, ours);
         }
         None => {
+            // For who types the agent's name. A terminal opens even if one of them is gone.
+            for (agent, account) in &spec.accounts {
+                launch.env.extend(accounts::ready(&db, agent, account).unwrap_or_default());
+            }
             if let Some(ours) = shell_integration::prepare(&launch.program, &launch.args, &launch.env) {
                 integrated = true;
                 launch.program = ours.program;
@@ -260,6 +268,9 @@ pub async fn term_open(
         }
         Some(agent) => {
             launch.env.insert(0, ("PATH".into(), git_tool::reach(agents::login_path().await)));
+            if let Some(account) = spec.accounts.get(agent) {
+                launch.env.extend(accounts::ready(&db, agent, account)?);
+            }
             if agents::KNOWN.iter().any(|k| k.id == agent && k.hooks) {
                 let watch = hooks.watch(&spec.project_id, &spec.id).await?;
                 hooked = true;
@@ -310,6 +321,28 @@ pub async fn term_foreground(terminals: State<'_, Arc<Terminals>>, id: String) -
 #[tauri::command]
 pub async fn term_stats(terminals: State<'_, Arc<Terminals>>) -> Result<Vec<term::Stats>> {
     Ok(terminals.stats())
+}
+
+/// The folder each of these shells is in, by the system, when it is not the one that is known: a shell says it at its
+/// prompt, and `cd project && claude` does not go back to it for hours.
+#[tauri::command]
+pub async fn term_folders(
+    terminals: State<'_, Arc<Terminals>>,
+    known: HashMap<String, String>,
+) -> Result<HashMap<String, String>> {
+    let sessions: Vec<_> = terminals.stats().into_iter().filter_map(|one| Some((one.id, one.pid?))).collect();
+    away(move || {
+        let pids: Vec<_> = sessions.iter().filter(|(id, _)| known.contains_key(id)).map(|(_, pid)| *pid).collect();
+        let found = crate::procs::folders(&pids);
+        let moved = sessions.into_iter().filter_map(|(id, pid)| {
+            let (is, was) = (found.get(&pid)?, known.get(&id)?);
+            // The same one through a link is not another: the shell's own name for it is better.
+            let same = std::fs::canonicalize(was).is_ok_and(|was| std::fs::canonicalize(is).is_ok_and(|is| is == was));
+            (!same && is.is_dir()).then(|| (id, is.to_string_lossy().into_owned()))
+        });
+        Ok(moved.collect())
+    })
+    .await
 }
 
 /// What each of these sessions listens on.
@@ -402,6 +435,25 @@ pub async fn snippet_delete(db: State<'_, Db>, id: String) -> Result<()> {
 #[tauri::command]
 pub async fn layout_save(db: State<'_, Db>, id: String, name: String, body: Value) -> Result<()> {
     db.save_layout(&id, &name, &body)
+}
+
+/// What each terminal shows, in runs with their style. `open` are all there are: of the others nothing is kept.
+#[tauri::command]
+pub async fn screens_save(
+    app: AppHandle,
+    screens: Vec<(String, Vec<(Option<String>, String)>)>,
+    open: Vec<String>,
+) -> Result<()> {
+    away(move || {
+        let drawn: Vec<_> = screens.into_iter().map(|(id, runs)| (id, secret_scan::hide_drawn(&runs))).collect();
+        app.state::<Db>().save_screens(&drawn, &open)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn screens_read(db: State<'_, Db>) -> Result<Vec<(String, String, i64)>> {
+    db.screens()
 }
 
 #[tauri::command]
@@ -682,6 +734,25 @@ pub async fn file_rename(db: State<'_, Db>, root: String, from: String, to: Stri
     in_project(&db, root, move |root| files::rename(root, &from, &to)).await
 }
 
+#[tauri::command]
+pub async fn file_browse(app: AppHandle, db: State<'_, Db>, root: String, path: String) -> Result<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let page = in_project(&db, root, move |root| files::page(root, &path)).await?;
+    let page = url::Url::from_file_path(&page).map_err(|()| "OUTSIDE")?.to_string();
+    #[cfg(feature = "test-bridge")]
+    if true {
+        let _ = &app;
+        println!("{}", json!({ "browser": page }));
+        return Ok(());
+    }
+    app.opener().open_url(page, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn file_remove(db: State<'_, Db>, root: String, path: String) -> Result<()> {
+    in_project(&db, root, move |root| files::remove(root, &path)).await
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Attachments
 
@@ -895,12 +966,42 @@ pub async fn plans_read(app: AppHandle, ids: Option<Vec<String>>) -> Result<Vec<
     let asked = agents::KNOWN.iter().filter(|one| {
         plans::ASKED.contains(&one.id) && ids.as_ref().is_none_or(|ids| ids.iter().any(|id| id == one.id))
     });
-    let chosen = &chosen;
+    let added = accounts::all(&app.state::<Db>());
+    let (chosen, added) = (&chosen, &added);
     let reads = asked.map(|one| async move {
         let program = agents::find(one, chosen).await?;
-        Some(plans::read(one.id, one.name, program).await)
+        let of = added.iter().filter(|account| account.agent == one.id).map(|account| account.id.as_str());
+        let all =
+            std::iter::once("").chain(of).filter_map(|account| Some((account, accounts::env(one.id, account).ok()?)));
+        let reads = all.map(|(account, env)| {
+            let program = program.clone();
+            async move { plans::read(one.id, one.name, program, account, &env).await }
+        });
+        Some(futures_util::future::join_all(reads).await)
     });
-    Ok(futures_util::future::join_all(reads).await.into_iter().flatten().collect())
+    Ok(futures_util::future::join_all(reads).await.into_iter().flatten().flatten().collect())
+}
+
+async fn program_of(app: &AppHandle, agent: &str) -> Option<PathBuf> {
+    let (chosen, _) = own_agents(&app.state::<Db>());
+    agents::find(agents::KNOWN.iter().find(|one| one.id == agent)?, &chosen).await
+}
+
+/// A new account: its agent opens the browser to sign in, and this answers when it is done. False when it was given up.
+#[tauri::command]
+pub async fn account_sign_in(app: AppHandle, agent: String, id: String, share: bool) -> Result<bool> {
+    let program = program_of(&app, &agent).await.ok_or("NO_AGENT")?;
+    accounts::sign_in(&program, &agent, &id, share).await
+}
+
+#[tauri::command]
+pub fn account_give_up(id: String) {
+    accounts::give_up(&id);
+}
+
+#[tauri::command]
+pub async fn account_remove(app: AppHandle, agent: String, id: String) -> Result<()> {
+    accounts::remove(program_of(&app, &agent).await, &agent, &id).await
 }
 
 /// Brings the count up to date with the agents' own records, and answers it. With `read` off, as it was.
@@ -913,7 +1014,7 @@ pub async fn usage_rows(app: AppHandle, read: bool, progress: Channel<(usize, us
         if read {
             // It can be turned off half way.
             let stop = || db.setting("usageLogs") == Some(Value::Bool(false));
-            ledger::read(&db, &ledger::folders(), &stop, &|done, all| {
+            ledger::read(&db, &accounts::records(&db), &stop, &|done, all| {
                 if done % 25 == 0 || done == all {
                     let _ = progress.send((done, all));
                 }

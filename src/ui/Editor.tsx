@@ -1,30 +1,38 @@
-import { CircleX, Maximize2, Minimize2, Paperclip, Save, TriangleAlert, X } from "lucide-react";
+import { CircleX, Code, Columns2, Eye, FolderOpen, Globe, Maximize2, Minimize2, Paperclip, Save, TriangleAlert, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n";
+import { errorText, ipc } from "../lib/ipc";
 import { baseName, isMac, isWindows } from "../lib/platform";
 import { readFar } from "../lib/remote";
-import { absolute, bringUp, closeFile, closeFiles, keepMine, load, look, type OpenFile, saveFile, takeTheirs, useEditor } from "../state/editor";
+import { absolute, bringUp, closeFile, closeFiles, keepMine, load, look, type OpenFile, saveFile, takeTheirs, textOf, bodies, useEditor } from "../state/editor";
 import { useSettings } from "../state/settings";
-import { useWorkspace } from "../state/workspace";
+import { toast, useWorkspace } from "../state/workspace";
 import { keyFor } from "./actions";
-import { Button, IconButton } from "./bits";
+import { Button, IconButton, Segmented } from "./bits";
 import { type At, chosen, find, go, mount, put, speak } from "./code";
 import { canTell, giveAgent, showInFolder, tellAgent } from "./files";
 import { again, help, nextProblem, useHelp } from "./help";
 import { type Entry, openMenu } from "./Menu";
+import { looksLike, PictureFile, Rendered } from "./Rendered";
 
 /** The files of a project, to be read and changed beside its terminals. */
 export default function Editor({ root }: { root: string }) {
   const all = useEditor((s) => s.files);
   const active = useEditor((s) => s.active[root]);
-  const { large, jump } = useEditor();
+  const { large, jump, asCode } = useEditor();
   const files = all.filter((one) => one.root === root);
   const file = files.find((one) => one.id === active);
-  const { fontFamily, fontSize } = useSettings((s) => s.settings);
+  const { fontFamily, fontSize, rendered } = useSettings((s) => s.settings);
+  const [says, setSays] = useState("");
   const [at, setAt] = useState<At>({ line: 1, column: 1, chosen: 0, errors: 0, warnings: 0 });
   const host = useRef<HTMLDivElement>(null);
   const readable = file !== undefined;
   const far = readFar(root) !== null;
+  const looks = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const picture = file?.picture === true;
+  const drawn = file && !picture ? looksLike(file.path) : null;
+  const mode = !drawn || asCode === active ? "code" : rendered === "code" || rendered === "both" ? rendered : "view";
 
   useEffect(() => (host.current && readable ? mount(host.current, setAt) : undefined), [readable]);
   useEffect(() => {
@@ -34,7 +42,11 @@ export default function Editor({ root }: { root: string }) {
       if (gone) return;
       put(active);
       const wanted = useEditor.getState().jump;
-      if (wanted?.id === active) go(wanted.line);
+      if (wanted?.id === active) {
+        go(wanted.line);
+        // Where the text is not in sight, the keyboard moves what is.
+        (looks.current ?? body.current?.querySelector<HTMLElement>(".canvas"))?.focus();
+      }
       void look(active);
     });
     return () => {
@@ -43,11 +55,23 @@ export default function Editor({ root }: { root: string }) {
   }, [active, jump, readable]);
   const path = file?.path;
   useEffect(() => {
-    if (active && path) void load(active).then(() => (void speak(active), help(active)));
-  }, [active, path]);
+    if (active && path && !picture) void load(active).then(() => (void speak(active), help(active)));
+  }, [active, path, picture]);
+  // With both, one goes where the other is.
+  useEffect(() => {
+    const code = host.current;
+    if (mode !== "both" || !code) return;
+    const follow = (e: Event) => {
+      const from = e.target as HTMLElement;
+      const to = looks.current;
+      if (to && from.classList.contains("cm-scroller")) to.scrollTop = (from.scrollTop / Math.max(1, from.scrollHeight - from.clientHeight)) * (to.scrollHeight - to.clientHeight);
+    };
+    code.addEventListener("scroll", follow, true);
+    return () => code.removeEventListener("scroll", follow, true);
+  }, [mode]);
   // Agents write the same files. The ones that are not in front are looked at when they come.
   useEffect(() => {
-    if (!active) return;
+    if (!active || picture) return;
     const see = () => document.hidden || (void look(active), void help(active));
     // One of a server is a question to it each time.
     const timer = setInterval(see, !far ? 2000 : isWindows() ? 60_000 : 6000);
@@ -56,7 +80,7 @@ export default function Editor({ root }: { root: string }) {
       clearInterval(timer);
       window.removeEventListener("focus", see);
     };
-  }, [active, far]);
+  }, [active, far, picture]);
   // ⌘S is about the file in front wherever the keyboard is; off a Mac, Ctrl+S in a terminal is the program's. Before
   // anybody else: what keeps the page from being saved as a page takes the same key. In the text it is the editor's.
   useEffect(() => {
@@ -71,14 +95,21 @@ export default function Editor({ root }: { root: string }) {
     return () => window.removeEventListener("keydown", press, true);
   }, [active]);
   useEffect(() => {
-    const seek = () => void find();
+    const seek = () => {
+      const { active, asCode } = useEditor.getState();
+      const id = active[root];
+      if (!id || !host.current || host.current.hidden) return;
+      // It is looked for in the text.
+      if (host.current.classList.contains("away") && asCode !== id) useEditor.setState({ asCode: id });
+      requestAnimationFrame(() => find());
+    };
     window.addEventListener("cf:find-in-file", seek);
     return () => window.removeEventListener("cf:find-in-file", seek);
-  }, []);
+  }, [root]);
 
   if (!file) return null;
   const attach = () => {
-    const part = chosen();
+    const part = mode === "view" || picture ? null : chosen();
     if (part) tellAgent(`${file.path}:${part.from}-${part.to}\n${part.text}\n`);
     else giveAgent([absolute(file)]);
   };
@@ -98,17 +129,40 @@ export default function Editor({ root }: { root: string }) {
         <span className="name" title={absolute(file)}>
           {file.path}
         </span>
-        <Problems id={file.id} at={at} />
-        <small>{at.chosen > 0 ? t(`${at.chosen} elegidos`, `${at.chosen} selected`) : `${at.line}:${at.column}`}</small>
-        {file.readOnly && <small>{t("Solo lectura", "Read only")}</small>}
+        {!picture && <Problems id={file.id} at={at} />}
+        {picture ? <small>{says}</small> : mode !== "view" && <small>{at.chosen > 0 ? t(`${at.chosen} elegidos`, `${at.chosen} selected`) : `${at.line}:${at.column}`}</small>}
+        {drawn && (
+          <Segmented
+            className="segmented small"
+            label={t("Cómo se ve", "How it is seen")}
+            value={mode}
+            options={[
+              { value: "view", text: t("Vista", "View"), title: t("Vista", "View"), body: <Eye size={13} /> },
+              { value: "code", text: t("Código", "Code"), title: t("Código", "Code"), body: <Code size={13} /> },
+              { value: "both", text: t("Ambas", "Both"), title: t("Ambas", "Both"), body: <Columns2 size={13} /> },
+            ]}
+            onChange={(value) => (useEditor.setState({ asCode: null }), useSettings.getState().set("rendered", value))}
+          />
+        )}
+        {file.readOnly && !picture && <small>{t("Solo lectura", "Read only")}</small>}
+        {drawn === "page" && !far && (
+          <IconButton label={t("Abrir en el navegador", "Open in the browser")} onClick={() => void (file.dirty ? saveFile(file.id) : Promise.resolve(true)).then((saved) => (saved ? ipc.fileBrowse(root, file.path) : undefined)).catch((error) => toast(errorText(error)))}>
+            <Globe size={14} />
+          </IconButton>
+        )}
+        {picture && (
+          <IconButton label={showInFolder.name()} onClick={() => void showInFolder.run(absolute(file))}>
+            <FolderOpen size={14} />
+          </IconButton>
+        )}
         {canTell() && !far && (
-          <IconButton label={at.chosen > 0 ? t("Pasar lo elegido al agente", "Give the selection to the agent") : t("Adjuntar el archivo al agente", "Attach the file to the agent")} onClick={attach}>
+          <IconButton label={at.chosen > 0 && mode !== "view" && !picture ? t("Pasar lo elegido al agente", "Give the selection to the agent") : t("Adjuntar el archivo al agente", "Attach the file to the agent")} onClick={attach}>
             <Paperclip size={14} />
           </IconButton>
         )}
-        <IconButton label={t("Guardar", "Save")} shortcut={isMac() ? "⌘S" : "Ctrl+S"} disabled={!file.dirty} active={file.dirty} onClick={() => (void saveFile(file.id), go(null))}>
+        {!picture && <IconButton label={t("Guardar", "Save")} shortcut={isMac() ? "⌘S" : "Ctrl+S"} disabled={!file.dirty} active={file.dirty} onClick={() => (void saveFile(file.id), go(null))}>
           <Save size={14} />
-        </IconButton>
+        </IconButton>}
       </div>
       {file.trouble && (
         <div className="editor-trouble" role="alert">
@@ -121,7 +175,7 @@ export default function Editor({ root }: { root: string }) {
           {file.trouble === "gone" ? (
             <>
               <Button kind="quiet" onClick={() => void closeFile(file.id)}>{t("Cerrar", "Close")}</Button>
-              <Button onClick={() => void saveFile(file.id)}>{t("Crearlo de nuevo", "Create it again")}</Button>
+              {!picture && <Button onClick={() => void saveFile(file.id)}>{t("Crearlo de nuevo", "Create it again")}</Button>}
             </>
           ) : (
             <>
@@ -132,8 +186,12 @@ export default function Editor({ root }: { root: string }) {
           </div>
         </div>
       )}
-      <MayHelp file={file} />
-      <div ref={host} className="code" />
+      {!picture && <MayHelp file={file} />}
+      <div ref={body} className={`editor-body ${mode}`}>
+        <div ref={host} className={`code ${picture || mode === "view" ? "away" : ""}`} hidden={picture} />
+        {picture && <PictureFile file={file} onKnown={setSays} />}
+        {drawn && mode !== "code" && <Rendered key={file.id} file={file} text={bodies.get(file.id)?.text() ?? textOf(file.id) ?? ""} scroll={looks} />}
+      </div>
     </section>
   );
 }

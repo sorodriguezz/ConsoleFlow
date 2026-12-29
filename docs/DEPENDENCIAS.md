@@ -6,7 +6,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | | Paquetes |
 |---|---|
 | Interfaz (npm) | 73 |
-| Aplicación (crates, uniendo los seis destinos) | 448 |
+| Aplicación (crates, uniendo los seis destinos) | 454 |
 
 ## Licencias de la interfaz
 
@@ -23,8 +23,8 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 
 | Licencia | Paquetes |
 |---|---|
-| MIT OR Apache-2.0 | 190 |
-| MIT | 115 |
+| MIT OR Apache-2.0 | 191 |
+| MIT | 118 |
 | Apache-2.0 OR MIT | 48 |
 | Unicode-3.0 | 18 |
 | Zlib OR Apache-2.0 OR MIT | 14 |
@@ -38,6 +38,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | ISC | 3 |
 | MIT OR Apache-2.0 OR Zlib | 3 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 2 |
+| BSD-2-Clause OR Apache-2.0 OR MIT | 2 |
 | BSD-3-Clause OR Apache-2.0 | 2 |
 | CC0-1.0 OR MIT-0 OR Apache-2.0 | 2 |
 | MIT OR Zlib OR Apache-2.0 | 2 |

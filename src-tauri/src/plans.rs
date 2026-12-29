@@ -42,6 +42,8 @@ pub struct PlanLimit {
 #[serde(rename_all = "camelCase")]
 pub struct Plan {
     pub id: String,
+    /// Which of its accounts; empty for the main one.
+    pub account: String,
     pub name: String,
     /// As the provider calls it: `max`, `plus`…
     pub plan: Option<String>,
@@ -190,8 +192,10 @@ fn agy(answer: &Value) -> Vec<PlanLimit> {
         .collect()
 }
 
+type Env = [(String, String)];
+
 /// A program with nothing to work on: an empty folder, so that no project's configuration takes part.
-async fn start(program: &Path, args: &[&str]) -> Result<Child, String> {
+async fn start(program: &Path, args: &[&str], env: &Env) -> Result<Child, String> {
     let folder = crate::paths::temporary().join("empty");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let mut command = Command::new(program);
@@ -199,6 +203,7 @@ async fn start(program: &Path, args: &[&str]) -> Result<Child, String> {
         .args(args)
         .current_dir(folder)
         .env("PATH", agents::login_path().await)
+        .envs(env.iter().map(|(name, value)| (name, value)))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -249,9 +254,10 @@ fn signed_out(message: &str) -> bool {
         .any(|word| message.contains(word))
 }
 
-pub async fn read(id: &str, name: &str, program: PathBuf) -> Plan {
+pub async fn read(id: &str, name: &str, program: PathBuf, account: &str, env: &Env) -> Plan {
     let mut plan = Plan {
         id: id.into(),
+        account: account.into(),
         name: name.into(),
         plan: None,
         limits: vec![],
@@ -260,9 +266,9 @@ pub async fn read(id: &str, name: &str, program: PathBuf) -> Plan {
         read_at: crate::db::now(),
     };
     let found = match id {
-        "claude" => ask_claude(&program).await.map(|answer| claude(&answer)),
-        "codex" => ask_codex(&program).await.map(|answer| Ok(codex(&answer))),
-        _ => ask_agy(&program).await.map(|answer| Ok((None, agy(&answer)))),
+        "claude" => ask_claude(&program, env).await.map(|answer| claude(&answer)),
+        "codex" => ask_codex(&program, env).await.map(|answer| Ok(codex(&answer))),
+        _ => ask_agy(&program, env).await.map(|answer| Ok((None, agy(&answer)))),
     };
     match found {
         Ok(Ok((kind, limits))) => {
@@ -278,7 +284,7 @@ pub async fn read(id: &str, name: &str, program: PathBuf) -> Plan {
     plan
 }
 
-async fn ask_claude(program: &Path) -> Result<Value, String> {
+async fn ask_claude(program: &Path, env: &Env) -> Result<Value, String> {
     // Without the user's settings: their hooks are for their conversations, and this is not one.
     let args = [
         "-p",
@@ -296,7 +302,7 @@ async fn ask_claude(program: &Path) -> Result<Value, String> {
         ask("hello", json!({ "subtype": "initialize" })),
         ask("usage", json!({ "subtype": "get_usage", "skip_behaviors": true })),
     ];
-    talk(start(program, &args).await?, &lines, |message| {
+    talk(start(program, &args, env).await?, &lines, |message| {
         let response = &message["response"];
         (message["type"] == "control_response" && response["request_id"] == "usage").then(|| {
             match response["subtype"].as_str() {
@@ -308,13 +314,13 @@ async fn ask_claude(program: &Path) -> Result<Value, String> {
     .await
 }
 
-async fn ask_codex(program: &Path) -> Result<Value, String> {
+async fn ask_codex(program: &Path, env: &Env) -> Result<Value, String> {
     let lines = [
         json!({ "id": 0, "method": "initialize", "params": { "clientInfo": { "name": "consoleflow", "title": "ConsoleFlow", "version": env!("CARGO_PKG_VERSION") } } }),
         json!({ "method": "initialized" }),
         json!({ "id": 1, "method": "account/rateLimits/read" }),
     ];
-    talk(start(program, &["app-server"]).await?, &lines, |message| {
+    talk(start(program, &["app-server"], env).await?, &lines, |message| {
         (message["id"] == 1 && message.get("method").is_none()).then(|| match message.get("error") {
             Some(error) => Err(error["message"].as_str().unwrap_or("it did not say").to_string()),
             None => Ok(message["result"].clone()),
@@ -323,8 +329,8 @@ async fn ask_codex(program: &Path) -> Result<Value, String> {
     .await
 }
 
-async fn ask_agy(program: &Path) -> Result<Value, String> {
-    let mut child = start(program, &["usage", "--json"]).await?;
+async fn ask_agy(program: &Path, env: &Env) -> Result<Value, String> {
+    let mut child = start(program, &["usage", "--json"], env).await?;
     drop(child.stdin.take());
     let mut said = String::new();
     let mut out = child.stdout.take().ok_or("no output")?.take(1024 * 1024);
@@ -386,7 +392,7 @@ mod tests {
         for id in ASKED {
             let Some(program) = agents::on_path(id, agents::login_path().await) else { continue };
             let start = std::time::Instant::now();
-            let plan = read(id, id, program).await;
+            let plan = read(id, id, program, "", &[]).await;
             println!("{id} in {:?}: {:?} {:?} {:?}", start.elapsed(), plan.problem, plan.detail, plan.limits);
         }
     }

@@ -4,13 +4,14 @@ import { create } from "zustand";
 import type { Changed, Entry as Item, Found, Hit } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { baseName, isWindows, platform, shortPath } from "../lib/platform";
+import { baseName, isMac, isWindows, platform, shortPath } from "../lib/platform";
 import { readFar } from "../lib/remote";
-import { absolute, fileError, openInEditor, renamed, useEditor } from "../state/editor";
-import { activePane, activeProject, askText, openTab, refreshGit, rootInFront, toast, useWorkspace } from "../state/workspace";
+import { absolute, drop, fileError, openIn, openInEditor, renamed, useEditor } from "../state/editor";
+import { activePane, activeProject, askText, confirm, openTab, refreshGit, rootInFront, toast, useWorkspace } from "../state/workspace";
 import { download, upload } from "../state/remotes";
 import { IconButton } from "./bits";
 import { FarFolder, NoFar, useFar } from "./Far";
+import { grab, wasDragged } from "./drag";
 import { agentPane, canTell, giveAgent, insertPaths, showFile, showInFolder } from "./files";
 import { hasGit } from "../state/installed";
 import { type Entry, menuBelow, openMenu } from "./Menu";
@@ -142,7 +143,10 @@ export function Files() {
       reveal(root, folder ? join(path, "x") : path);
       await refresh(root);
       setHere(path);
-      if (!folder) await open(root, path);
+      if (folder) return;
+      await open(root, path);
+      // There is nothing to see in it yet.
+      useEditor.setState((s) => ({ asCode: s.active[root] ?? null }));
     } catch (error) {
       toast(fileError(error, path));
     }
@@ -161,6 +165,30 @@ export function Files() {
       toast(fileError(error, to));
     }
   };
+  const remove = async (row: Row) => {
+    const unsaved = openIn(root, row.path).some((one) => one.dirty) ? t(" Tiene cambios sin guardar, que se pierden.", " It has unsaved changes, which are lost.") : "";
+    const what = row.isDir ? t("Se borra con todo lo que tiene dentro.", "It is deleted with everything inside.") : "";
+    const where = there ? t("En el servidor no hay Papelera: no se puede deshacer.", "There is no trash on the server: it cannot be undone.") : t("Va a la Papelera, y de ahí se puede recuperar.", "It goes to the trash, and can be recovered from there.");
+    const yes = await confirm({
+      title: row.isDir ? t(`¿Borrar la carpeta «${row.name}»?`, `Delete the folder “${row.name}”?`) : t(`¿Borrar «${row.name}»?`, `Delete “${row.name}”?`),
+      body: `${what} ${where}${unsaved}`.trim(),
+      action: t("Borrar", "Delete"),
+      detail: row.path,
+      danger: true,
+    });
+    if (!yes) return;
+    try {
+      await ipc.fileRemove(root, row.path);
+      for (const one of openIn(root, row.path)) drop(one.id);
+      for (const dir of unfolded[root] ?? []) if (dir === row.path || dir.startsWith(`${row.path}/`)) unfold(root, dir, false);
+      setFound((all) => all && all.filter((one) => one.path !== row.path && !one.path.startsWith(`${row.path}/`)));
+      setHere(above(row.path));
+    } catch (error) {
+      toast(fileError(error, row.path));
+    }
+    await refresh(root);
+  };
+  const removing = (row: Row): Entry => ({ label: t("Borrar…", "Delete…"), key: isMac() ? "⌘⌫" : t("Supr", "Del"), danger: true, run: () => void remove(row) });
   const entries = (row: Row): Entry[] => {
     const whole = absolute({ root, path: row.path });
     const dir = row.isDir ? row.path : above(row.path);
@@ -181,6 +209,8 @@ export function Files() {
         { label: t("Escribir la ruta en la terminal", "Type the path in the terminal"), run: () => void insertPaths(connection, [whole]) },
         ...history,
         { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(whole) },
+        "-",
+        removing(row),
       ];
     }
     return [
@@ -194,8 +224,12 @@ export function Files() {
       ...history,
       { label: t("Copiar la ruta", "Copy path"), run: () => void navigator.clipboard.writeText(whole) },
       { label: showInFolder.name(), run: () => void showInFolder.run(whole) },
+      "-",
+      removing(row),
     ];
   };
+  /** As whoever reads it there knows it. */
+  const whole = (row: Row) => absolute({ root, path: row.path });
   const press = (row: Row) => {
     setHere(row.path);
     // A folder that was looked for is shown in its place, open.
@@ -289,13 +323,15 @@ export function Files() {
                 tabIndex={row.path === first ? 0 : -1}
                 title={row.path}
                 style={{ paddingLeft: 8 + (row.level - 1) * 12 }}
-                onClick={() => press(row)}
+                onPointerDown={(e) => grab(e, row.name, whole(row), there && pane?.remote ? (pane.remote.via ?? pane.id) : null)}
+                onClick={() => wasDragged() || press(row)}
                 onContextMenu={(e) => {
                   e.preventDefault();
                   setHere(row.path);
                   openMenu({ x: e.clientX, y: e.clientY }, entries(row));
                 }}
                 onKeyDown={(e) => {
+                  if (isMac() ? e.key === "Backspace" && e.metaKey : e.key === "Delete" && !e.ctrlKey && !e.altKey) return (e.preventDefault(), void remove(row));
                   if (e.metaKey || e.ctrlKey || e.altKey) return;
                   if (e.key === "ArrowDown") step(shown[i + 1]);
                   else if (e.key === "ArrowUp") step(shown[i - 1]);

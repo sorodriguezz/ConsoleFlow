@@ -4,15 +4,17 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type IDecoration, type IMarker } from "@xterm/xterm";
 import { duration } from "../lib/format";
-import { t } from "../lib/i18n";
+import { lang, t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { isMac, isWindows, platform } from "../lib/platform";
 import { terminalTheme } from "../lib/theme";
 import { agentIn } from "../lib/usage";
 import { canInterrupt, plainTitle, spinner, titleSpins } from "../lib/working";
-import { accentIn, settings, shownTheme, useSettings } from "../state/settings";
-import { compare, type Piece, type Screen, steps, traceOf } from "./message";
-import { readCommand, readCwd, readNotification } from "./osc";
+import { accentIn, DEFAULTS, settings, shownTheme, useSettings } from "../state/settings";
+import type { Attachment, Run } from "../lib/contracts";
+import { around, compare, type Piece, type Screen, sentAt, steps, traceOf } from "./message";
+import { type Progress, readClipboard, readCommand, readCwd, readNotification, readPieces, readProgress } from "./osc";
+import { runsOf } from "./runs";
 import { Typing } from "./typing";
 
 /** One command and what it printed, as the shell marked it. */
@@ -47,8 +49,12 @@ export interface TermView {
   problem: string | null;
   alternate: boolean;
   scrolled: boolean;
+  /** It shows what there was before the app was closed. */
+  recalled: boolean;
   /** The command whose output is being looked at, when its first line is above what is seen. */
   above: Block | null;
+  /** How far its program says it is. */
+  progress: Progress | null;
 }
 
 /** What is written at the prompt and has not been run. */
@@ -72,6 +78,8 @@ export interface TermEvents {
   working: (since: number | null | undefined) => void;
   exit: () => void;
   input: (data: string) => void;
+  /** Something was printed. */
+  printed: () => void;
   key: (event: KeyboardEvent) => boolean;
   /** What is at the prompt changed, or there is no prompt any more. */
   typed: (typed: Typed | null) => void;
@@ -80,6 +88,14 @@ export interface TermEvents {
   files: (files: File[]) => void;
   confirmPaste: (text: string) => Promise<boolean>;
   open: (text: string) => void;
+  /** The picture that a `[Image #2]` already sent stands for, if it is known. */
+  picture: (number: string, which: () => number | null) => Attachment | null;
+  peek: (file: Attachment | null, x?: number, y?: number) => void;
+  view: (file: Attachment) => void;
+  /** The pointer went down on something that can be taken somewhere else. */
+  held: (event: PointerEvent, what: Held) => void;
+  /** A program wants this in the clipboard. */
+  clip: (text: string) => void;
   /** What was selected is in the clipboard, or could not be left there. */
   copied: (done: boolean) => void;
 }
@@ -91,19 +107,37 @@ export interface Spec {
   cwd: string;
   projectId: string;
   agent: string | null;
+  /** The account of each agent there, when it is not the main one. */
+  accounts?: Record<string, string>;
   /** It is a connection: the folders and files it speaks of are of another computer. */
   remote?: boolean;
   /** It goes through the connection that this other terminal has open. */
   via?: string;
 }
 
+/** What the pointer took of a terminal. */
+export type Held = { kind: "text" | "path"; text: string } | { kind: "file"; text: string; path: string };
+
+/** Letters with a colour that is not in the terminal, and which ones they were. */
+interface Painted {
+  decoration: IDecoration;
+  x: number;
+  width: number;
+  text: string;
+}
+
 /** Acknowledged in portions of this size: often enough not to stop the program, not once per write. */
 const ACK = 64 * 1024;
 const MAX_BLOCKS = 500;
+/** Lines of each terminal that are kept for the next time the app opens. */
+const KEPT = 3000;
 /** Without keys for this long the cursor stays still: drawing it was half of what the app used at rest. */
 const REST = 15_000;
 /** Without a new sign of it for this long, it is not at work. */
 const STILL = 1600;
+/** What these keys are in a shell and in agents: a word back and forward, or taken away; the ends of the line, or all of it away. */
+const BY_WORD: Record<string, string> = { ArrowLeft: "\x1bb", ArrowRight: "\x1bf", Delete: "\x1bd" };
+const BY_LINE: Record<string, string> = { ArrowLeft: "\x01", ArrowRight: "\x05", Backspace: "\x15" };
 const FONT = '"JetBrains Mono Variable", "ConsoleFlow Symbols", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace';
 export const fontFamily = () => (settings().fontFamily ? `"${settings().fontFamily.replace(/["\\]/g, "")}", ${FONT}` : FONT);
 
@@ -137,13 +171,21 @@ export class Term {
   private expects: string | null = null;
   private drew = 0;
   /** The colours of what is typed, and what is offered after it. */
-  private paint: { key: string; decorations: IDecoration[] } = { key: "", decorations: [] };
+  private paint: { key: string; decorations: Painted[] } = { key: "", decorations: [] };
+  /** The colours of what was already run. */
+  private painted: Painted[] = [];
+  /** What the wheel moved and is not a whole line yet. */
+  private rolled = 0;
   private shade: { key: string; decoration: IDecoration } | null = null;
   private sized = { cols: 0, rows: 0 };
   /** Its place on screen is known, and with it how wide it is. */
   private place = () => {};
   private readonly placed = new Promise<void>((done) => (this.place = done));
   private generation = 0;
+  /** What it showed the last time, until it is drawn. */
+  private past: string | null = null;
+  /** The line under it, that says from when it is. */
+  private seam: IMarker | null = null;
   private gone = false;
   private glFailed = false;
   private resting = false;
@@ -162,7 +204,7 @@ export class Term {
   promptAt = 0;
 
   constructor(readonly id: string) {
-    this.view = { phase: "starting", title: "", cwd: "", busy: null, blocks: [], integrated: false, exit: null, problem: null, alternate: false, scrolled: false, above: null };
+    this.view = { phase: "starting", title: "", cwd: "", busy: null, blocks: [], integrated: false, exit: null, problem: null, alternate: false, scrolled: false, recalled: false, above: null, progress: null };
     this.xterm = new Terminal({
       allowProposedApi: true,
       ...this.options(),
@@ -175,7 +217,10 @@ export class Term {
     xterm.loadAddon(this.search);
     xterm.loadAddon(new Unicode11Addon());
     xterm.unicode.activeVersion = "11";
-    xterm.onWriteParsed(() => this.typed());
+    xterm.onWriteParsed(() => {
+      this.fade();
+      this.typed();
+    });
     xterm.onData((data) => {
       this.awake();
       this.keys(data);
@@ -197,7 +242,8 @@ export class Term {
       if (text.trim()) void navigator.clipboard.writeText(text).then(() => this.events.copied?.(true), () => this.events.copied?.(false));
     });
     xterm.attachCustomKeyEventHandler((event) => this.key(event));
-    xterm.registerLinkProvider({ provideLinks: (line, done) => done(this.links(line)) });
+    xterm.attachCustomWheelEventHandler((event) => this.wheel(event));
+    xterm.registerLinkProvider({ provideLinks: (line, done) => done([...this.pictures(line), ...this.links(line)]) });
     this.marks();
     this.awake();
   }
@@ -222,6 +268,7 @@ export class Term {
       cursorBlink: s.cursorBlink && s.motion !== "less" && !this.resting,
       cursorInactiveStyle: "outline" as const,
       scrollback: s.scrollback,
+      scrollSensitivity: s.scrollSpeed,
       macOptionIsMeta: s.optionIsMeta,
       screenReaderMode: s.screenReader,
       minimumContrastRatio: s.highContrast ? 7 : 1,
@@ -261,7 +308,11 @@ export class Term {
   private remote = false;
   async start(spec: Spec, fresh = true) {
     const generation = ++this.generation;
-    if (!fresh) this.xterm.reset();
+    if (!fresh) {
+      this.xterm.reset();
+      this.past = null;
+      this.update({ recalled: false });
+    }
     for (const block of this.view.blocks) block.decoration?.dispose();
     this.unacked = 0;
     this.outbox = "";
@@ -269,12 +320,10 @@ export class Term {
     this.leave();
     this.follow(spec.agent !== null);
     this.remote = spec.remote === true;
-    this.update({ phase: "starting", cwd: this.remote ? "" : spec.cwd, blocks: [], busy: null, exit: null, problem: null, title: "" });
-    // A shell that starts with the wrong width draws its first prompt twice. The ones of a tab that is
-    // not in front have no place yet: they take the size of the last one that did.
-    await Promise.race([this.placed, new Promise((done) => setTimeout(done, 200))]);
+    this.update({ phase: "starting", cwd: this.remote ? "" : spec.cwd, blocks: [], busy: null, exit: null, problem: null, title: "", progress: null });
+    await this.sizing();
     if (generation !== this.generation) return;
-    if (!this.xterm.element && lastSize) this.xterm.resize(lastSize.cols, lastSize.rows);
+    this.remind();
     const { cols, rows } = this.xterm;
     this.sized = { cols, rows };
     try {
@@ -293,15 +342,64 @@ export class Term {
       if (generation === this.generation) this.update({ phase: "failed", problem: String(error) });
     }
   }
+  /** Its shell is in another folder, and has not said it. */
+  wentTo(path: string) {
+    if (path === this.view.cwd) return;
+    this.update({ cwd: path });
+    this.events.cwd?.(path);
+  }
   /** As it was left, until somebody starts it. */
   hold(cwd: string) {
     this.update({ phase: "restored", cwd });
+    void this.sizing().then(() => this.gone || this.remind());
+  }
+  /** A shell that starts with the wrong width draws its first prompt twice. The ones of a tab that is
+   *  not in front have no place yet: they take the size of the last one that did. */
+  private async sizing() {
+    await Promise.race([this.placed, new Promise((done) => setTimeout(done, 200))]);
+    if (!this.gone && !this.xterm.element && lastSize) this.xterm.resize(lastSize.cols, lastSize.rows);
+  }
+
+  // --- What it showed the last time -----------------------------------------------------------------
+
+  /** To be drawn over whatever comes, once it is known how wide it is. */
+  recall(drawn: string, at: number) {
+    const when = new Date(at).toLocaleString(lang(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    this.past = `${drawn}\r\n\x1b[2m── ${t(`Restaurado · ${when}`, `Restored · ${when}`)} ──\x1b[0m`;
+    this.update({ recalled: true });
+  }
+  private remind() {
+    const { past } = this;
+    if (past === null) return;
+    this.past = null;
+    // The console of Windows draws from the top of the screen and would write over it: there it goes above.
+    this.xterm.write(past, () => (this.seam = this.xterm.registerMarker(0) ?? null));
+    this.xterm.write(isWindows() ? `${"\r\n".repeat(this.xterm.rows)}\x1b[H` : "\r\n");
+  }
+  /** What it shows, to be kept: without the prompt that waits, nor the commands that asked not to be remembered.
+   *  Nothing while what there was before is still to be drawn. */
+  keepable(may: (raw: string) => boolean, most = KEPT): Run[] | null {
+    if (this.past !== null) return null;
+    const buffer = this.xterm.buffer.normal;
+    let end = buffer.baseY + buffer.cursorY + 1;
+    const { promptMarker, seam } = this;
+    if (this.from && promptMarker && !promptMarker.isDisposed && !this.view.busy && !this.read()?.text.trim()) end = promptMarker.line;
+    const secret = this.view.blocks
+      .filter((one) => !may(one.raw))
+      .map((one) => [one.start.isDisposed ? 0 : one.start.line, one.end && !one.end.isDisposed ? one.end.line : end] as const);
+    const blank = (y: number) => !buffer.getLine(y)?.translateToString(true).trim();
+    while (end > 0 && blank(end - 1)) end--;
+    // Nothing since the last time: another line saying so would only pile up.
+    if (seam && !seam.isDisposed && seam.line === end - 1) end--;
+    while (end > 0 && blank(end - 1)) end--;
+    return runsOf(buffer, Math.max(0, end - most), end, this.xterm.cols, (y) => secret.some(([from, to]) => y >= from && y < to));
   }
 
   private receive(bytes: Uint8Array) {
     this.xterm.write(bytes, () => {
       this.parsed += bytes.length;
       this.heard = Date.now();
+      this.events.printed?.();
       if (this.agent) this.look();
       this.unacked += bytes.length;
       if (this.unacked >= ACK) this.ack();
@@ -319,7 +417,7 @@ export class Term {
     this.xterm.write("", () => {
       if (this.view.busy) this.finish(exit.exitCode ?? null);
       this.follow(false);
-      this.update({ exit, phase: "exited" });
+      this.update({ exit, phase: "exited", progress: null });
       this.events.exit?.();
     });
   }
@@ -503,6 +601,12 @@ export class Term {
     if (!this.xterm.element) {
       this.xterm.open(this.host);
       this.host.addEventListener("paste", (event) => this.pasted(event), true);
+      this.host.addEventListener("pointerdown", (event) => {
+        const what = event.button === 0 && !event.metaKey && !event.ctrlKey ? this.thingAt(event.clientX, event.clientY) : null;
+        if (what) this.events.held?.(event, what);
+      }, true);
+      // With a program that takes the mouse, ⌥ is how to select. Without one, it selects a column.
+      if (isMac()) this.host.addEventListener("mousedown", () => (this.xterm.options.macOptionClickForcesSelection = this.xterm.modes.mouseTrackingMode !== "none"), true);
       const field = this.xterm.textarea;
       if (field) {
         field.setAttribute("aria-label", "Terminal");
@@ -569,12 +673,39 @@ export class Term {
     this.update({ scrolled, above });
   }
 
+  /** The wheel, for a program that has the whole screen or takes the mouse: one step for each line the fingers went over.
+   *  The emulator says one for each event, however long, and with a trackpad it is a third of what was asked. */
+  private wheel(event: WheelEvent): boolean {
+    const { mouseTrackingMode: mode } = this.xterm.modes;
+    const taken = mode === "none" ? this.xterm.buffer.active.type === "alternate" : mode !== "x10";
+    if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || event.shiftKey || !event.deltaY || !taken) return true;
+    event.preventDefault();
+    const cell = (this.host.querySelector(".xterm-screen")?.clientHeight ?? 0) / this.xterm.rows;
+    if (!cell) return false;
+    if (Math.sign(event.deltaY) !== Math.sign(this.rolled)) this.rolled = 0;
+    // Off a Mac each notch of the wheel is a hundred points at once, and programs move three lines with each step.
+    this.rolled += (event.deltaY * settings().scrollSpeed) / DEFAULTS.scrollSpeed / cell / (isMac() ? 1 : 2.5);
+    const lines = Math.trunc(this.rolled);
+    this.rolled -= lines;
+    const { clientX, clientY, ctrlKey, altKey } = event;
+    for (let left = Math.min(Math.abs(lines), this.xterm.rows); left > 0; left--)
+      this.xterm.element?.dispatchEvent(new WheelEvent("wheel", { bubbles: false, cancelable: true, deltaMode: WheelEvent.DOM_DELTA_LINE, deltaY: Math.sign(lines), clientX, clientY, ctrlKey, altKey }));
+    return false;
+  }
+
   private key(event: KeyboardEvent): boolean {
     if (event.type !== "keydown") return true;
     // While a letter is being composed every key belongs to the input method.
     if (event.isComposing || event.keyCode === 229) return this.typing?.key(event) ?? true;
     if (this.events.key?.(event) || (this.from && this.events.offered?.(event))) {
       event.preventDefault();
+      return false;
+    }
+    // As everywhere else on a Mac: by words with ⌥, and to the ends of the line with ⌘.
+    const own = isMac() && !event.ctrlKey && !event.shiftKey ? (event.altKey && !event.metaKey ? BY_WORD : event.metaKey && !event.altKey ? BY_LINE : {})[event.key] : undefined;
+    if (own) {
+      event.preventDefault();
+      this.xterm.input(own, true);
       return false;
     }
     if (!isMac() && event.ctrlKey && event.shiftKey && !event.altKey) {
@@ -623,11 +754,25 @@ export class Term {
     this.from?.marker.dispose();
     this.from = null;
     this.shadow("");
-    // The colours stay with what was run.
+    // The colours stay with what was run, while it is there.
+    this.painted = [...this.painted, ...this.paint.decorations].slice(-400);
     this.paint = { key: "", decorations: [] };
     if (this.wrote === "") return;
     this.wrote = "";
     this.events.typed?.(null);
+  }
+  /** A program that draws over the command it was started with leaves its colours on other words: they go with it. */
+  private fade() {
+    if (this.painted.length === 0) return;
+    const buffer = this.xterm.buffer.normal;
+    this.painted = this.painted.filter(({ decoration, x, width, text }) => {
+      const { marker } = decoration;
+      if (marker.isDisposed) return false;
+      // What went up is not written on any more.
+      if (marker.line < buffer.baseY || buffer.getLine(marker.line)?.translateToString(false, x, x + width) === text) return true;
+      decoration.dispose();
+      return false;
+    });
   }
   /** Looked at each time something is drawn: the shell is who writes the line, with its own keys and its own history. */
   private typed() {
@@ -702,7 +847,7 @@ export class Term {
   color(text: string, spans: { from: number; to: number; color: string }[]) {
     const key = JSON.stringify([text, spans]);
     if (key === this.paint.key) return;
-    for (const one of this.paint.decorations) one.dispose();
+    for (const one of this.paint.decorations) one.decoration.dispose();
     this.paint = { key, decorations: [] };
     if (spans.length === 0) return;
     const buffer = this.xterm.buffer.active;
@@ -716,7 +861,8 @@ export class Term {
         const marker = this.xterm.registerMarker(row - buffer.baseY - buffer.cursorY);
         const decoration = marker && this.xterm.registerDecoration({ marker, x, width: last.x + last.width - x, foregroundColor: color });
         decoration?.onRender((element) => (element.style.pointerEvents = "none"));
-        if (decoration) this.paint.decorations.push(decoration);
+        const width = last.x + last.width - x;
+        if (decoration) this.paint.decorations.push({ decoration, x, width, text: buffer.getLine(row)?.translateToString(false, x, x + width) ?? "" });
         at = next;
       }
     }
@@ -776,10 +922,7 @@ export class Term {
     const { parser } = this.xterm;
     parser.registerOscHandler(7, (data) => {
       const path = readCwd(data, isWindows());
-      if (path && !this.remote && path !== this.view.cwd) {
-        this.update({ cwd: path });
-        this.events.cwd?.(path);
-      }
+      if (path && !this.remote) this.wentTo(path);
       return true;
     });
     parser.registerOscHandler(633, (data) => {
@@ -812,8 +955,21 @@ export class Term {
       else if (mark === "D") this.finish(code === undefined ? null : Number.parseInt(code, 10));
       return true;
     });
+    parser.registerOscHandler(52, (data) => {
+      const text = readClipboard(data);
+      if (text && settings().programsCopy) this.events.clip?.(text);
+      return true;
+    });
+    const pieces = new Map<string, string>();
+    parser.registerOscHandler(99, (data) => {
+      const text = readPieces(pieces, data);
+      if (text) this.events.notification?.(text);
+      return true;
+    });
     for (const code of [9, 777] as const) {
       parser.registerOscHandler(code, (data) => {
+        const progress = code === 9 ? readProgress(data) : undefined;
+        if (progress !== undefined) return (this.update({ progress }), true);
         const text = readNotification(code, data);
         if (text) this.events.notification?.(text);
         return true;
@@ -865,7 +1021,7 @@ export class Term {
     }
   }
   private change(id: string, change: Partial<Block>, idle = false) {
-    this.update({ blocks: this.view.blocks.map((one) => (one.id === id ? { ...one, ...change } : one)), ...(idle ? { busy: null } : {}) });
+    this.update({ blocks: this.view.blocks.map((one) => (one.id === id ? { ...one, ...change } : one)), ...(idle ? { busy: null, progress: null } : {}) });
   }
   private forget(id: string) {
     this.update({ blocks: this.view.blocks.filter((one) => one.id !== id) });
@@ -980,19 +1136,109 @@ export class Term {
 
   // --- Files in the text ------------------------------------------------------------------------
 
+  /** Each `[Image #2]` of what was sent shows its picture: over it, and in large with a click. */
+  private pictures(line: number) {
+    const buffer = this.xterm.buffer.active;
+    const text = buffer.getLine(line - 1)?.translateToString(true) ?? "";
+    const found = [...text.matchAll(/\[Image #?(\d+)\]/g)];
+    if (found.length === 0) return [];
+    // The one being written has its own under it.
+    const [top, bottom] = around(this.drawn());
+    const y = line - 1 - buffer.baseY;
+    if (y >= top && y <= bottom) return [];
+    return found.flatMap((match) => {
+      const which = () => sentAt(Array.from({ length: buffer.baseY + top }, (_, at) => buffer.getLine(at)?.translateToString(true) ?? ""), buffer.baseY + top, line - 1, match.index, match[0]);
+      const file = this.events.picture?.(match[1], which);
+      if (!file) return [];
+      return {
+        range: { start: { x: this.column(line, match.index) + 1, y: line }, end: { x: this.column(line, match.index) + match[0].length, y: line } },
+        text: match[0],
+        file,
+        activate: () => this.events.view?.(file),
+        hover: (event: MouseEvent) => this.events.peek?.(file, event.clientX, event.clientY),
+        leave: () => this.events.peek?.(null),
+      };
+    });
+  }
+  /** The column of a letter: before it there may be some that take two. */
+  private column(line: number, index: number): number {
+    const row = this.xterm.buffer.active.getLine(line - 1);
+    let x = 0;
+    for (let seen = 0; row && x < this.xterm.cols; x++) {
+      const cell = row.getCell(x);
+      if (cell?.getWidth() === 0) continue;
+      if (seen >= index) break;
+      seen += cell?.getChars().length || 1;
+    }
+    return x;
+  }
+  /** The whole line that this row is part of, with where each of its letters is. A program that breaks its lines by itself
+   *  says nothing of it: an address that gets to the edge goes on in the next one. */
+  private wholeLine(line: number): { text: string; at: { x: number; y: number }[] } {
+    const buffer = this.xterm.buffer.active;
+    const { cols } = this.xterm;
+    const full = (y: number) => {
+      const cell = buffer.getLine(y)?.getCell(cols - 1);
+      return cell !== undefined && (cell.getWidth() === 0 || cell.getChars().trim() !== "");
+    };
+    let y = line - 1;
+    while (y > 0 && line - y < 20 && (buffer.getLine(y)?.isWrapped || full(y - 1))) y--;
+    let text = "";
+    let at: { x: number; y: number }[] = [];
+    for (; y < buffer.length && y < line + 20; y++) {
+      const row = buffer.getLine(y);
+      if (!row) break;
+      const goesOn = row.isWrapped || (full(y - 1) && /https?:\/\/[^\s"'<>`]*$/.test(text) && /^[^\s"'<>`]/.test(row.translateToString(true)));
+      if (!goesOn) {
+        if (y >= line) break;
+        text = "";
+        at = [];
+      }
+      for (let x = 0; x < cols; x++) {
+        const cell = row.getCell(x);
+        if (!cell || cell.getWidth() === 0) continue;
+        const chars = cell.getChars() || " ";
+        text += chars;
+        for (let i = 0; i < chars.length; i++) at.push({ x: x + 1, y: y + 1 });
+      }
+    }
+    return { text, at };
+  }
   /** Addresses, and what looks like a file. Whether it exists is asked when it is opened. */
   private links(line: number) {
-    const text = this.xterm.buffer.active.getLine(line - 1)?.translateToString(true) ?? "";
+    const { text, at } = this.wholeLine(line);
     const found = [...text.matchAll(/https?:\/\/[^\s"'<>`]+[^\s"'<>`.,;:)\]}]|(?:~|\.{1,2})?\/?(?:[\w@.+-]+\/)+[\w@.+-]+(?::\d+(?::\d+)?)?|\b[\w@+-]+\.[a-z]{1,5}:\d+(?::\d+)?/gi)];
-    return found.map((match) => ({
-      range: { start: { x: match.index + 1, y: line }, end: { x: match.index + match[0].length, y: line } },
-      text: match[0],
-      activate: (event: MouseEvent, value: string) => {
-        if (isMac() ? !event.metaKey : !event.ctrlKey) return;
-        if (/^https?:/.test(value)) void ipc.openExternal(value).catch(() => {});
-        else this.events.open?.(value);
-      },
-    }));
+    return found
+      .map((match) => ({ match, start: at[match.index], end: at[match.index + match[0].length - 1] }))
+      .filter(({ start, end }) => start.y <= line && end.y >= line)
+      .map(({ match, start, end }) => ({
+        range: { start, end },
+        text: match[0],
+        activate: (event: MouseEvent, value: string) => {
+          if (isMac() ? !event.metaKey : !event.ctrlKey) return;
+          if (/^https?:/.test(value)) void ipc.openExternal(value).catch(() => {});
+          else this.events.open?.(value);
+        },
+      }));
+  }
+  /** What is there to be taken: the selection, a picture, a path or an address. */
+  private thingAt(clientX: number, clientY: number): Held | null {
+    const screen = this.host.querySelector(".xterm-screen")?.getBoundingClientRect();
+    if (!screen || clientX < screen.left || clientX >= screen.right || clientY < screen.top || clientY >= screen.bottom) return null;
+    const { cols, rows, buffer } = this.xterm;
+    const x = Math.floor(((clientX - screen.left) / screen.width) * cols) + 1;
+    const y = buffer.active.viewportY + Math.floor(((clientY - screen.top) / screen.height) * rows) + 1;
+    const [here, after] = [y * cols + x, (at: { x: number; y: number }) => at.y * cols + at.x];
+    // This one is counted from zero, and its end is the cell after the last one.
+    const chosen = this.xterm.getSelectionPosition();
+    if (chosen && here > after(chosen.start) + cols && here <= after(chosen.end) + cols) return { kind: "text", text: this.xterm.getSelection() };
+    const on = ({ range }: { range: { start: { x: number; y: number }; end: { x: number; y: number } } }) => here >= after(range.start) && here <= after(range.end);
+    const picture = this.pictures(y).find(on);
+    if (picture?.file.path) return { kind: "file", text: picture.file.name, path: picture.file.path };
+    const link = this.links(y).find(on);
+    // Without the line it speaks of.
+    if (link && !/^https?:/.test(link.text)) return { kind: "path", text: link.text.replace(/(?::\d+){1,2}$/, "") };
+    return link ? { kind: "text", text: link.text } : null;
   }
   /** The selection, or the word where the cursor is. */
   underCursor(): string {

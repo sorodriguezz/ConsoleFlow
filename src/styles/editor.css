@@ -19,7 +19,7 @@
 .file-tab.dirty .close i { opacity: 1; }
 .file-tab:is(:hover, .active:not(.dirty)) .close svg, .file-tab .close:focus-visible svg { opacity: 1; }
 .file-tab:hover .close i, .file-tab .close:focus-visible i { opacity: 0; }
-.file-tab .close:hover { background: var(--line-strong); color: var(--text); }
+.file-tab .close:hover { background: var(--pressed); color: var(--text); }
 .editor-where { display: flex; align-items: center; gap: 2px; flex: none; height: 26px; padding: 0 5px 2px 14px; color: var(--dim); font-size: 12px; }
 .editor-where .name { flex: 1; direction: rtl; text-align: left; unicode-bidi: plaintext; }
 .editor-where small { flex: none; margin-right: 8px; font-variant-numeric: tabular-nums; }
@@ -28,8 +28,47 @@
 .editor-trouble > span { flex: 1 1 200px; }
 .editor-trouble > .row { margin-left: auto; }
 
-.code { flex: 1; min-height: 0; }
+.editor-body { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; container: body / inline-size; }
+.code { flex: 1; min-width: 0; min-height: 0; }
+/* Not in sight, but with its size: it comes back where it was. */
+.code.away { position: absolute; inset: 0; visibility: hidden; }
+.editor-body.both > * { flex: 1 1 0; }
+.editor-body.both > .looks { border-left: 1px solid var(--line); }
+.editor-where .segmented { margin-right: 4px; padding: 2px; border-radius: 8px; }
+.editor-where .segmented button { display: grid; place-items: center; width: 26px; height: 19px; padding: 0; border-radius: 6px; }
+.editor-where .segmented button[aria-checked="true"] { background: var(--chosen); }
+.looks { flex: 1; min-width: 0; min-height: 0; }
+.page { display: flex; flex-direction: column; }
+.page .note { flex: none; padding: 2px 14px 8px; font-size: 12px; }
+/* A page that says nothing of its ground is on white, as in a browser. */
+.page iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; color-scheme: light; }
+.reading { overflow-y: auto; padding: 14px 28px 56px; }
+.reading .markdown { max-width: 780px; margin: 0 auto; font-size: 14.5px; line-height: 1.7; }
+.reading .markdown > :first-child { margin-top: 0; }
+.reading .markdown > * + * { margin-top: 14px; }
+.reading .markdown :is(h1, h2, h3, h4, h5, h6) { margin: 28px 0 0; font-size: 15px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em; }
+.reading .markdown h1 { font-size: 27px; }
+.reading .markdown h2 { padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 20.5px; }
+.reading .markdown h3 { font-size: 17px; }
+.reading .markdown :is(h1, h2, h3, h4, h5, h6) + * { margin-top: 10px; }
+.reading .markdown li + li, .reading .markdown li > :is(ul, ol) { margin-top: 4px; }
+.reading .markdown li:has(> input[type="checkbox"]) { list-style: none; margin-left: -20px; }
+.reading .markdown li > input[type="checkbox"] { margin: 0 6px 0 0; vertical-align: -2px; }
+.reading .markdown code { font-family: var(--code-font); font-size: .88em; }
+.reading .markdown pre { overflow-x: auto; padding: 14px 16px; line-height: 1.55; overflow-wrap: normal; }
+.reading .markdown pre code { font-size: var(--code-size); white-space: pre; }
+.reading .markdown blockquote { margin: 14px 0 0; padding: 2px 0 2px 16px; border-left: 3px solid color-mix(in srgb, var(--accent) 45%, var(--bg)); }
+.reading .markdown blockquote > * + * { margin-top: 10px; }
+.reading .markdown :is(td, th) { padding: 7px 12px; }
+.reading .markdown th { background: var(--hover); font-weight: 600; }
+.reading .markdown hr { margin: 26px 0; }
+.reading .markdown img { display: inline-block; height: auto; border-radius: 8px; vertical-align: middle; }
+.reading .markdown a { text-underline-offset: 3px; }
+.reading .markdown a:hover { text-decoration: underline; }
+.reading .markdown summary { cursor: pointer; font-weight: 550; }
 .code .cm-editor { height: 100%; background: none; color: var(--text); outline: none; font-size: var(--code-size); }
+/* Its own style comes later and draws dots around what has the keyboard. */
+.code .cm-editor.cm-focused { outline: none; }
 .code .cm-scroller { font-family: var(--code-font); font-variant-ligatures: none; line-height: 1.55; overflow: auto; }
 .code .cm-content { padding: 4px 0 40px; caret-color: var(--accent); user-select: text; -webkit-user-select: text; }
 .code .cm-line { padding: 0 16px 0 8px; }
@@ -54,7 +93,6 @@
 .code .cm-search::before { content: ""; order: 2; flex-basis: 100%; }
 .code .cm-search > [name^="replace"] { order: 3; }
 .code .cm-panel .cm-textfield { flex: 1 1 110px; max-width: 210px; min-width: 90px; min-height: 28px; margin: 0; padding: 3px 9px; border: 1px solid transparent; border-radius: var(--control); background: var(--hover); font-size: 13px; }
-.code .cm-panel .cm-textfield:focus { border-color: var(--line-strong); background: var(--bg); }
 .code .cm-panel .cm-button { min-height: 28px; margin: 0; padding: 0 7px; border: 0; border-radius: var(--control); background: none; color: var(--dim); font-size: 12px; }
 .code .cm-panel [name="select"] { display: none; }
 .code .cm-panel .cm-button:hover { background: var(--hover); color: var(--text); }

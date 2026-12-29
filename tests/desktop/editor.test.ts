@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type App, closeAll, launch } from "./driver";
+import { pdf, png } from "../services/files";
 import { eventually, front, panes, perform, sleep } from "./page";
 
 /** The files of a project beside its terminals: to be seen, changed and saved without stepping on anybody. */
@@ -193,6 +194,98 @@ it("a new file, a new name, and never over one that is there", async () => {
   await rename("otro.md");
   await eventually("why not", async () => (await app.text()).includes("Ya existe «otro.md»."));
   expect(read("docs/otro.md")).toBe("no me pises");
+});
+it("a Markdown is seen as it looks, as it is written, or both, with what is not saved yet", async () => {
+  mkdirSync(file("docs/img"), { recursive: true });
+  writeFileSync(file("docs/img/uno.png"), png(40, 20, () => [200, 40, 40]));
+  writeFileSync(file("docs/vista.md"), "---\nautor: ana\n---\n# Título\n\nVer [la otra](otro.md) y [abajo](#al-final).\n\n![Un dibujo](img/uno.png) ![Fuera](https://example.com/x.png)\n\n```ts\nconst uno = 1;\n```\n\n<script>window.malo = 1</script>\n\n## Al final\n");
+  await app.until("its row", () => document.querySelector('.tree [title="docs/vista.md"]') !== null);
+  await open("docs/vista.md");
+  await app.until("its title", () => document.querySelector(".reading h1")?.textContent === "Título");
+  await app.until("its picture", () => (document.querySelector<HTMLImageElement>(".reading img")?.naturalWidth ?? 0) === 40);
+  await app.until("the colours of its code", () => document.querySelector(".reading pre code[data-lang=ts] span") !== null);
+  expect(await app.eval(() => ({ pictures: document.querySelectorAll(".reading img").length, says: document.querySelector(".reading")!.textContent!.includes("Fuera"), bad: "malo" in window, text: getComputedStyle(document.querySelector(".code")!).visibility }))).toEqual({ pictures: 1, says: true, bad: false, text: "hidden" });
+  await app.click("Ambas");
+  await app.until("the two", () => document.querySelector(".reading") !== null && getComputedStyle(document.querySelector(".code")!).visibility === "visible");
+  await write("Nuevo ");
+  await app.until("what is written", () => document.querySelector(".reading")?.textContent?.includes("Nuevo") === true);
+  await save();
+  await eventually("saved", async () => (await dirty()) === false);
+  await app.click("Código");
+  await app.until("only the text", () => document.querySelector(".reading") === null);
+  expect(await app.eval(() => { document.querySelector<HTMLElement>(".cm-content")!.focus(); return getComputedStyle(document.querySelector(".cm-editor")!).outlineStyle; })).toBe("none");
+  // Nor anything else, with high contrast either.
+  await app.eval(() => window.__cf.settings.getState().set("highContrast", true));
+  await perform(app, "app.palette");
+  await app.until("its field", () => document.activeElement?.matches('[role="dialog"] input') === true);
+  // The window of the suites may not have the keyboard: what would be drawn with it is read from the styles.
+  expect(await app.eval(() => {
+    const own = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]).filter((rule): rule is CSSStyleRule => rule instanceof CSSStyleRule && /:focus(?!-within)/.test(rule.selectorText));
+    return [getComputedStyle(document.activeElement!).outlineStyle, own.length > 0, own.filter(({ style }) => (style.outlineStyle && style.outlineStyle !== "none") || style.borderColor || style.boxShadow).map((rule) => rule.selectorText)];
+  })).toEqual(["none", true, []]);
+  if (process.env.SHOTS) { await sleep(500); await app.snapshot(join(process.env.SHOTS, "focus.png")); }
+  await app.press("Escape");
+  await app.eval(() => window.__cf.settings.getState().set("highContrast", false));
+  await app.click("Vista");
+  await app.until("its links", () => document.querySelector('.reading a[data-local="otro.md"]') !== null);
+  await app.eval(() => document.querySelector<HTMLElement>('.reading a[data-local="otro.md"]')!.click());
+  await eventually("the other one", () => app.eval(() => document.querySelector(".editor-where .name")?.textContent === "docs/otro.md"));
+});
+it("a picture opens like any other file, at the right of the terminals, and follows the disk", async () => {
+  await app.click("img", { within: ".tree" });
+  await app.until("its row", () => document.querySelector('.tree [title="docs/img/uno.png"]') !== null);
+  await app.click(/^uno\.png/, { within: '.tree .entry:has([title="docs/img/uno.png"])' });
+  await app.until("the picture", () => (document.querySelector<HTMLImageElement>(".editor .canvas img")?.naturalWidth ?? 0) === 40);
+  expect(await dialog()).toBeNull();
+  expect(await names()).toContain("uno.png");
+  expect(await app.eval(() => document.querySelector(".editor-where")!.textContent)).toContain("40×20");
+  // Under them where there is no room for both.
+  expect(await app.eval(() => {
+    const [panes, editor] = [".desk-panes", ".desk-editor"].map((one) => document.querySelector(one)!.getBoundingClientRect());
+    return document.querySelector(".desk.to-row") ? editor.left >= panes.right : editor.top >= panes.bottom;
+  })).toBe(true);
+  await app.click("Ampliar", { within: ".editor .zoom" });
+  expect(await app.eval(() => document.querySelector(".editor .zoom")!.textContent)).toContain("125");
+  writeFileSync(file("docs/img/uno.png"), png(60, 30, () => [40, 40, 200]));
+  await app.until("the new one", () => (document.querySelector<HTMLImageElement>(".editor .canvas img")?.naturalWidth ?? 0) === 60);
+});
+it("a PDF, a page and a table are seen in their tab, and a page runs nothing", async () => {
+  writeFileSync(file("manual.pdf"), pdf(3));
+  writeFileSync(file("datos.csv"), "nombre,precio\nBase,10\n");
+  writeFileSync(file("estilo.css"), "h1 { color: rgb(200, 0, 0); }");
+  writeFileSync(file("pagina.html"), '<link rel="stylesheet" href="estilo.css"><h1>Hola</h1><img src="docs/img/uno.png"><img src="https://example.com/x.png"><script>parent.malo = 1</script>');
+  const press = async (name: string) => {
+    await app.until(name, (name) => document.querySelector(`.tree [title="${name}"]`) !== null, name);
+    await app.click(new RegExp(`^${name}`), { within: `.tree .entry:has([title="${name}"])` });
+  };
+  await press("manual.pdf");
+  await app.until("its pages", () => document.querySelector(".editor .pages")?.textContent === "1/3", undefined, 15_000);
+  expect(await dialog()).toBeNull();
+  await press("datos.csv");
+  await app.until("the table", () => document.querySelector(".editor .csv.head")?.textContent === "nombreprecio");
+  await press("pagina.html");
+  const page = () => app.eval(() => document.querySelector<HTMLIFrameElement>(".editor iframe")?.srcdoc ?? "");
+  await eventually("the page", async () => (await page()).includes("Hola"));
+  expect(await page()).toContain("rgb(200, 0, 0)");
+  expect(await page()).toContain('src="data:image/png');
+  expect(await page()).not.toMatch(/<script|example\.com/);
+  expect(await app.eval(() => ({ sandbox: document.querySelector(".editor iframe")!.getAttribute("sandbox"), bad: "malo" in window }))).toEqual({ sandbox: "", bad: false });
+  if (process.env.SHOTS) { await sleep(500); await app.snapshot(join(process.env.SHOTS, "page.png")); await press("manual.pdf"); await sleep(1200); await app.snapshot(join(process.env.SHOTS, "pdf.png")); }
+});
+it("a file and a folder are deleted, after asking, and what was open of them closes", async () => {
+  const remove = async (path: string, answer: string) => {
+    await app.eval((path) => { const one = document.querySelector<HTMLElement>(`.tree [title="${path}"]`)!; const box = one.getBoundingClientRect(); one.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.x + 9, clientY: box.y + 9 })); }, path);
+    await app.click(/^Borrar…/, { within: '[role="menu"]' });
+    await app.click(answer, { within: '[role="dialog"]' });
+    await eventually("answered", async () => (await dialog()) === null);
+  };
+  await remove("docs/vista.md", "Cancelar");
+  expect(existsSync(file("docs/vista.md"))).toBe(true);
+  await remove("docs/vista.md", "Borrar");
+  await eventually("it went", async () => !existsSync(file("docs/vista.md")) && !(await names()).includes("vista.md"));
+  await remove("docs", "Borrar");
+  await eventually("all of it", async () => !existsSync(file("docs")) && !(await tree()).some((one) => one.startsWith("docs")));
+  expect((await names()).filter((one) => /uno\.png|otro\.md|manual\.md/.test(one ?? ""))).toEqual([]);
 });
 it("a file is found by part of its name", async () => {
   await perform(app, "file.find");

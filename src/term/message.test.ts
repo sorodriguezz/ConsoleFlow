@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { around, compare, numbersOf, pieceOf, type Screen, steps } from "./message";
+import { around, compare, follow, type Given, type Mark, NEW, pieceOf, type Screen, sentAt, steps } from "./message";
 
 /** What is drawn, with `¦` where the cursor is. */
 function screen(...rows: string[]): Screen {
@@ -25,10 +25,51 @@ test("a picture is found in the message, not in one that was sent", () => {
   expect(pieceOf(both, [{ typed: "/tmp/a.pdf", kind: "pdf" }, picture], 0)).toMatchObject({ end: { y: 0, x: 24 }, keys: 1, of: 1 });
 });
 
+/** What is known after looking at each of them, one after another. */
+const seen = (given: Given[], ...screens: Screen[]) => screens.reduce<Mark[]>((was, one) => follow(one, given, was), given.map(() => NEW));
+const numbers = (all: Mark[]) => all.map((one) => (one.out ? "out" : one.number));
+
 test("each file is told the number it has in the message, which may not begin at one nor go in order", () => {
-  expect(numbersOf(screen(RULE, "❯ hola [Image #3][Image #2]¦", RULE), [picture, picture])).toEqual(["2", "3"]);
-  expect(numbersOf(screen("❯ '/tmp/a.pdf' [Image #4]¦"), [{ typed: "'/tmp/a.pdf'", kind: "pdf" }, picture])).toEqual([null, "4"]);
-  expect(numbersOf(screen("❯ [Image #4]¦"), [picture, picture])).toEqual([null, null]);
+  expect(numbers(seen([picture, picture], screen(RULE, "❯ hola [Image #3][Image #2]¦", RULE)))).toEqual(["2", "3"]);
+  expect(numbers(seen([{ typed: "'/tmp/a.pdf'", kind: "pdf" }, picture], screen("❯ '/tmp/a.pdf' [Image #4]¦")))).toEqual([null, "4"]);
+  expect(numbers(seen([picture, picture], screen("❯ [Image #4]¦")))).toEqual([null, null]);
+});
+
+test("one deleted in the message is out, the others stay, and undoing brings it back", () => {
+  const two = [picture, picture];
+  const both = screen("❯ [Image #2] y [Image #3]¦");
+  expect(numbers(seen([picture], screen("❯ [Image #3]¦"), screen("❯ ¦")))).toEqual(["out"]);
+  expect(numbers(seen(two, both, screen("❯ y [Image #3]¦")))).toEqual(["out", "3"]);
+  expect(numbers(seen(two, both, screen("❯ [Image #2] y ¦")))).toEqual(["2", "out"]);
+  expect(numbers(seen(two, both, screen("❯ ¦"), both))).toEqual(["2", "3"]);
+  expect(numbers(seen(two, both, screen("❯ ¦"), screen("❯ [Image #3]¦")))).toEqual(["out", "3"]);
+  // One more, after deleting the first.
+  const left = [...seen(two, both, screen("❯ [Image #3]¦")), NEW];
+  const three = [picture, picture, picture];
+  expect(numbers(follow(screen("❯ [Image #3]¦"), three, left))).toEqual(["out", "3", null]);
+  expect(numbers(follow(screen("❯ [Image #3][Image #4]¦"), three, left))).toEqual(["out", "3", "4"]);
+});
+
+test("in a program that counts again, the one that went was where the cursor is", () => {
+  const two = [picture, picture];
+  const both = screen("› [Image #1] y [Image #2]¦");
+  expect(numbers(seen(two, both, screen("› ¦ y [Image #1]")))).toEqual(["out", "1"]);
+  expect(numbers(seen(two, both, screen("› [Image #1] y ¦")))).toEqual(["1", "out"]);
+});
+
+test("one that has not arrived yet is not out, nor is any while there is something else in its place", () => {
+  expect(seen([picture], screen("❯ ¦"), screen("❯ ¦"))).toEqual([NEW]);
+  expect(numbers(seen([picture], screen("❯ [Image #1]¦"), screen("  Do you want it?", "❯ 1. Yes¦", "  2. No")))).toEqual(["1"]);
+  const path = { typed: "/tmp/manual.pdf", kind: "pdf" };
+  expect(numbers(seen([path], screen("❯ /tmp/manual.pdf ¦"), screen("❯ /tmp/manual.pd¦")))).toEqual(["out"]);
+  expect(numbers(seen([path, path], screen("❯ /tmp/manual.pdf /tmp/manual.pdf ¦"), screen("❯ /tmp/manual.pdf ¦")))).toEqual([null, "out"]);
+});
+
+test("of those already sent with the same number, each is told from the last", () => {
+  const rows = ["› [Image #1] uno", "", "• Veo [Image #1]", "", "› dos", "  [Image #1]", "", "› ahora"];
+  expect(sentAt(rows, 7, 0, 2, "[Image #1]")).toBe(1);
+  expect(sentAt(rows, 7, 5, 2, "[Image #1]")).toBe(0);
+  expect(sentAt(rows, 7, 2, 6, "[Image #1]")).toBeNull();
 });
 
 test("one that is no longer there is not looked for elsewhere, and between several nobody guesses", () => {

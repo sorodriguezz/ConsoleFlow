@@ -89,7 +89,9 @@ Qué puede hacer cada agente, y con qué se probó, está en [CAPACIDADES.md](CA
 - En reposo y con el teclado en la terminal gasta entre 1,4 % y 3,2 % de un núcleo; la meta era menos de 1 %. Sin el teclado, casi
   cero ([RENDIMIENTO.md](RENDIMIENTO.md)).
 - Al salir de la aplicación terminan sus procesos; al cerrar la ventana, no. No hay reconexión: lo que se retoma es la conversación del agente.
-- El editor crea, cambia y renombra archivos, pero no los borra. Abre texto de hasta 5 MB.
+- Las imágenes de un servidor no se ven en el editor, ni las que nombra un Markdown suyo. HEIC y JPEG XL dependen de lo que sepa dibujar el sistema.
+- Una imagen ya enviada se puede volver a ver desde su `[Image #1]` hasta que se cierra el panel.
+- El editor abre texto de hasta 5 MB.
 - De un DOCX se ven el texto y las tablas, no el diseño.
 - En SSH y en contenedores no hay marcas por comando ni sugerencias, salvo que ese shell emita las marcas.
 - Los archivos de un servidor están probados con un `sshd` en el mismo Mac y con guiones de Bash y Dash. Falta un servidor Linux real y Windows.

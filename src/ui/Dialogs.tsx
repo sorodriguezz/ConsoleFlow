@@ -8,10 +8,12 @@ import { platform, shortPath } from "../lib/platform";
 import { useGiven } from "../state/given";
 import { hasGit } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
+import { accountsNow, accountsOf, currentOf, hasMany } from "../state/whose";
 import { newerApp, newerOf, RELEASES, updateApp } from "../state/versions";
 import {
   activePane, activeProject, busyAgents, type Dialog, detectAgents, openDialog, openSaved, openTab, rootOf, splitPane, takesTask, useWorkspace,
 } from "../state/workspace";
+import { AccountPicker, AddAccount } from "./Accounts";
 import { Button, Field, Modal } from "./bits";
 import { Chooser } from "./Chooser";
 import { CommandForm, Commands, commandRow, editCommand, Fill } from "./Commands";
@@ -55,6 +57,8 @@ function Shown({ dialog }: { dialog: Dialog }) {
       return <LaunchAgent root={dialog.root} />;
     case "usage":
       return <Usage />;
+    case "account":
+      return <AddAccount key={dialog.agent} agent={dialog.agent} />;
     case "about":
       return <About />;
     case "layouts":
@@ -232,7 +236,8 @@ function History() {
 // --- A file to look at -----------------------------------------------------------------------------
 
 function Viewing({ file, line }: { file: Attachment; line: number | null }) {
-  const given = Object.values(useGiven.getState().by).some((all) => all.includes(file));
+  const { by, sent } = useGiven.getState();
+  const given = Object.values(by).some((all) => all.includes(file)) || Object.values(sent).some((all) => all.some((one) => one.file === file));
   const { path } = file;
   // Whoever has it in a message keeps it; otherwise nobody else will ask for it.
   useEffect(() => () => void (given || ipc.attachRemove(file.id)), [file, given]);
@@ -277,6 +282,8 @@ function LaunchAgent({ root }: { root?: string }) {
   const clis = useWorkspace((s) => s.clis);
   const [id, setId] = useState<string | null>(null);
   const [task, setTask] = useState("");
+  /** By agent: going to another one and back does not lose what was chosen. */
+  const [accounts, setAccounts] = useState<Record<string, string>>({});
   const [apart, setApart] = useState(false);
   const [branch, setBranch] = useState("");
   const [where, setWhere] = useState<"split" | "tab">("split");
@@ -299,7 +306,7 @@ function LaunchAgent({ root }: { root?: string }) {
     setProblem("");
     try {
       const cwd = apart ? (await ipc.gitWorktreeAdd(folder, branch.trim())).path : folder;
-      const opening = { cwd, agent: chosen.id, task: task.trim() || undefined, profile: { name: chosen.name, program: chosen.path, args: [], env: [] } };
+      const opening = { cwd, agent: chosen.id, task: task.trim() || undefined, profile: { name: chosen.name, program: chosen.path, args: [], env: [] }, accounts: { ...accountsNow(), ...accounts } };
       close();
       const room = where === "split" ? roomBeside() : null;
       await (room ? splitPane(room, opening) : openTab(opening));
@@ -330,9 +337,11 @@ function LaunchAgent({ root }: { root?: string }) {
             <b>{cli.name}</b>
             <small>{cli.version ? (/\d+(\.\d+)+\S*/.exec(cli.version)?.[0] ?? cli.version) : asked ? t("versión desconocida", "unknown version") : "…"}{newerOf(cli.id, cli.version) && <em> {t(`hay ${newerOf(cli.id, cli.version)}`, `${newerOf(cli.id, cli.version)} is out`)}</em>}</small>
             <small>{cli.terminal === "hooks" ? t("Avisa cuando te necesita", "Tells when it needs you") : t("Se avisa cuando termina", "You are told when it ends")}</small>
+            {hasMany(cli.id) && <small>{t(`${accountsOf(cli.id).length} cuentas`, `${accountsOf(cli.id).length} accounts`)}</small>}
           </button>
         ))}
       </div>
+      {chosen && <AccountPicker agent={chosen.id} chosen={accounts[chosen.id] ?? currentOf(chosen.id)} onChoose={(account) => setAccounts({ ...accounts, [chosen.id]: account })} />}
       {chosen && takesTask(chosen.id) && (
         <Field label={t("Tarea", "Task")} note={t("Opcional: se la das al empezar.", "Optional: given to it when it starts.")}>
           {(field) => <textarea id={field} rows={2} value={task} onChange={(e) => setTask(e.target.value)} />}

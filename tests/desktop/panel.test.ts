@@ -43,14 +43,16 @@ afterAll(closeAll);
 
 const given = () => app.eval((id) => (window.__cf.given.getState().by[id] ?? []).map((one: { name: string; path: string }) => ({ name: one.name, path: one.path })) as { name: string; path: string }[], agent);
 const thumbs = () => app.eval(() => document.querySelectorAll(".given li img").length);
-/** As the system says it: over the middle of the pane in front. */
-const drop = (paths: string[]) =>
-  app.eval(async (paths) => {
-    const area = document.querySelector(".pane.focused")!.getBoundingClientRect();
-    const position = { x: (area.left + area.width / 2) * devicePixelRatio, y: (area.top + area.height / 2) * devicePixelRatio };
+/** As the system says it: over the middle of the pane in front, or of another. */
+const drop = (paths: string[], pane?: string) =>
+  app.eval(async ({ paths, pane }) => {
+    const area = (pane ? window.__cf.terms.get(pane).xterm.element.closest(".pane") : document.querySelector(".pane.focused"))!.getBoundingClientRect();
+    // Only Windows says it in pixels of the screen.
+    const scale = navigator.userAgent.includes("Windows") ? devicePixelRatio : window.__cf.settings.getState().settings.zoom;
+    const position = { x: (area.left + area.width / 2) * scale, y: (area.top + area.height / 2) * scale };
     const { invoke } = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
     for (const event of ["tauri://drag-enter", "tauri://drag-drop"]) await invoke("plugin:event|emit_to", { target: { kind: "Webview", label: "main" }, event, payload: { paths, position } });
-  }, paths);
+  }, { paths, pane });
 
 describe("what is given to an agent", () => {
   it("a pasted picture goes in the message as a file, is seen under it, and nothing is sent", async () => {
@@ -146,6 +148,60 @@ describe("what is given to an agent", () => {
     await closePane(app);
   });
 
+  it("one deleted in the message leaves from under it, and once sent it is seen from its number", async () => {
+    const shell = await split(app);
+    await app.type(`node ${fileURLToPath(new URL("../services/message.mjs", import.meta.url))}\r`, shell);
+    await app.shows("❯", shell);
+    const give = (name: string) => app.eval(({ id, path }) => window.__cf.attachPaths(window.__cf.workspace.getState().panes[id], [path]), { id: shell, path: join(work, name) });
+    const under = (count: number) => app.until(`${count} under it`, (count) => document.querySelectorAll(".given li").length === count, count);
+    await give("la captura.png");
+    await eventually("its number", () => app.eval(() => document.querySelector(".given .number-in")?.textContent === "#1"));
+    // The space that goes after it, and it.
+    await app.type("\x7f\x7f", shell);
+    await under(0);
+    await app.type("mira ", shell);
+    await give("la captura.png");
+    await eventually("the new one alone", () => app.eval(() => [...document.querySelectorAll(".given li")].map((one) => one.querySelector(".number-in")?.textContent).join() === "#2"));
+    await app.type("\r", shell);
+    await under(0);
+    const mouse = (...kinds: string[]) =>
+      app.eval(({ id, kinds }) => {
+        const { xterm } = window.__cf.terms.get(id);
+        const buffer = xterm.buffer.active;
+        const y = Array.from({ length: xterm.rows }, (_, y) => buffer.getLine(buffer.viewportY + y)?.translateToString(true) ?? "").findIndex((row: string) => row.includes("[Image #2]"));
+        const x = buffer.getLine(buffer.viewportY + y).translateToString(true).indexOf("[Image #2]") + 3;
+        const screen = xterm.element.querySelector(".xterm-screen");
+        const box = screen.getBoundingClientRect();
+        const at = { bubbles: true, cancelable: true, clientX: box.left + ((x + 0.5) * box.width) / xterm.cols, clientY: box.top + ((y + 0.5) * box.height) / xterm.rows };
+        for (const kind of kinds) screen.dispatchEvent(new MouseEvent(kind, at));
+      }, { id: shell, kinds });
+    // Sent, with another message under it.
+    await eventually("the next one", async () => /\[Image #2\][\s─]+❯\s*─/.test(await app.screen(shell)));
+    await mouse("mousemove");
+    await app.until("it, in large", () => document.querySelector(".given-peek")?.textContent?.includes("900×400"));
+    await mouse("mousedown", "mouseup");
+    await app.until("it, open", () => document.querySelector('[role="dialog"] .canvas img') !== null);
+    expect(await app.eval(() => document.querySelector(".given-peek"))).toBeNull();
+    await app.press("Escape");
+    await app.type("\u0003", shell);
+    await app.shows(/% $|%$/, shell);
+    await closePane(app);
+  });
+
+  it("what is dropped goes to the pane it falls on, whatever has the keyboard", async () => {
+    const right = await split(app);
+    const left = agent;
+    await app.eval((id) => window.__cf.workspace.setState((s: { tabs: { id: string; focused: string }[]; active: string }) => ({ tabs: s.tabs.map((one) => (one.id === s.active ? { ...one, focused: id } : one)) })), left);
+    await app.eval(() => (document.activeElement as HTMLElement)?.blur());
+    expect(await front(app)).toBe(left);
+    await drop([join(work, "manual.pdf")], right);
+    await eventually("its path at the right", async () => (await app.screen(right)).replace(/\n/g, "").includes(join(work, "manual.pdf")));
+    expect(await given()).toEqual([]);
+    expect(await front(app)).toBe(right);
+    await app.type("\u0003", right);
+    await closePane(app);
+  });
+
   it("the last error of a terminal goes in its message, and waits there", async () => {
     await app.type("pegar\r", agent);
     await app.shows("listo", agent);
@@ -199,13 +255,13 @@ describe("what is written in the files", () => {
   });
 });
 
-describe("notices, at the right", () => {
+describe("notices, under their bell", () => {
   it("the past ones are deleted one by one or all together, and a request is not", async () => {
     const id = await front(app);
     const report = (run: string, kind: string) => app.eval(({ id, run, kind }) => window.__cf.ipc.noticeReport({ projectId: "p", sessionId: id, runId: run, requestId: null, origin: "shell" }, kind, "observed", `orden ${run}`, null), { id, run, kind });
     for (const run of ["a", "b", "c"]) await report(run, "longCommand");
     await app.eval((id) => window.__cf.ipc.noticesSeen(id), id);
-    await app.eval(() => window.__cf.workspace.setState({ inspectorTab: "notices" }));
+    await app.eval(() => window.__cf.workspace.setState({ noticesOpen: true }));
     await app.click(/^Anteriores/);
     const past = () => app.eval(() => [...document.querySelectorAll(".past li span")].map((one) => one.textContent));
     const before = (await past()).length;
@@ -214,6 +270,17 @@ describe("notices, at the right", () => {
     expect(await past()).not.toContain("Terminó: orden b");
     await app.click("Limpiar");
     await app.until("none, and nothing to clear", () => !document.querySelector(".past li") && ![...document.querySelectorAll(".notices button")].some((one) => one.textContent === "Limpiar"));
+    // They are not a part of the panel, and leave with Escape, with the bell and with a press outside.
+    const tabs = () => app.eval(() => [...document.querySelectorAll(".inspector [role=tab]")].map((one) => one.firstChild?.nodeName === "#text" ? one.firstChild.textContent : one.childNodes[1]?.textContent).join());
+    await app.eval(() => (window.__cf.workspace.setState({ inspectorTab: "files" }), window.__cf.settings.getState().set("inspector", true)));
+    await eventually("only the two", async () => (await tabs()) === "Archivos,Cambios");
+    const gone = () => app.until("they left", () => document.querySelector(".notices-sheet:not([inert])") === null);
+    await app.eval(() => document.querySelector(".notices-sheet")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await gone();
+    await app.click(/^Avisos/, { within: ".topbar" });
+    await app.until("they are back", () => document.querySelector(".notices-sheet:not([inert])") !== null);
+    await app.eval(() => document.querySelector(".topbar .spacer")!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+    await gone();
   });
 });
 

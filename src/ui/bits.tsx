@@ -1,7 +1,9 @@
-import { X } from "lucide-react";
-import { type ButtonHTMLAttributes, type ReactNode, useEffect, useId, useRef } from "react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { type ButtonHTMLAttributes, type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { t } from "../lib/i18n";
-import { leaving, useMark } from "../lib/motion";
+import { leaving, moves, useMark } from "../lib/motion";
+import type { Progress } from "../term/osc";
 
 /** An icon that does something. Its name is said to whoever cannot see it, and shown on hover. */
 export function IconButton({ label, shortcut, active, className = "", children, ...rest }: { label: string; shortcut?: string; active?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -172,11 +174,39 @@ export function Modal({ title, onClose, children, className = "", footer, bare }
   );
 }
 
-/** A bar between two parts that is dragged, or moved with the arrows. */
+/** Between two pieces, and dragged to give room to one of them. As in CodeFlow: a grip in the middle that is found when it
+ *  is looked for, a light where the pointer is, and when it is pressed the line lights up from there to its ends, with
+ *  an arrow to where it goes. Nothing of it is drawn by React while it moves. */
 export function Divider({ dir, label, value, onMove, onDone }: { dir: "row" | "column"; label: string; value: number; onMove: (delta: number, from: PointerEvent | null) => void; onDone?: () => void }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const tips = useRef<HTMLSpanElement>(null);
+  const [press, setPress] = useState<{ at: number; n: number; on: boolean } | null>(null);
+  const [way, setWay] = useState(0);
+  const along = (e: { clientX: number; clientY: number }) => {
+    const box = bar.current?.getBoundingClientRect();
+    return box ? (dir === "row" ? e.clientY - box.top : e.clientX - box.left) : 0;
+  };
+  const point = (e: { clientX: number; clientY: number }) => {
+    bar.current?.style.setProperty("--at", `${along(e)}px`);
+    const box = bar.current?.getBoundingClientRect();
+    if (!tips.current || !box) return;
+    const long = dir === "row" ? box.height : box.width;
+    const at = Math.max(14, Math.min(long - 14, along(e)));
+    Object.assign(tips.current.style, { left: `${dir === "row" ? box.left + box.width / 2 : box.left + at}px`, top: `${dir === "row" ? box.top + at : box.top + box.height / 2}px` });
+  };
+  const held = useRef({ x: 0, y: 0 });
+  useLayoutEffect(() => {
+    if (press?.on) point({ clientX: held.current.x, clientY: held.current.y });
+  });
+  useEffect(() => {
+    if (!press || press.on) return;
+    const gone = setTimeout(() => setPress(null), 540);
+    return () => clearTimeout(gone);
+  }, [press]);
   return (
     <div
-      className={`divider to-${dir}`}
+      ref={bar}
+      className={`divider to-${dir} ${press ? (press.on ? "held" : "let-go") : ""}`}
       role="separator"
       aria-orientation={dir === "row" ? "vertical" : "horizontal"}
       aria-label={label}
@@ -190,23 +220,67 @@ export function Divider({ dir, label, value, onMove, onDone }: { dir: "row" | "c
           onDone?.();
         }
       }}
+      onPointerEnter={point}
+      onPointerMove={point}
       onPointerDown={(e) => {
+        if (e.button !== 0) return;
         e.preventDefault();
-        const bar = e.currentTarget;
-        bar.setPointerCapture(e.pointerId);
+        const { currentTarget: it, pointerId } = e;
+        it.setPointerCapture(pointerId);
         let last = dir === "row" ? e.clientX : e.clientY;
+        let heading = 0;
+        held.current = { x: e.clientX, y: e.clientY };
+        document.documentElement.dataset.dragging = dir;
+        setWay(0);
+        if (moves()) setPress((was) => ({ at: along(e), n: (was?.n ?? 0) + 1, on: true }));
         const move = (event: PointerEvent) => {
+          held.current = { x: event.clientX, y: event.clientY };
           const at = dir === "row" ? event.clientX : event.clientY;
+          const to = Math.sign(at - last);
+          if (to && to !== heading) setWay((heading = to));
           onMove(at - last, event);
           last = at;
+          requestAnimationFrame(() => point(event));
         };
         const up = () => {
-          bar.removeEventListener("pointermove", move);
+          for (const end of ["pointerup", "pointercancel"]) it.removeEventListener(end, up);
+          it.removeEventListener("pointermove", move);
+          delete document.documentElement.dataset.dragging;
+          setPress((was) => was && { ...was, on: false });
           onDone?.();
         };
-        bar.addEventListener("pointermove", move);
-        bar.addEventListener("pointerup", up, { once: true });
+        it.addEventListener("pointermove", move);
+        for (const end of ["pointerup", "pointercancel"]) it.addEventListener(end, up);
       }}
-    />
+    >
+      <i className="glow" />
+      {press && (
+        <span key={`${press.n}${press.on}`} className={`lit ${press.on ? "" : "out"}`} aria-hidden="true" style={{ "--from": `${press.at}px` } as CSSProperties}>
+          <i className="halo" />
+          <i className="core" />
+          {press.on && <i className="pulse back" />}
+          {press.on && <i className="pulse forth" />}
+        </span>
+      )}
+      <i className="grip" />
+      {press?.on &&
+        createPortal(
+          <span ref={tips} className="divider-tips" data-dir={dir} data-way={way} aria-hidden="true">
+            <ChevronLeft size={14} strokeWidth={2.6} className="before one" />
+            <ChevronRight size={14} strokeWidth={2.6} className="before other" />
+            <ChevronRight size={14} strokeWidth={2.6} className="tip" />
+          </span>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+/** How far a program says it is, in a line. */
+export function ProgressBar({ progress: { state, value } }: { progress: Progress }) {
+  return (
+    <div className={`progress ${state} ${value === null ? "unknown" : ""}`} role="progressbar" aria-label={t("Progreso", "Progress")} aria-valuenow={value ?? undefined} aria-valuemin={0} aria-valuemax={100}>
+      <i style={value === null ? undefined : { width: `${value}%` }} />
+    </div>
   );
 }

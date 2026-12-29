@@ -10,21 +10,24 @@ import { useCompact } from "../lib/room";
 import { shortPath } from "../lib/platform";
 import { addressOf, type Remote } from "../lib/remote";
 import { ACCENTS } from "../lib/theme";
-import { byUse, levelOf, limitName, tightest } from "../lib/usage";
+import { byUse, leftOf, levelOf, limitName, tightest } from "../lib/usage";
 import { brieflyOf, needsAnswer, useNotices } from "../state/attention";
 import { hasAgents, hasGit, hasMeter } from "../state/installed";
 import { agentOf } from "../state/plans";
 import { byName, connect, editRemote, forgetRemote } from "../state/remotes";
 import { useSettings } from "../state/settings";
+import { accountOf, currentOf, hasMany, initialsOf, nameOf } from "../state/whose";
 import { newerApp, newerOf } from "../state/versions";
 import { activePane, activeProject, askText, canResume, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
 import { keyFor, perform } from "./actions";
 import { Divider, IconButton, Mark, Segmented } from "./bits";
 import { Lines } from "./Diff";
 import { profileEntries, remoteEntries } from "./entries";
+import { useDragged } from "./drag";
 import { AgentMark, PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu } from "./Menu";
 import { useTerm } from "./TopBar";
+import { AccountList } from "./Accounts";
 import { PlanCard } from "./Usage";
 
 export function Sidebar() {
@@ -267,6 +270,7 @@ type Doing = "asks" | "failed" | "working" | "done" | "idle";
 /** Who it is, and under it what it is doing or did last. A shell that has not run anything takes one line. */
 function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const view = useTerm(pane.id);
+  const held = useDragged((s) => s?.over === pane.id);
   const status = useWorkspace((s) => s.statuses[pane.id]);
   const working = useWorkspace((s) => workingSince(s, pane.id));
   const front = useWorkspace((s) => s.tabs.find((tab) => tab.id === s.active)?.focused === pane.id);
@@ -276,8 +280,10 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   });
   const asked = useNotices((s) => s.all.find((n) => n.state === "open" && n.sessionId === pane.id && needsAnswer(n)));
   const before = useNotices((s) => s.all.findLast((n) => n.sessionId === pane.id && n.state === "resolved"));
-  const ports = useWorkspace((s) => s.ports[pane.id]);
   const agent = agentOf(pane);
+  // The servers an agent starts and stops are not what somebody looks for in its row.
+  const ports = useWorkspace((s) => (agent ? undefined : s.ports[pane.id]));
+  const whose = useSettings((s) => (agent && !pane.remote && hasMany(agent, s.settings) ? nameOf(agent, accountOf(pane, agent, s.settings), s.settings) : null));
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const over = view.phase === "exited" || view.phase === "failed";
   const state: Doing = notice ?? (working !== null && !over ? "working" : status?.state === "failed" ? "failed" : "idle");
@@ -346,7 +352,8 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const tall = agent !== null || last !== undefined;
   const heard = ports && ports.length > 0 && <span className="ports" title={ports.map((port) => t(`Servidor en localhost:${port}`, `Server on localhost:${port}`)).join("\n")}>{ports.slice(0, 2).map((port) => `:${port}`).join(" ")}{ports.length > 2 ? "…" : ""}</span>;
   return (
-    <li className={`entry ${front ? "active" : ""}`}>
+    <li
+      data-session={pane.id} className={`${held ? "taking " : ""}entry ${front ? "active" : ""}`}>
       {front && <Mark group="sessions" />}
       <button
         type="button"
@@ -367,9 +374,8 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
         <span className="name">{label}</span>
         {agent ? (
           <>
-            <small className={`says ${state}`}>{says}</small>
+            <small className={`says ${state}`}>{whose && `${whose} · `}{says}</small>
             <small className="since">
-              {heard}
               {wrote && wrote[0] + wrote[1] > 0 && <Lines added={wrote[0]} removed={wrote[1]} />}
               {since && !phase ? brief(Date.now() - since) : ""}
             </small>
@@ -406,13 +412,14 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
 /** Two rings around whose they are: outside the window that will run out first, inside the next one of another length. */
 function Rings({ plan }: { plan: Plan }) {
   const [first, ...rest] = byUse(plan);
-  const next = rest.find((limit) => limit.kind !== first.kind);
+  const next = rest.find((limit) => limit.kind !== first?.kind);
   const ring = (used: number, r: number, wide: number, inner = false) => {
     const around = 2 * Math.PI * r;
+    const left = leftOf(used);
     // What is nearly nothing is still seen.
-    const long = used <= 0 ? 0 : Math.max(0.5, (Math.min(100, used) / 100) * around - (used >= 100 ? 0 : wide / 2));
+    const long = left <= 0 ? 0 : Math.max(0.5, (left / 100) * around - (left >= 100 ? 0 : wide / 2));
     return (
-      <g className={`${levelOf(used)}${inner ? " inner" : ""}`} strokeWidth={wide} fill="none">
+      <g className={`${levelOf(used)}${inner ? " inner" : ""}${long > 0 ? "" : " spent"}`} strokeWidth={wide} fill="none">
         <circle cx={22} cy={22} r={r} className="track" />
         {long > 0 && <circle cx={22} cy={22} r={r} strokeDasharray={`${long} ${around}`} strokeLinecap="round" transform="rotate(-90 22 22)" />}
       </g>
@@ -421,53 +428,63 @@ function Rings({ plan }: { plan: Plan }) {
   return (
     <span className="rings">
       <svg viewBox="0 0 44 44" aria-hidden="true">
-        {ring(first.used, 20, 4)}
+        {ring(first?.used ?? 0, 20, 4)}
         {next && ring(next.used, 14, 3, true)}
       </svg>
       <AgentMark agent={plan.id} size={12} />
     </span>
   );
 }
-/** How full each subscription is, always in sight. Pointing at one says whose it is and all its limits, and
- *  the whole view is one click away. */
+/** How much is left of each subscription, always in sight. Pointing at one says all its limits; pressing it, the accounts of
+ *  that agent, and the way to the whole view. */
 function Plans() {
-  const plans = useSettings((s) => s.settings.plans);
+  const all = useSettings((s) => s.settings);
   const [seen, setSeen] = useState<{ id: string; left: number; bottom: number } | null>(null);
-  const known = plans.filter((plan) => plan.limits.length > 0);
-  const show = () => {
-    setSeen(null);
-    perform("usage.show");
-  };
+  const [open, setOpen] = useState<{ id: string; left: number; bottom: number } | null>(null);
+  // One for each agent: of the account that is used now.
+  const known = [...new Set(all.plans.filter((plan) => plan.limits.length > 0 || hasMany(plan.id, all)).map((plan) => plan.id))].flatMap((id) => {
+    const mine = all.plans.filter((plan) => plan.id === id);
+    const now = mine.find((plan) => plan.account === currentOf(id, all));
+    return now ? [now] : mine.length > 0 ? [{ ...mine[0], account: currentOf(id, all), plan: null, limits: [], problem: null }] : [];
+  });
   // Over the row, so that the others stay in sight.
-  const look = (plan: Plan, tile: HTMLElement) => {
+  const over = (id: string, tile: HTMLElement) => {
     const box = tile.closest("footer")!.getBoundingClientRect();
-    setSeen({ id: plan.id, left: box.left, bottom: window.innerHeight - box.top + 8 });
+    return { id, left: box.left, bottom: window.innerHeight - box.top + 8 };
   };
   if (known.length === 0)
     return (
-      <IconButton label={t("Consumo", "Usage")} onClick={show}>
+      <IconButton label={t("Consumo", "Usage")} onClick={() => perform("usage.show")}>
         <Gauge size={15} />
       </IconButton>
     );
-  const peek = known.find((plan) => plan.id === seen?.id);
+  const peek = open ? undefined : known.find((plan) => plan.id === seen?.id);
   return (
     <div className="plan-box" role="group" aria-label={t("Consumo", "Usage")}>
       {known.map((plan) => {
-        const limit = tightest(plan)!;
-        const again = limit.resetsAt ? t(` · se renueva en ${until(limit.resetsAt - Date.now())}`, ` · renews in ${until(limit.resetsAt - Date.now())}`) : "";
+        const limit = tightest(plan);
+        const again = limit?.resetsAt ? t(` · se renueva en ${until(limit.resetsAt - Date.now())}`, ` · renews in ${until(limit.resetsAt - Date.now())}`) : "";
+        const name = hasMany(plan.id, all) ? nameOf(plan.id, plan.account, all) : null;
         return (
           <button
             key={plan.id}
             type="button"
             className="plan-ring"
-            aria-label={`${plan.name}, ${limitName(limit)}: ${Math.round(limit.used)} %${again}`}
-            onPointerEnter={(e) => look(plan, e.currentTarget)}
+            aria-haspopup="dialog"
+            aria-expanded={open?.id === plan.id}
+            aria-label={`${plan.name}${name ? ` · ${name}` : ""}${limit ? `, ${limitName(limit)}: ${t(`queda ${Math.round(leftOf(limit.used))} %`, `${Math.round(leftOf(limit.used))}% left`)}${again}` : ""}`}
+            onPointerEnter={(e) => setSeen(over(plan.id, e.currentTarget))}
             onPointerLeave={() => setSeen(null)}
-            onFocus={(e) => e.currentTarget.matches(":focus-visible") && look(plan, e.currentTarget)}
+            onFocus={(e) => e.currentTarget.matches(":focus-visible") && setSeen(over(plan.id, e.currentTarget))}
             onBlur={() => setSeen(null)}
-            onClick={show}
+            onClick={(e) => {
+              const at = over(plan.id, e.currentTarget);
+              setSeen(null);
+              setOpen((was) => (was?.id === plan.id ? null : at));
+            }}
           >
             <Rings plan={plan} />
+            {name && <span className={`whose ${limit ? levelOf(limit.used) : ""}`} aria-hidden="true">{initialsOf(plan.id, plan.account, all)}</span>}
           </button>
         );
       })}
@@ -479,6 +496,7 @@ function Plans() {
           </div>,
           document.body,
         )}
+      {open && <AccountList key={open.id} agent={open.id} at={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

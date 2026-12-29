@@ -1,11 +1,11 @@
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { create } from "zustand";
 import type { AgentStatus, Notice } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { coversTerminals } from "./editor";
-import { type Settings, settings, useSettings } from "./settings";
+import { type Settings, settings } from "./settings";
 import { focusPane, listeners, noteConversation, projectOf, toast, useWorkspace, visiblePanes } from "./workspace";
 
 export const useNotices = create<{ all: Notice[] }>(() => ({ all: [] }));
@@ -84,7 +84,42 @@ const inFront = (sessionId: string) => {
   return s.windowFocused && !coversTerminals() && visiblePanes(s).includes(sessionId);
 };
 
+/** How many times the window lit up: each one starts the light again. */
+export const useFlash = create<{ times: number }>(() => ({ times: 0 }));
+let lit = 0;
+/** An agent finished. Several at once are one light. */
+export function flash() {
+  const s = settings();
+  if (!s.flash || isQuiet(s, new Date()) || Date.now() - lit < 1500) return;
+  lit = Date.now();
+  useFlash.setState(({ times }) => ({ times: times + 1 }));
+}
+
+/** The terminals that rang: how many times, to light up again, and whether nobody has been there since. */
+export const useBells = create<Record<string, { times: number; unseen: boolean }>>(() => ({}));
+let rang = 0;
+function ring(id: string) {
+  const s = settings();
+  // Some programs ring at every key.
+  if (!s.bell || Date.now() - rang < 250) return;
+  rang = Date.now();
+  useBells.setState((all) => ({ [id]: { times: (all[id]?.times ?? 0) + 1, unseen: !inFront(id) } }));
+  bounce();
+}
+/** The icon calls once, when another app is in front. The system does nothing with ours already there. */
+function bounce() {
+  const s = settings();
+  if (s.bounce && !isQuiet(s, new Date()) && !useWorkspace.getState().windowFocused) void getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
+}
+const heard = () => {
+  const now = useBells.getState();
+  const seen = Object.keys(now).filter((id) => now[id].unseen && inFront(id));
+  if (seen.length > 0) useBells.setState(Object.fromEntries(seen.map((id) => [id, { ...now[id], unseen: false }])));
+};
+
 async function arrived(n: Notice) {
+  if (needsAnswer(n) || n.kind === "finished") bounce();
+  if (n.kind === "finished") flash();
   if (inFront(n.sessionId)) {
     // It is on screen: saying it again would be noise. A request stays in the tray until answered.
     if (!needsAnswer(n)) void ipc.noticesSeen(n.sessionId);
@@ -109,12 +144,12 @@ export async function goTo(id: string) {
   if (!n) return;
   const { panes } = useWorkspace.getState();
   if (panes[n.sessionId]) {
+    useWorkspace.setState({ noticesOpen: false });
     focusPane(n.sessionId);
     if (n.blockId) (await import("../term/term")).terms.get(n.sessionId)?.goTo(n.blockId);
   } else {
     // Its pane was closed: what is left is the notice.
-    useSettings.getState().set("inspector", true);
-    useWorkspace.setState({ inspectorTab: "notices" });
+    useWorkspace.setState({ noticesOpen: true });
   }
   if (!needsAnswer(n)) void ipc.noticesSeen(n.sessionId);
 }
@@ -153,7 +188,9 @@ export function startAttention() {
     if (useWorkspace.getState().statuses[pane.id]) return;
     report(pane, crypto.randomUUID(), "info", "untrusted", text, null, "terminal");
   };
+  useWorkspace.subscribe(heard);
   listeners.bell = (pane) => {
+    ring(pane.id);
     if (!pane.agent || useWorkspace.getState().statuses[pane.id]) return;
     // One per minute at most: some programs ring at every key.
     report(pane, `bell-${Math.floor(Date.now() / 60_000)}`, "maybeWaiting", "untrusted", pane.profile.name, null, pane.agent);
@@ -166,6 +203,11 @@ export function startAttention() {
       report(pane, `exit-${Date.now()}`, failed ? "failed" : "finished", "observed", pane.profile.name, null, pane.agent as string);
     });
   };
+  // The ones that say nothing by themselves are seen to stop. A moment of work is not a task.
+  useWorkspace.subscribe((now, before) => {
+    if (now.observed === before.observed) return;
+    for (const [id, since] of Object.entries(before.observed)) if (since !== null && now.observed[id] === null && !now.statuses[id] && Date.now() - since > 3000) flash();
+  });
   const finished = listeners.finished;
   listeners.finished = (pane, block) => {
     finished(pane, block);

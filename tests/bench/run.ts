@@ -378,7 +378,7 @@ const machine = {
   webview: `WebKit ${sh("defaults", "read", "/System/Library/Frameworks/WebKit.framework/Resources/Info", "CFBundleVersion")}`,
   power: sh("pmset", "-g", "batt").split("\n")[0],
   window: "1280×800",
-  font: "JetBrains Mono, 14",
+  font: "JetBrains Mono, 12",
   shell: sh("/bin/zsh", "--version"),
   history: "10 000 lines for each terminal",
 };

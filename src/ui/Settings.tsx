@@ -169,6 +169,7 @@ function General() {
           )}
         </Field>
         <Switch label={t("Seguir en segundo plano al cerrar la ventana", "Keep running when the window is closed")} note={t("Las terminales y los agentes continúan. Para detenerlos, usa «Salir».", "Terminals and agents go on. To stop them, use “Quit”.")} checked={values.background} onChange={(on) => set("background", on)} />
+        <Switch label={t("Recuperar lo que mostraba cada terminal al abrir", "Bring back what each terminal showed on opening")} note={t("Vuelve el texto; los comandos no se repiten. Lo que parece una clave se oculta antes de guardarse.", "The text comes back; no command runs again. What looks like a key is hidden before it is saved.")} checked={values.recall} onChange={(on) => set("recall", on)} />
       </Group>
       <Versions />
       <Help />
@@ -423,13 +424,28 @@ function TerminalPart() {
       </Group>
       <Group title={t("Uso", "Use")}>
         <Switch label={t("Copiar al seleccionar", "Copy on select")} checked={values.copyOnSelect} onChange={(on) => set("copyOnSelect", on)} />
+        <Switch label={t("Los programas pueden copiar", "Programs can copy")} note={t("vim, tmux o un servidor dejan texto en tu portapapeles. Nunca lo leen.", "vim, tmux or a server leave text in your clipboard. They never read it.")} checked={values.programsCopy} onChange={(on) => set("programsCopy", on)} />
+        <Field label={t("Velocidad al desplazar", "Scrolling speed")}>
+          {() => (
+            <Segmented
+              label={t("Velocidad al desplazar", "Scrolling speed")}
+              value={String(values.scrollSpeed)}
+              options={[
+                { value: "1", text: t("Tranquila", "Calm") },
+                { value: "1.5", text: t("Normal", "Normal") },
+                { value: "2.5", text: t("Rápida", "Fast") },
+              ]}
+              onChange={(speed) => set("scrollSpeed", Number(speed))}
+            />
+          )}
+        </Field>
         <Switch label={t("Índice de bloques", "Block index")} note={t("Una marca por comando al borde de la terminal.", "A mark per command at the edge of the terminal.")} checked={values.blocks} onChange={(on) => set("blocks", on)} />
         <Switch label={t("Comando a la vista", "Command in sight")} note={t("Al subir por una salida larga, el comando que la imprimió se queda arriba.", "When going up a long output, the command that printed it stays at the top.")} checked={values.sticky} onChange={(on) => set("sticky", on)} />
         <Numeric label={t("Líneas que se recuerdan", "Lines remembered")} note={t("En cada terminal.", "In each terminal.")} name="scrollback" min={100} max={200_000} step={1000} />
         {isMac() && <Switch label={t("⌥ como tecla Meta", "⌥ as Meta")} note={t("Con un teclado en español, ⌥ escribe @, # y |: déjalo apagado si los necesitas.", "On many keyboards ⌥ types @, # and |: leave it off if you need them.")} checked={values.optionIsMeta} onChange={(on) => set("optionIsMeta", on)} />}
         <Switch label={t("Lector de pantalla", "Screen reader")} note={t("La terminal dice lo que aparece. Consume algo más.", "The terminal says what appears. Uses a little more.")} checked={values.screenReader} onChange={(on) => set("screenReader", on)} />
       </Group>
-      <Reset keys={["fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "copyOnSelect", "blocks", "suggest", "complete", "colorize", "correct", "sticky", "scrollback", "optionIsMeta", "screenReader"]} />
+      <Reset keys={["fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "copyOnSelect", "programsCopy", "scrollSpeed", "blocks", "suggest", "complete", "colorize", "correct", "sticky", "scrollback", "optionIsMeta", "screenReader"]} />
     </>
   );
 }
@@ -704,6 +720,11 @@ function NoticesPart() {
             <Field label={t("Hasta", "To")}>{(id) => <input id={id} type="time" value={quiet.to} onChange={(e) => e.target.value && set("quiet", { ...quiet, to: e.target.value })} />}</Field>
           </>
         )}
+      </Group>
+      <Group title={t("Dentro de la aplicación", "Inside the app")}>
+        <Switch label={t("Destello cuando un agente termina", "Flash when an agent finishes")} note={t("Una luz breve en el borde de la ventana.", "A brief light around the edge of the window.")} checked={values.flash} onChange={(on) => set("flash", on)} />
+        <Switch label={t("Campana visible", "Visible bell")} note={t("La terminal se ilumina cuando su programa toca la campana, y su pestaña queda marcada si no la ves.", "The terminal lights up when its program rings, and its tab stays marked if you do not see it.")} checked={values.bell} onChange={(on) => set("bell", on)} />
+        <Switch label={isMac() ? t("Saltar en el Dock", "Bounce in the Dock") : t("Llamar desde la barra de tareas", "Call from the task bar")} note={t("Si estás en otra aplicación y algo te espera, termina o suena.", "If you are in another app and something waits, finishes or rings.")} checked={values.bounce} onChange={(on) => set("bounce", on)} />
       </Group>
       <Group title={t("Comandos largos", "Long commands")}>
         <Numeric label={t("Avisar si tardan más de", "Tell me if they take over")} name="longCommandSeconds" min={1} max={3600} unit="s" />

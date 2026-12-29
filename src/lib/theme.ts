@@ -101,6 +101,8 @@ export function palette(theme: Theme, accent: string, highContrast: boolean): Re
     "--card-hover": mix(bg, text, theme.dark ? 0.055 : 0.04),
     "--card-active": mix(bg, text, theme.dark ? 0.105 : 0.08),
     "--text": text,
+    // Over something already lit. Not the colour of a line, which in high contrast is nearly the one of the text.
+    "--pressed": mix(panel, text, theme.dark ? 0.2 : 0.16),
     "--dim": both(mix(panel, text, highContrast ? 0.9 : 0.6)),
     "--line": line(highContrast ? 0.55 : theme.dark ? 0.075 : 0.09),
     "--line-strong": line(highContrast ? 0.8 : 0.2),
@@ -115,6 +117,9 @@ export function palette(theme: Theme, accent: string, highContrast: boolean): Re
     "--ok": both(theme.dark ? "#5bd08a" : "#14773a"),
     "--warn": both(theme.dark ? "#f0c05a" : "#8a5a00"),
     "--bad": both(theme.dark ? "#ff6b6b" : "#c4281f"),
+    // Drawn and not written: a yellow that can be read as text on white is brown.
+    "--nearly": theme.dark ? "#ffcc33" : "#f0b400",
+    "--over": theme.dark ? "#ff5a52" : "#e5342b",
     "--code-tag": onCard(theme.ansi[1]),
     "--code-string": onCard(theme.ansi[2]),
     "--code-number": onCard(theme.ansi[3]),

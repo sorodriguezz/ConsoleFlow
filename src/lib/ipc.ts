@@ -17,6 +17,9 @@ export const ipc = {
   pickFolder: () => invoke<string | null>("pick_folder"),
   pickFile: () => invoke<string | null>("pick_file"),
   pasteIntoPage: () => invoke<boolean>("paste_into_page"),
+  openedTake: () => invoke<{ path: string; folder: boolean }[]>("opened_take"),
+  droppedText: () => invoke<string | null>("dropped_text"),
+  clipboardWrite: (text: string) => invoke<boolean>("clipboard_write", { text }),
   notifyNative: (id: string, title: string, body: string, sound: boolean) => invoke<boolean>("notify_native", { id, title, body, sound }),
 
   termOpen: (
@@ -50,6 +53,8 @@ export const ipc = {
   snippetDelete: (id: string) => invoke<void>("snippet_delete", { id }),
   layoutSave: (id: string, name: string, body: unknown) => invoke<void>("layout_save", { id, name, body }),
   layoutDelete: (id: string) => invoke<void>("layout_delete", { id }),
+  screensSave: (screens: [string, C.Run[]][], open: string[]) => invoke<void>("screens_save", { screens, open }),
+  screensRead: () => invoke<[string, string, number][]>("screens_read"),
 
   promptSet: (prompt: PromptChoice & { colors: C.PromptColors; english: boolean }) => invoke<void>("prompt_set", { prompt }),
   gitToolStatus: () => invoke<C.GitTool>("git_tool_status"),
@@ -91,6 +96,8 @@ export const ipc = {
   fileSave: (root: string, path: string, text: string, stamp: string | null) => invoke<string>("file_save", { root, path, text, stamp }),
   fileCreate: (root: string, path: string, folder: boolean) => invoke<void>("file_create", { root, path, folder }),
   fileRename: (root: string, from: string, to: string) => invoke<void>("file_rename", { root, from, to }),
+  fileBrowse: (root: string, path: string) => invoke<void>("file_browse", { root, path }),
+  fileRemove: (root: string, path: string) => invoke<void>("file_remove", { root, path }),
 
   /** With `keep`, for a program that may read it later. */
   attachPath: (path: string, keep = false) => invoke<C.Attachment>("attach_path", { path, keep }),
@@ -111,6 +118,11 @@ export const ipc = {
   noticesSeen: (sessionId: string) => invoke<void>("notices_seen", { sessionId }),
 
   plansRead: (ids: string[] | null) => invoke<C.Plan[]>("plans_read", { ids }),
+  /** False when it was given up. */
+  accountSignIn: (agent: string, id: string, share: boolean) => invoke<boolean>("account_sign_in", { agent, id, share }),
+  accountGiveUp: (id: string) => invoke<void>("account_give_up", { id }),
+  accountRemove: (agent: string, id: string) => invoke<void>("account_remove", { agent, id }),
+  termFolders: (known: Record<string, string>) => invoke<Record<string, string>>("term_folders", { known }),
   usageRows: (read: boolean, onProgress: (progress: [done: number, all: number]) => void) => {
     const progress = new Channel<[number, number]>();
     progress.onmessage = onProgress;

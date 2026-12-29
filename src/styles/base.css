@@ -42,11 +42,9 @@ button, input, select, textarea { font: inherit; color: inherit; margin: 0; }
 button { border: 0; background: none; padding: 0; text-align: inherit; cursor: default; }
 button:disabled { opacity: .4; }
 .pane, .writer, .inspector, .modal, .menu, .toasts > div { --hover: var(--card-hover); --active: var(--card-active); }
-/* Where the keyboard is, is told with the background; with high contrast, with an outline too. */
-:focus { outline: none; }
+/* Where the keyboard is, is told with the background and never with a line around, high contrast included. */
+:focus, :focus-visible { outline: none; }
 button:focus-visible, summary:focus-visible { background-color: var(--accent-soft); }
-[data-contrast="high"] :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.xterm-helper-textarea:focus-visible { outline: none !important; }
 
 .icon { position: relative; display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: var(--control); color: var(--dim); transition: background-color var(--quick), color var(--quick); }
 .icon:hover:not(:disabled) { background: var(--hover); color: var(--text); }
@@ -71,7 +69,6 @@ button:focus-visible, summary:focus-visible { background-color: var(--accent-sof
 
 input:not([type="checkbox"], [type="color"]), .select, textarea { min-height: 32px; padding: 5px 10px; border: 1px solid transparent; border-radius: var(--control); background: var(--hover); user-select: text; -webkit-user-select: text; transition: background-color var(--quick), border-color var(--quick); }
 input:hover, .select:hover { background-color: var(--active); }
-input:focus, textarea:focus { border-color: var(--line-strong); background-color: var(--bg); }
 textarea { resize: none; line-height: 1.5; }
 .select { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; user-select: none; -webkit-user-select: none; }
 .select > span { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
@@ -99,7 +96,7 @@ input[type="checkbox"] { accent-color: var(--accent-fill); width: 14px; height: 
 .switch input::before { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .3); transition: transform var(--quick); }
 .switch input:checked { background: var(--accent-fill); }
 .switch input:checked::before { transform: translateX(14px); }
-.switch input:focus-visible { box-shadow: inset 0 0 0 1px var(--text); }
+.switch input:focus-visible { filter: brightness(.88); }
 .field { display: grid; grid-template-columns: minmax(140px, 1fr) minmax(0, 1fr); gap: 4px 32px; align-items: center; padding: 8px 0; }
 .field > input, .field > .select, .field > textarea { width: 100%; }
 .field > input[type="number"], .field > input[type="time"] { width: 96px; justify-self: end; text-align: right; }

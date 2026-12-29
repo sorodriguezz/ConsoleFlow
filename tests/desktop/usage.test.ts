@@ -57,7 +57,7 @@ describe("the subscriptions", () => {
     expect(said.find((one) => one.id === "claude")).toMatchObject({ plan: "max", problem: null, limits: [{ used: 42 }, { used: 68 }, { used: 12 }] });
     await shut();
     // The fullest window is the one that matters.
-    expect(await app.eval(() => document.querySelector(".plan-ring")?.getAttribute("aria-label"))).toMatch(/^Claude Code, Semana: 68 %/);
+    expect(await app.eval(() => document.querySelector(".plan-ring")?.getAttribute("aria-label"))).toMatch(/^Claude Code, Semana: queda 32 %/);
     // Its mark says whose it is; pointing at it shows the rest.
     expect(await app.eval(() => document.querySelector(".plan-ring svg.mark") !== null)).toBe(true);
     const point = (type: string) => app.eval((type) => { document.querySelector(".plan-ring")!.dispatchEvent(new PointerEvent(type, { bubbles: true, relatedTarget: document.body })); }, type);

@@ -166,3 +166,12 @@ progress { flex: 1; height: 4px; accent-color: var(--accent-fill); }
 .guide-start::before { content: ""; position: absolute; inset: calc(50% - .5px) 0 0 .5ch; border: solid; border-width: 1px 0 0 1px; border-top-left-radius: 4px; }
 .guide-end::before { content: ""; position: absolute; inset: 0 0 calc(50% - .5px) .5ch; border: solid; border-width: 0 0 1px 1px; border-bottom-left-radius: 4px; }
 @media (max-width: 760px) { .gallery, .gallery.schemes { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.account-picker { display: grid; gap: 2px; }
+.account-picker button { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--control); }
+.account-picker button:hover { background: var(--hover); }
+.account-picker button[aria-checked="true"] { border-color: var(--accent); background: var(--hover); }
+.account-picker .used { margin-left: auto; font-variant-numeric: tabular-nums; }
+.signing-in { display: grid; justify-items: center; gap: 10px; padding: 18px 10px 6px; text-align: center; text-wrap: balance; }
+.signing-in i { width: 26px; height: 26px; border: 3px solid var(--active); border-top-color: var(--accent); border-radius: 50%; animation: signing 800ms linear infinite; }
+@keyframes signing { to { transform: rotate(1turn); } }

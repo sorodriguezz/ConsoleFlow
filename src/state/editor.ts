@@ -18,6 +18,8 @@ export interface OpenFile {
   readOnly: boolean;
   /** Somebody else wrote it while it had unsaved changes, or took it away. */
   trouble: "changed" | "gone" | null;
+  /** It is not text but a picture, a PDF or a document: it is only looked at. */
+  picture?: boolean;
 }
 /** What the editor lends to whoever has to save, compare or replace a text. */
 export interface Body {
@@ -35,9 +37,11 @@ interface Store {
   large: boolean;
   /** Where to go in a file that was just opened, and that it wants the keyboard. */
   jump: { id: string; line: number | null } | null;
+  /** Markdown that is to be seen as it is written, whatever was chosen: somebody goes to one of its lines. */
+  asCode: string | null;
 }
 
-export const useEditor = create<Store>(() => ({ files: [], active: {}, large: false, jump: null }));
+export const useEditor = create<Store>(() => ({ files: [], active: {}, large: false, jump: null, asCode: null }));
 const get = useEditor.getState;
 const set = useEditor.setState;
 export const bodies = new Map<string, Body>();
@@ -46,6 +50,8 @@ const known = new Map<string, FileText>();
 const onDisk = new Map<string, FileText>();
 const saving = new Set<string>();
 
+/** A picture on the disk went, or came back. */
+export const missing = (id: string, gone: boolean) => (fileOf(id)?.trouble === "gone") !== gone && change(id, { trouble: gone ? "gone" : null });
 const change = (id: string, next: Partial<OpenFile>) => set((s) => ({ files: s.files.map((one) => (one.id === id ? { ...one, ...next } : one)) }));
 export const fileOf = (id: string | undefined) => get().files.find((one) => one.id === id);
 export const markDirty = (id: string, dirty: boolean) => fileOf(id)?.dirty !== dirty && change(id, { dirty });
@@ -66,6 +72,7 @@ export function fileError(error: unknown, path: string): string {
       GONE: t(`«${name}» ya no está.`, `“${name}” is no longer there.`),
       EXISTS: t(`Ya existe «${name}».`, `“${name}” already exists.`),
       DENIED: t(`El sistema no deja escribir «${name}».`, `The system does not let “${name}” be written.`),
+      NO_TRASH: t(`No se pudo mover «${name}» a la Papelera. Sigue donde estaba.`, `“${name}” could not be moved to the trash. It is still where it was.`),
       NOT_TEXT: t(`«${name}» no es un archivo de texto.`, `“${name}” is not a text file.`),
       TOO_BIG: t(`«${name}» pesa más de 5 MB: es demasiado para editarlo aquí.`, `“${name}” is over 5 MB: too much to edit here.`),
       CHANGED: t(`«${name}» cambió en el disco.`, `“${name}” changed on the disk.`),
@@ -117,17 +124,32 @@ const fresh = (root: string) => (path: string): OpenFile => ({ id: crypto.random
 export const textOf = (id: string) => known.get(id)?.text;
 export async function load(id: string) {
   const file = fileOf(id);
-  if (!file || known.has(id)) return;
+  if (!file || file.picture || known.has(id)) return;
   try {
-    const found = await ipc.fileRead(file.root, file.path, null);
+    const found = await readText(file.root, file.path);
     if (!found || !fileOf(id)) return;
     known.set(id, found);
     change(id, { readOnly: found.readOnly });
   } catch (error) {
+    if (await isSeen(file, error)) return void (fileOf(id) && change(id, { picture: true, readOnly: true }));
     // One that was open the last time and is not there any more says so once, and goes.
     drop(id);
     toast(fileError(error, file.path));
   }
+}
+
+/** A PDF may be all letters, and is not to be read as such. */
+async function readText(root: string, path: string) {
+  const found = await ipc.fileRead(root, path, null);
+  if (found?.text.startsWith("%PDF-") && !readFar(root)) throw new Error("NOT_TEXT");
+  return found;
+}
+/** What could not be read as text may be something to look at. It is told by what it has, whatever its name ends in. */
+async function isSeen(file: Pick<OpenFile, "root" | "path">, error: unknown): Promise<boolean> {
+  if (readFar(file.root) || !/^(NOT_TEXT|TOO_BIG)$/.test(errorText(error))) return false;
+  const found = await ipc.attachPath(absolute(file)).catch(() => null);
+  if (found) void ipc.attachRemove(found.id);
+  return found !== null && ["image", "pdf", "docx"].includes(found.kind);
 }
 
 /** Opens it, or brings it to the front. Throws the reason when it is not something to edit. */
@@ -135,13 +157,16 @@ export async function openInEditor(root: string, path: string, line: number | nu
   restore(root);
   let file = get().files.find((one) => one.root === root && one.path === path);
   if (!file) {
-    const found = await ipc.fileRead(root, path, null);
+    const found = await readText(root, path).catch(async (error) => {
+      if (await isSeen({ root, path }, error)) return "seen" as const;
+      throw error;
+    });
     if (!found) return;
     // It may have been asked for twice.
     file = get().files.find((one) => one.root === root && one.path === path);
     if (!file) {
-      file = { ...fresh(root)(path), readOnly: found.readOnly };
-      known.set(file.id, found);
+      file = { ...fresh(root)(path), ...(found === "seen" ? { picture: true, readOnly: true } : { readOnly: found.readOnly }) };
+      if (found !== "seen") known.set(file.id, found);
       const next = file;
       set((s) => ({ files: [...s.files, next] }));
     }
@@ -163,7 +188,7 @@ export function bringUp(id: string, line: number | null = null) {
   const file = fileOf(id);
   if (!file) return;
   if (useWorkspace.getState().focusMode) useWorkspace.setState({ focusMode: false });
-  set((s) => ({ active: { ...s.active, [file.root]: id }, jump: { id, line } }));
+  set((s) => ({ active: { ...s.active, [file.root]: id }, jump: { id, line }, asCode: line === null ? s.asCode : id }));
   remember();
 }
 
@@ -287,6 +312,8 @@ export function keepMine(id: string) {
   set({ jump: { id, line: null } });
 }
 
+/** Those open that are that file, or are inside that folder. */
+export const openIn = (root: string, path: string) => get().files.filter((one) => one.root === root && (one.path === path || one.path.startsWith(`${path}/`)));
 /** A file or a folder has another name: the open ones follow it. */
 export function renamed(root: string, from: string, to: string) {
   set((s) => ({

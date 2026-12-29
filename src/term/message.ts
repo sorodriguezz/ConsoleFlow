@@ -76,6 +76,8 @@ function piece(screen: Screen, end: Place, keys: number, of: number): Piece {
 }
 
 const chips = (text: string) => [...text.matchAll(CHIP)];
+/** The ones in the message, in a line. */
+export const chipsIn = (screen: Screen) => chips(letters(screen).text).join(" ");
 
 /**
  * The piece that stands for the file `at` of those given, each with what was typed for it. An agent that takes pictures
@@ -102,14 +104,92 @@ function chipOf(text: string, given: Given[], at: number) {
   if (all.length !== alike.length) return "unsure";
   return { one: all.sort((a, b) => Number(a[2]) - Number(b[2]) || a.index - b.index)[alike.indexOf(at)], of: all.length };
 }
-/** The number each file has in the message, when it is known. The program gives them, and some never use one again:
- *  without the first, the others are still the second and the third. */
-export function numbersOf(screen: Screen, given: Given[]): (string | null)[] {
-  const { text } = letters(screen);
-  return given.map((_, at) => {
-    const chip = chipOf(text, given, at);
-    return chip && chip !== "unsure" ? chip.one[2] : null;
-  });
+/** What is known of a file put in the message, from looking at it again and again. */
+export interface Mark {
+  /** The one the program gave it. Some never use one again: without the first, the others are still the second and the third. */
+  number: string | null;
+  /** Which it is among those of its kind, from the beginning of the message. */
+  place: number;
+  /** It has been in the message. One that has not may still be on its way. */
+  seen: boolean;
+  /** It was, and somebody deleted it there. Undoing brings it back. */
+  out: boolean;
+}
+export const NEW: Mark = { number: null, place: 0, seen: false, out: false };
+
+/** There is a message to look at, and not a menu in its place, which also has its mark: `❯ 1. Yes`. */
+function writing(screen: Screen): boolean {
+  const row = screen.cells[around(screen)[0]] ?? [];
+  const text = row.join("");
+  return ASKS.test(text) ? !/^\s*[│┃]?\s*[›❯>]\s*\d+\. /.test(text) : bar(row) >= 0;
+}
+
+/** Looks at the message again: which files are still in it, and with what number. What is not clear stays as it was. */
+export function follow(screen: Screen, given: Given[], was: Mark[]): Mark[] {
+  if (!writing(screen)) return was;
+  const { text, at } = letters(screen);
+  const next = [...was];
+  const typed = given.map((one) => (one.typed ?? "").replace(/\s/g, ""));
+  const written = typed.map((mine, i) => mine !== "" && text.split(mine).length - 1 > typed.slice(0, i).filter((one) => one === mine).length);
+  written.forEach((here, i) => here && (next[i] = { ...NEW, seen: true }));
+  for (const kind of new Set(given.map((one) => one.kind))) {
+    const mine = given.flatMap((one, i) => (one.kind === kind && !written[i] ? [i] : []));
+    const drawn = chips(text).filter((one) => one[1].toLowerCase() === kind);
+    const stays = (i: number, chip: RegExpExecArray) => (next[i] = { number: chip[2], place: drawn.indexOf(chip), seen: true, out: false });
+    const leaves = (i: number) => was[i].seen && (next[i] = { ...was[i], out: true });
+    const byNumber = [...drawn].sort((a, b) => Number(a[2]) - Number(b[2]) || a.index - b.index);
+    const inOrder = (some: number[]) => some.forEach((i, n) => stays(i, byNumber[n]));
+    /** Each with the number it had, and what is left over for those that never had one. */
+    const asBefore = () => {
+      const left = [...byNumber];
+      const none: number[] = [];
+      for (const i of mine) {
+        const found = left.findIndex((chip) => chip[2] === was[i].number);
+        if (found >= 0) stays(i, left.splice(found, 1)[0]);
+        else if (was[i].number === null) none.push(i);
+        else leaves(i);
+      }
+      if (left.length === none.length) none.forEach((i, n) => stays(i, left[n]));
+    };
+    const live = mine.filter((i) => !was[i].out);
+    const known = live.filter((i) => was[i].seen);
+    if (drawn.length === 0) mine.forEach(leaves);
+    // With a gap, the program does not count again, and a number is always of the same one.
+    else if (byNumber.some((one, n) => Number(one[2]) !== n + 1)) asBefore();
+    else if (drawn.length === live.length) inOrder(live);
+    else if (drawn.length === known.length) inOrder(known);
+    else if (drawn.length < known.length) {
+      // It may have counted again, and then the numbers do not say which one went. It was where the cursor is.
+      const row = [...known].sort((a, b) => was[a].place - was[b].place);
+      const before = drawn.filter((one) => compare(at[one.index + one[0].length - 1], screen) <= 0).length;
+      const gone = row.slice(before, before + known.length - drawn.length);
+      if (gone.length < known.length - drawn.length) asBefore();
+      else {
+        gone.forEach(leaves);
+        inOrder(known.filter((i) => !gone.includes(i)));
+      }
+    } else if (byNumber.every((one) => mine.some((i) => was[i].number === one[2]))) asBefore();
+  }
+  return next;
+}
+
+/** Which of those sent with that number is the one in `row`, counting from the last: a program that begins again in each
+ *  message has several. `rows` is all that is on the terminal, and `end` where the message being written begins. */
+export function sentAt(rows: string[], end: number, row: number, column: number, chip: string): number | null {
+  let count = 0;
+  let inside = false;
+  let found: number | null = null;
+  const seen: [number, number][] = [];
+  for (let y = 0; y < end; y++) {
+    if (ASKS.test(rows[y])) inside = true;
+    else if (!rows[y].trim() || /^\S/.test(rows[y]) || /^\s*[⎿└]/.test(rows[y])) inside = false;
+    if (inside) for (let x = rows[y].indexOf(chip); x >= 0; x = rows[y].indexOf(chip, x + 1)) seen.push([y, x]);
+  }
+  for (const [y, x] of seen.reverse()) {
+    if (y === row && x === column) found = count;
+    count++;
+  }
+  return found;
 }
 
 export const compare = (a: Place, b: Place) => a.y - b.y || a.x - b.x;

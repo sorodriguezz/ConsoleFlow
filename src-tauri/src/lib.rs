@@ -3,6 +3,7 @@
 //! The window (`src/`) draws and decides how things look. This side owns what must not depend on it:
 //! processes, files, the network and what an agent is allowed to do.
 
+mod accounts;
 mod agents;
 mod attach;
 mod attention;
@@ -19,6 +20,7 @@ mod menu;
 mod net;
 mod notify;
 mod offers;
+mod outside;
 mod patch;
 mod paths;
 mod plans;
@@ -72,14 +74,16 @@ pub fn run() {
     // First: a second launch raises this window instead of opening the same database twice. A
     // disposable profile is meant to run beside the real one, so it does not take part.
     let builder = if paths::profile_dir().is_none() {
-        builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             window::bring_up(app);
+            outside::open_args(app, argv.into_iter().skip(1), std::path::Path::new(&cwd));
         }))
     } else {
         builder
     };
 
     let app = builder
+        .manage(outside::Waiting::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -119,6 +123,9 @@ pub fn run() {
             app.manage(db);
             menu::install(app.handle(), english)?;
             notify::start(app.handle());
+            if let Ok(cwd) = std::env::current_dir() {
+                outside::open_args(app.handle(), std::env::args().skip(1), &cwd);
+            }
             #[cfg(target_os = "macos")]
             window::ask_before_quitting(app.handle());
 
@@ -157,6 +164,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             menu::set_menu_language,
             web_chrome::paste_into_page,
+            outside::opened_take,
+            outside::dropped_text,
+            outside::clipboard_write,
             window::window_hide,
             notify::notify_native,
             commands::boot,
@@ -177,6 +187,7 @@ pub fn run() {
             commands::term_foreground,
             commands::term_stats,
             commands::term_ports,
+            commands::term_folders,
             commands::quote_paths,
             commands::project_for,
             commands::projects,
@@ -191,6 +202,8 @@ pub fn run() {
             commands::snippet_delete,
             commands::layout_save,
             commands::layout_delete,
+            commands::screens_save,
+            commands::screens_read,
             commands::prompt_set,
             commands::git_tool_status,
             commands::git_tool_install,
@@ -221,6 +234,8 @@ pub fn run() {
             commands::file_save,
             commands::file_create,
             commands::file_rename,
+            commands::file_remove,
+            commands::file_browse,
             commands::attach_path,
             commands::attach_bytes,
             commands::attach_remove,
@@ -246,6 +261,9 @@ pub fn run() {
             updates::update_download,
             updates::update_install,
             commands::plans_read,
+            commands::account_sign_in,
+            commands::account_give_up,
+            commands::account_remove,
             commands::usage_rows,
             commands::usage_forget,
         ])
@@ -257,6 +275,12 @@ pub fn run() {
         // Its icon in the Dock, or opening it again.
         #[cfg(target_os = "macos")]
         tauri::RunEvent::Reopen { .. } => window::bring_up(app),
+        // A folder dropped on it, "Open with" or `open -a ConsoleFlow .`.
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Opened { urls } => {
+            outside::open(app, urls.iter().filter_map(|url| url.to_file_path().ok()).collect());
+            window::bring_up(app);
+        }
         _ => {}
     });
 }

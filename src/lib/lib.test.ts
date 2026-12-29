@@ -1,6 +1,6 @@
 import type { UsageRow } from "./contracts";
 import { until } from "./format";
-import { agentIn, modelName, summarize, tightest } from "./usage";
+import { agentIn, levelOf, modelName, summarize, tightest } from "./usage";
 import { describe, expect, test } from "vitest";
 import { readCsv } from "./csv";
 import { duration } from "./format";
@@ -128,6 +128,10 @@ describe("themes of other terminals", () => {
 });
 
 describe("usage", () => {
+  test("is yellow with 25 left and red with 10, by the number that is read", () => {
+    expect([0, 74.4, 74.6, 75, 89.4, 89.6, 90, 100].map(levelOf)).toEqual(["calm", "calm", "warn", "warn", "warn", "bad", "bad", "bad"]);
+  });
+
   const now = new Date(2026, 11, 25, 17, 30).getTime();
   const row = (daysAgo: number, hour: number, more: Partial<UsageRow> = {}): UsageRow => ({ hour: Math.floor(new Date(2026, 11, 25 - daysAgo, hour).getTime() / 3_600_000), agent: "claude", model: "claude-opus-5-6", input: 100, cached: 90, output: 10, prompts: 1, ms: 60_000, ...more });
   test("each day of the period is there, and what came before is only compared", () => {
@@ -147,7 +151,7 @@ describe("usage", () => {
   });
   test("a window that started again no longer counts", () => {
     const limit = (used: number, resetsAt: number | null) => ({ kind: "weekly" as const, scope: null, used, resetsAt, minutes: null });
-    const plan = { id: "x", name: "x", plan: null, problem: null, detail: null, readAt: 0 };
+    const plan = { id: "x", account: "", name: "x", plan: null, problem: null, detail: null, readAt: 0 };
     expect(tightest({ ...plan, limits: [limit(95, now - 1), limit(20, now + 1)] }, now)?.used).toBe(20);
     expect(tightest({ ...plan, limits: [] }, now)).toBeNull();
   });

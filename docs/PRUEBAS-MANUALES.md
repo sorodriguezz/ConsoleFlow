@@ -9,7 +9,8 @@ Lo que las suites no pueden dar por probado, porque necesita tus cuentas, otro e
 2. Con otra aplicación delante, repite. Debe llegar la notificación del sistema; al pulsarla vuelve al panel exacto.
 3. Niega las notificaciones en Ajustes del Sistema y repite: la bandeja interna sigue funcionando.
 4. Pega una captura en Claude Code (`⌘V`) y arrastra otra. Debe aparecer `[Image #1]`, `[Image #2]` y sus miniaturas. Al
-   enviar, las miniaturas se van y el agente las describe. Quita una con su ✕ antes de enviar: su texto también se va.
+   enviar, las miniaturas se van y el agente las describe. Quita una con su ✕ antes de enviar: su texto también se va. Borra
+   el texto de otra: se va su miniatura. Pasa por encima de un `[Image #1]` ya enviado: debe verse.
 5. Lo mismo con Codex, OpenCode y Antigravity: anota cuáles leen la ruta como imagen.
 6. Escribe algo a cada uno, cierra la aplicación, ábrela y pulsa «Continuar la conversación»: debe volver la misma.
 7. Comenta dos líneas en «Cambios» y pásalas: deben quedar en su mensaje, en varias líneas y sin enviarse.
@@ -72,3 +73,22 @@ a su lugar al salir.
 ## Con lector de pantalla
 
 Ajustes → Terminal → «Lector de pantalla». VoiceOver: recorre la barra lateral, abre una solicitud, responde.
+
+## Cuentas
+
+Con Claude Code y con Codex: pulsa su anillo → «Agregar otra cuenta…». Debe abrirse el navegador y cerrarse solo al terminar. Abre un agente
+con ella: `/status` dice la otra cuenta, y tus skills están. Cancela otra a medias: no debe quedar nada. Quita la primera.
+
+## Soltar archivos
+
+Desde Finder o el Explorador, suelta un archivo y una carpeta sobre una terminal, sobre un agente y sobre la barra lateral. La ruta queda
+escrita. Repítelo con el zoom al 125 % y con dos pantallas.
+
+## Volver a abrir en Windows
+
+Con texto en la terminal, sal y vuelve a abrir. Lo anterior debe estar arriba, al subir, y el prompt nuevo limpio.
+
+## Dock y Finder
+
+Con la aplicación instalada: suelta una carpeta en su icono del Dock, usa «Abrir con» y ejecuta `open -a ConsoleFlow .`, con ella abierta y
+cerrada. Desde otra aplicación, `sleep 5; printf '\a'` debe hacer saltar el icono. Arrastra texto desde el navegador a una terminal.

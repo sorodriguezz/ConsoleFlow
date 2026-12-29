@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import worker from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -10,6 +10,8 @@ import { renderMarkdown } from "../lib/markdown";
 import { readCsv } from "../lib/csv";
 import { openDialog, toast } from "../state/workspace";
 import { Button, IconButton } from "./bits";
+import { Picture, useBytes, Zoom } from "./Picture";
+import { Csv, Rows } from "./Rows";
 import { agentPane, attachFiles, tellAgent } from "./files";
 
 pdfjs.GlobalWorkerOptions.workerSrc = worker;
@@ -42,55 +44,6 @@ function Viewer({ a, line }: { a: Attachment; line: number | null }) {
     default:
       return <Text a={a} line={line} />;
   }
-}
-
-function useBytes(a: Attachment, count?: number): ArrayBuffer | string | null {
-  const [data, setData] = useState<ArrayBuffer | string | null>(null);
-  useEffect(() => {
-    let old = false;
-    ipc.attachRead(a.id, 0, count).then((found) => !old && setData(found), (error) => !old && setData(errorText(error)));
-    return () => {
-      old = true;
-    };
-  }, [a.id, count]);
-  return data;
-}
-function Zoom({ value, onChange }: { value: number; onChange: (value: number) => void }) {
-  return (
-    <span className="zoom">
-      <IconButton label={t("Reducir", "Zoom out")} onClick={() => onChange(Math.max(0.1, value / 1.25))}>
-        <Minus size={13} />
-      </IconButton>
-      <button type="button" title={t("Ajustar", "Fit")} onClick={() => onChange(1)}>
-        {Math.round(value * 100)} %
-      </button>
-      <IconButton label={t("Ampliar", "Zoom in")} onClick={() => onChange(Math.min(8, value * 1.25))}>
-        <Plus size={13} />
-      </IconButton>
-    </span>
-  );
-}
-
-/** An SVG is drawn as a picture: that way its scripts do not run and it asks for nothing outside. */
-function Picture({ a }: { a: Attachment }) {
-  const data = useBytes(a);
-  const [url, setUrl] = useState("");
-  const [zoom, setZoom] = useState(1);
-  useEffect(() => {
-    if (!(data instanceof ArrayBuffer)) return;
-    const made = URL.createObjectURL(new Blob([data], { type: a.kind === "svg" ? "image/svg+xml" : (a.mime ?? "image/png") }));
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
-  }, [data, a]);
-  if (typeof data === "string") return <p className="problem">{data}</p>;
-  return (
-    <>
-      <div className="row">
-        <Zoom value={zoom} onChange={setZoom} />
-      </div>
-      <div className="canvas">{url && <img src={url} alt={a.name} style={{ width: `${zoom * 100}%`, maxWidth: zoom === 1 ? (a.width ?? undefined) : "none" }} />}</div>
-    </>
-  );
 }
 
 function Docx({ a }: { a: Attachment }) {
@@ -157,7 +110,7 @@ function Text({ a, line }: { a: Attachment; line: number | null }) {
         // biome-ignore lint: `renderMarkdown` leaves only text and its marks
         <div className="document markdown" onClick={(e) => { const link = (e.target as HTMLElement).closest("a"); if (link) { e.preventDefault(); void ipc.openExternal(link.href).catch(() => {}); } }} dangerouslySetInnerHTML={{ __html: pretty.html }} />
       ) : pretty?.rows ? (
-        <Rows count={pretty.rows.length} at={null} render={(at) => <div className={`csv ${at === 0 ? "head" : ""}`}>{pretty.rows[at].slice(0, 60).map((cell, x) => <span key={`${at}-${x}`} title={cell}>{cell}</span>)}</div>} />
+        <Csv rows={pretty.rows} />
       ) : (
         <Lines text={pretty?.text ?? text} line={line} />
       )}
@@ -179,36 +132,6 @@ function Lines({ text, line }: { text: string; line: number | null }) {
     />
   );
 }
-/** Only the rows that are seen exist: a file of a million lines opens like one of ten. */
-function Rows({ count, at, render }: { count: number; at: number | null; render: (at: number) => React.ReactNode }) {
-  const HEIGHT = 20;
-  const box = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(0);
-  const [height, setHeight] = useState(600);
-  useEffect(() => {
-    if (!box.current) return;
-    if (at !== null) box.current.scrollTop = Math.max(0, at * HEIGHT - 120);
-    const watch = new ResizeObserver(([entry]) => setHeight(entry.contentRect.height));
-    watch.observe(box.current);
-    return () => watch.disconnect();
-  }, [at]);
-  const from = Math.max(0, Math.floor(top / HEIGHT) - 10);
-  const to = Math.min(count, from + Math.ceil(height / HEIGHT) + 20);
-  return (
-    <div className="rows" ref={box} tabIndex={0} role="group" onScroll={(e) => setTop(e.currentTarget.scrollTop)}>
-      <div style={{ height: count * HEIGHT }}>
-        <div style={{ transform: `translateY(${from * HEIGHT}px)` }}>
-          {Array.from({ length: to - from }, (_, i) => (
-            <div key={from + i} style={{ height: HEIGHT }}>
-              {render(from + i)}
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 // --- PDF ------------------------------------------------------------------------------------------
 
 function Pdf({ a }: { a: Attachment }) {

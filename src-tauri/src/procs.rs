@@ -75,6 +75,18 @@ impl Table {
     }
 }
 
+/// The folder each of these is in. On Windows PowerShell moves without telling the system: there it is not asked.
+pub fn folders(pids: &[u32]) -> HashMap<u32, std::path::PathBuf> {
+    if cfg!(windows) {
+        return HashMap::new();
+    }
+    let pids: Vec<_> = pids.iter().map(|&pid| Pid::from_u32(pid)).collect();
+    let mut system = System::new();
+    let kind = ProcessRefreshKind::nothing().with_cwd(UpdateKind::Always);
+    system.refresh_processes_specifics(ProcessesToUpdate::Some(&pids), true, kind);
+    pids.iter().filter_map(|pid| Some((pid.as_u32(), system.process(*pid)?.cwd()?.to_path_buf()))).collect()
+}
+
 /// Memory and processor of a set of processes, for the local diagnostics.
 pub fn usage(roots: &[u32]) -> Vec<(u32, u64, f32)> {
     let mut system = System::new();

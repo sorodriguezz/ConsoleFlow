@@ -199,6 +199,8 @@ export interface PlanLimit {
 }
 export interface Plan {
   id: string;
+  /** Which of its accounts; empty for the main one. */
+  account: string;
   name: string;
   plan: string | null;
   limits: PlanLimit[];
@@ -290,3 +292,6 @@ export interface Offer {
   name: string;
   about: string;
 }
+
+/** Text of a terminal with its style, as the numbers of an SGR sequence; `null` is a line that was cut by the edge. */
+export type Run = [style: string | null, text: string];

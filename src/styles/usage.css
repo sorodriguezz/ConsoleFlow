@@ -15,8 +15,8 @@
 .limit .bar { height: 6px; overflow: hidden; border-radius: 3px; background: var(--thumb); }
 [data-theme="light"] .limit .bar { background: var(--line-strong); }
 .limit .bar i { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
-.limit.warn .bar i { background: var(--warn); }
-.limit.bad .bar i { background: var(--bad); }
+.limit.warn .bar i { background: var(--nearly); }
+.limit.bad .bar i { background: var(--over); }
 .limit.warn b { color: var(--warn); }
 .limit.bad b { color: var(--bad); }
 .offer { display: flex; align-items: center; gap: 24px; padding: 16px 16px 16px 18px; border-radius: 14px; background: var(--hover); }
