@@ -177,9 +177,16 @@ describe("what is given to an agent", () => {
       }, { id: shell, kinds });
     // Sent, with another message under it.
     await eventually("the next one", async () => /\[Image #2\][\s─]+❯\s*─/.test(await app.screen(shell)));
-    await mouse("mousemove");
-    await app.until("it, in large", () => document.querySelector(".given-peek")?.textContent?.includes("900×400"));
-    await mouse("mousedown", "mouseup");
+    // The real pointer may be over the window, and the system says so whenever the page changes under it: as with a
+    // hand, what is pointed at is pointed at again.
+    const away = () => app.eval((id) => { const screen = window.__cf.terms.get(id).xterm.element.querySelector(".xterm-screen"); const box = screen.getBoundingClientRect(); screen.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: box.right - 5, clientY: box.bottom - 5 })); }, shell);
+    await eventually("it, in large", async () => {
+      await away();
+      await mouse("mousemove");
+      await sleep(250);
+      return app.eval(() => document.querySelector(".given-peek")?.textContent?.includes("900×400"));
+    });
+    await mouse("mousemove", "mousedown", "mouseup");
     await app.until("it, open", () => document.querySelector('[role="dialog"] .canvas img') !== null);
     expect(await app.eval(() => document.querySelector(".given-peek"))).toBeNull();
     await app.press("Escape");
@@ -205,9 +212,7 @@ describe("what is given to an agent", () => {
   it("the last error of a terminal goes in its message, and waits there", async () => {
     await app.type("pegar\r", agent);
     await app.shows("listo", agent);
-    await perform(app, "pane.splitRight");
-    const shell = await eventually("a terminal", async () => { const id = await front(app); return id !== agent && id; });
-    await app.shows(/%/, shell);
+    const shell = await split(app);
     await run(app, "ls tampoco-existe", shell);
     await perform(app, "block.attachError");
     await eventually("it", async () => /\$ ls tampoco-existe[\s\S]*No such file/.test(await app.screen(agent)));

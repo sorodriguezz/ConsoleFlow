@@ -222,6 +222,9 @@ describe("reading it", () => {
 
 it("a divider lights up from where it is taken, and points to where it goes", async () => {
   await split(app);
+  // Whatever the system says: with less motion there is no light, and the Macs of GitHub ask for less.
+  await set(app, "motion", "full");
+  await app.until("all the motion", () => document.documentElement.dataset.motion === "full");
   await app.until("the line", () => document.querySelector(".panes .divider") !== null);
   const seen = await app.eval(async () => {
     const bar = document.querySelector<HTMLElement>(".panes .divider")!;

@@ -71,7 +71,8 @@ it("opening it again with nothing new does not pile anything up", async () => {
   const text = await app.screen(id);
   // The one of the first time, now part of what there was, and the one of today.
   expect(count(text, /── (Restaurado|Restored)/g)).toBe(2);
-  expect(count(text, /echo sigue-viva/g)).toBe(1);
+  // Its command may be broken by the edge, wherever the width of the window leaves it.
+  expect(count(text.replace(/\n/g, ""), /echo sigue-viva/g)).toBe(1);
 });
 
 it("a terminal comes back where it was, also when what was typed there never went back to the prompt", async () => {
