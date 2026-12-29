@@ -257,6 +257,8 @@ escribe `node scripts/third-party.mjs` a partir de los archivos de bloqueo.
 - itoa 1.0.19 — MIT OR Apache-2.0 — https://github.com/dtolnay/itoa
 - javascriptcore-rs 2.1.0 — MIT — https://github.com/tauri-apps/javascriptcore-rs
 - javascriptcore-rs-sys 2.1.0 — MIT — https://github.com/tauri-apps/javascriptcore-rs
+- jiff 1.1.0 — Unlicense OR MIT — https://github.com/BurntSushi/jiff
+- jiff-core 1.1.0 — Unlicense OR MIT — https://github.com/BurntSushi/jiff
 - json-patch 5.0.0 — MIT/Apache-2.0 — https://github.com/idubrov/json-patch
 - jsonptr 0.8.2 — MIT OR Apache-2.0 — https://github.com/chanced/jsonptr
 - keyboard-types 0.8.3 — MIT OR Apache-2.0 — https://github.com/rust-windowing/keyboard-types
@@ -449,6 +451,7 @@ escribe `node scripts/third-party.mjs` a partir de los archivos de bloqueo.
 - unicode-segmentation 1.14.0 — MIT OR Apache-2.0 — https://github.com/unicode-rs/unicode-segmentation
 - untrusted 0.9.0 — ISC — https://github.com/briansmith/untrusted
 - url 2.5.9 — MIT OR Apache-2.0 — https://github.com/servo/rust-url
+- urlencoding 2.1.3 — MIT — https://github.com/kornelski/rust_urlencoding
 - urlpattern 0.6.0 — MIT — https://github.com/denoland/rust-urlpattern
 - utf8_iter 1.1.0 — Apache-2.0 OR MIT — https://github.com/hsivonen/utf8_iter
 - utf_types 1.0.0 — Apache-2.0 OR MIT — https://github.com/hsivonen/utf_types
@@ -2274,7 +2277,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ````
 
-### aho-corasick 1.1.5, byteorder 1.5.1, globset 0.4.22, ignore 0.4.35, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, winapi-util 0.1.11
+### aho-corasick 1.1.5, byteorder 1.5.1, globset 0.4.22, ignore 0.4.35, jiff 1.1.0, jiff-core 1.1.0, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, winapi-util 0.1.11
 
 ````text
 This project is dual-licensed under the Unlicense and MIT licenses.
@@ -2282,7 +2285,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ````
 
-### aho-corasick 1.1.5, byteorder 1.5.1, byteorder-lite 0.1.0, globset 0.4.22, ignore 0.4.35, memchr 2.8.4, walkdir 2.5.1
+### aho-corasick 1.1.5, byteorder 1.5.1, byteorder-lite 0.1.0, globset 0.4.22, ignore 0.4.35, jiff 1.1.0, jiff-core 1.1.0, memchr 2.8.4, walkdir 2.5.1
 
 ````text
 The MIT License (MIT)
@@ -2308,7 +2311,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ````
 
-### aho-corasick 1.1.5, byteorder 1.5.1, byteorder-lite 0.1.0, globset 0.4.22, ignore 0.4.35, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, winapi-util 0.1.11
+### aho-corasick 1.1.5, byteorder 1.5.1, byteorder-lite 0.1.0, globset 0.4.22, ignore 0.4.35, jiff 1.1.0, jiff-core 1.1.0, memchr 2.8.4, same-file 1.0.6, walkdir 2.5.1, winapi-util 0.1.11
 
 ````text
 This is free and unencumbered software released into the public domain.
@@ -13847,6 +13850,31 @@ according to those terms.
 // WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+````
+
+### urlencoding 2.1.3
+
+````text
+© 2016 Bertram Truong
+© 2021 Kornel Lesiński
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ````
 
 ### urlpattern 0.6.0

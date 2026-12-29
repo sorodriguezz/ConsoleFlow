@@ -6,7 +6,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | | Paquetes |
 |---|---|
 | Interfaz (npm) | 73 |
-| Aplicación (crates, uniendo los seis destinos) | 454 |
+| Aplicación (crates, uniendo los seis destinos) | 457 |
 
 ## Licencias de la interfaz
 
@@ -24,12 +24,12 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | Licencia | Paquetes |
 |---|---|
 | MIT OR Apache-2.0 | 191 |
-| MIT | 118 |
+| MIT | 119 |
 | Apache-2.0 OR MIT | 48 |
 | Unicode-3.0 | 18 |
 | Zlib OR Apache-2.0 OR MIT | 14 |
 | MIT/Apache-2.0 | 13 |
-| Unlicense OR MIT | 7 |
+| Unlicense OR MIT | 9 |
 | MPL-2.0 | 5 |
 | Apache-2.0 | 3 |
 | Apache-2.0 OR ISC OR MIT | 3 |
@@ -59,7 +59,7 @@ Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
 Interfaz: @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/lint, @codemirror/lsp-client, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/jetbrains-mono, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
 
-Solo macOS: 32 crates. Solo Windows: 45. Solo Linux: 82.
+Solo macOS: 32 crates. Solo Windows: 45. Solo Linux: 85.
 
 ## Dibujos
 
