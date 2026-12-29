@@ -652,6 +652,15 @@ mod tests {
     }
     use std::os::unix::fs::PermissionsExt;
 
+    /// A program to be run at once. Another process writes it: a file open here for writing goes along with whatever the
+    /// other tests start meanwhile, and Linux does not run it until they let go of it ("Text file busy").
+    fn program(at: &Path, script: &str) {
+        let text = at.with_extension("txt");
+        std::fs::write(&text, script).unwrap();
+        assert!(std::process::Command::new("cp").arg(&text).arg(at).status().unwrap().success());
+        std::fs::set_permissions(at, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+
     /// An `ssh` that is only the shell of this computer: what comes after the server is run as it would be there.
     struct Fake(PathBuf, Place);
     impl Fake {
@@ -659,16 +668,15 @@ mod tests {
             let dir = std::env::temp_dir().join(format!("cf far {}", uuid::Uuid::new_v4()));
             std::fs::create_dir_all(dir.join("pro yecto")).unwrap();
             let dir = dir.canonicalize().unwrap();
-            let program = dir.join("ssh");
+            let ssh = dir.join("ssh");
             let script =
                 "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift 2\necho Bienvenido\nexec sh -c \"$*\"\n";
-            std::fs::write(&program, script).unwrap();
-            std::fs::set_permissions(&program, PermissionsExt::from_mode(0o755)).unwrap();
+            program(&ssh, script);
             let name = format!("ana@{}", uuid::Uuid::new_v4().simple());
             lines(|all| {
                 all.insert(
                     name.clone(),
-                    vec![Line { pane: "p".into(), program, args: vec!["--".into(), "x".into()], socket: None }],
+                    vec![Line { pane: "p".into(), program: ssh, args: vec!["--".into(), "x".into()], socket: None }],
                 )
             });
             let place = Place { name, dir: dir.join("pro yecto").to_string_lossy().into_owned() };
@@ -877,7 +885,7 @@ mod tests {
         assert_eq!(look(&far.1.name, Some("/no/existe"), None).map(|_| ()), Err("GONE".into()));
         // A folder that is not there any more is not a reason to be left without one.
         assert!(look(&far.1.name, None, Some("/no/existe")).is_ok());
-        let put = |text: &str| std::fs::write(far.0.join("ssh"), text).unwrap();
+        let put = |text: &str| program(&far.0.join("ssh"), text);
         put("#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n");
         assert_eq!(far.1.list("").map(|_| ()), Err("UNREACHABLE Permission denied (publickey).".into()));
         put("#!/bin/sh\necho \"'exec' is not recognized\"\nexit 1\n");
