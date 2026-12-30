@@ -92,20 +92,24 @@ describe("themes", () => {
 describe("the prompt", () => {
   const all = THEMES.flatMap((theme) => ["theme", ...ACCENTS.map((one) => one.id)].flatMap((id) => SCHEMES.map((scheme) => ({ theme, id, scheme }))));
   test.each(["ribbon", "plain", "round", "badge"] as const)("%s can be read with every theme, accent and set of colours, and one piece is told from the next", (style) => {
+    // Thousands of them: what is wrong is told at the end, and not asked one by one.
+    const wrong: string[] = [];
+    const check = (good: boolean, what: string) => good || wrong.push(what);
     for (const { theme, id, scheme } of all) {
-        const c = promptColors(theme, id, false, { style, scheme });
-        const where = `${theme.id} ${id} ${scheme} ${style}`;
-        for (const [piece, { ground, ink, plain }] of Object.entries(c.pieces)) {
-          expect(contrast(ink, ground), `${where} ${piece}`).toBeGreaterThanOrEqual(4.5);
-          expect(contrast(plain, theme.ui.bg), `${where} ${piece} plain`).toBeGreaterThanOrEqual(4.5);
-        }
-        expect(contrast(c.dirty, style === "plain" ? theme.ui.bg : style === "badge" ? c.card.ground : c.pieces.git.ground), `${where} dirty`).toBeGreaterThanOrEqual(3);
-        if (style === "round" || style === "badge") continue;
-        const grounds = PIECES.map((piece) => c.pieces[piece].ground);
-        expect(new Set(grounds).size, where).toBe(PIECES.length);
-        for (const piece of ["who", "git"]) expect(distance(c.pieces[piece].ground, c.pieces.dir.ground), `${where} ${piece} beside the folder`).toBeGreaterThan(20);
+      const c = promptColors(theme, id, false, { style, scheme });
+      const where = `${theme.id} ${id} ${scheme}`;
+      for (const [piece, { ground, ink, plain }] of Object.entries(c.pieces)) {
+        check(contrast(ink, ground) >= 4.5, `${where} ${piece}`);
+        check(contrast(plain, theme.ui.bg) >= 4.5, `${where} ${piece} plain`);
       }
-  });
+      check(contrast(c.dirty, style === "plain" ? theme.ui.bg : style === "badge" ? c.card.ground : c.pieces.git.ground) >= 3, `${where} dirty`);
+      if (style === "round" || style === "badge") continue;
+      check(new Set(PIECES.map((piece) => c.pieces[piece].ground)).size === PIECES.length, `${where} grounds`);
+      for (const piece of ["who", "git"]) check(distance(c.pieces[piece].ground, c.pieces.dir.ground) > 20, `${where} ${piece} beside the folder`);
+    }
+    expect(all.length).toBeGreaterThan(0);
+    expect(wrong).toEqual([]);
+  }, 30_000);
   test("says the same in every style, and nothing of what is not there", () => {
     const c = promptColors(DARK, "blue", false, PROMPT);
     for (const style of STYLES) {

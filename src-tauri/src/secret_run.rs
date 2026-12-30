@@ -269,6 +269,11 @@ impl Raw {
         None
     }
 }
+// So that letting go of it means the same everywhere.
+#[cfg(not(unix))]
+impl Drop for Raw {
+    fn drop(&mut self) {}
+}
 
 #[cfg(test)]
 mod tests {
