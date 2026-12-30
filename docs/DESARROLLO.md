@@ -39,8 +39,8 @@ pnpm smoke <ejecutable>                                           # abre, guarda
 pnpm linux arm64                                                  # paquetes de Linux, con Docker
 ```
 
-Para publicar, sube a `main` con una versión nueva en `package.json` y la misma en `src-tauri/Cargo.toml` (una prueba lo comprueba): GitHub verifica, compila los cuatro instaladores y los
-publica, solo si todo pasa. Los de Linux salen al lanzar `build.yml` a mano. Para que el sistema no pregunte hacen falta una cuenta de Apple Developer (firma y notarización) y un certificado de firma en Windows.
+Para publicar, sube a `main` con una versión nueva en `package.json` y la misma en `src-tauri/Cargo.toml` (una prueba lo comprueba): GitHub compila los cuatro instaladores,
+abre cada uno una vez y los publica. **No pasa las pruebas**: pásalas antes de subir, o lanza «Verificación» a mano. Los de Linux salen al lanzar `build.yml` a mano. Para que el sistema no pregunte hacen falta una cuenta de Apple Developer (firma y notarización) y un certificado de firma en Windows.
 
 ### La clave de las actualizaciones
 

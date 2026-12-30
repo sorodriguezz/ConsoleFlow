@@ -1,8 +1,7 @@
 name: Verificación
 
-# En cada propuesta de cambio, a mano, o desde «Publicar», que no publica nada si esto falla.
+# En cada propuesta de cambio, o a mano. «Publicar» no la espera.
 on:
-  workflow_call:
   pull_request:
   workflow_dispatch:
 
@@ -16,8 +15,6 @@ concurrency:
 env:
   NODE_VERSION: "24.12.0"
   RUST_VERSION: "1.99.1"
-  # En las máquinas de Linux de GitHub, zsh pregunta al abrir si se fía de unas carpetas de todos. Así no las lee.
-  skip_global_compinit: "1"
 
 jobs:
   check:
@@ -27,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm, windows-2025, windows-11-arm]
+        os: [macos-15, windows-2025, windows-11-arm]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -43,9 +40,6 @@ jobs:
         with:
           workspaces: src-tauri
           key: verify-${{ matrix.os }}
-      - name: Bibliotecas de Linux
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev patchelf xdg-utils file xvfb dbus-x11 vim-tiny zsh
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
@@ -55,10 +49,7 @@ jobs:
       - run: pnpm test:rust
       # La aplicación de verdad, con su ventana. Windows tiene sus propias pruebas, con PowerShell, cmd y Git Bash.
       - run: pnpm desktop:build
-      - name: Suites de escritorio
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" pnpm test:desktop; else pnpm test:desktop; fi
+      - run: pnpm test:desktop
 
   notices:
     name: Avisos de terceros

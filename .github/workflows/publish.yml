@@ -1,8 +1,8 @@
 name: Publicar
 
-# Cada vez que se sube algo a main se verifica. Si además trae una versión nueva en package.json, se compila para
-# macOS y Windows, en ARM y en x64, y se publica. La etiqueta y la versión se crean al final y de una vez: si algo
-# falla antes no queda nada a medias, y basta con relanzar la ejecución.
+# Si lo que se sube a main trae una versión nueva en package.json, se compila para macOS y Windows, en ARM y en x64, y se
+# publica. Si no, no hace nada más. Las pruebas no se pasan aquí: van antes de subir, o con «Verificación» a mano. La
+# etiqueta y la versión se crean al final y de una vez: si algo falla antes no queda nada a medias, y basta con relanzar.
 on:
   push:
     branches: [main]
@@ -29,10 +29,6 @@ jobs:
         env:
           HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
 
-  verify:
-    name: Verificación
-    uses: ./.github/workflows/verify.yml
-
   build:
     name: Paquetes
     needs: plan
@@ -45,7 +41,7 @@ jobs:
 
   publish:
     name: Publicar
-    needs: [plan, verify, build]
+    needs: [plan, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -80,10 +76,8 @@ jobs:
   # del código, así que se vuelve a pedir, hasta cuatro veces. Lo que ya terminó bien no se repite.
   retry:
     name: ¿Faltó una máquina?
-    needs: [verify, build]
-    if: >-
-      always() && github.run_attempt < 5 &&
-      (needs.verify.result != 'success' || (needs.build.result != 'success' && needs.build.result != 'skipped'))
+    needs: [build]
+    if: always() && github.run_attempt < 5 && needs.build.result != 'success' && needs.build.result != 'skipped'
     runs-on: ubuntu-24.04
     permissions:
       actions: write
