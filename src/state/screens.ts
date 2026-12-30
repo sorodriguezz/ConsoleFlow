@@ -27,9 +27,12 @@ export function keepScreens(): Promise<void> {
   clearTimeout(timer);
   timer = undefined;
   if (!useWorkspace.getState().ready || !settings().recall) return last;
-  const open = Object.keys(useWorkspace.getState().panes);
+  const { panes, closed } = useWorkspace.getState();
+  // What the closed ones showed stays for as long as they can be opened again.
+  const open = [...Object.keys(panes).filter((id) => !panes[id].job), ...closed.flatMap((one) => one.panes.map((pane) => pane.id))];
   const screens: [string, Run[]][] = [];
   for (const id of changed) {
+    if (panes[id]?.job) continue;
     const runs = terms.get(id)?.keepable((raw) => mayKeep(raw, settings().historyExclude));
     if (runs) screens.push([id, runs]);
   }
@@ -38,16 +41,19 @@ export function keepScreens(): Promise<void> {
   return last;
 }
 
-/** What each terminal showed when the app was closed, by its pane. */
-export async function readScreens(): Promise<Map<string, [drawn: string, at: number]>> {
+/** What each of those terminals showed when it was closed, or the app was, by its pane. */
+export async function readScreens(panes: string[]): Promise<Map<string, [drawn: string, at: number]>> {
   if (!settings().recall) return new Map();
-  const all = await ipc.screensRead().catch(() => []);
+  await last;
+  const all = await ipc.screensRead(panes).catch(() => []);
   return new Map(all.filter(([, drawn]) => drawn !== "").map(([id, drawn, at]) => [id, [drawn, at]]));
 }
 
 export function startScreens() {
   const { finished, closed } = listeners;
   listeners.printed = (pane) => {
+    // What is scheduled does not come back, so there is nothing to keep.
+    if (pane.job) return;
     changed.add(pane.id);
     within(EVERY);
   };
@@ -59,7 +65,12 @@ export function startScreens() {
     closed(id);
     within(SOON);
   };
+  listeners.parting = (ids) => {
+    for (const id of ids) changed.add(id);
+    void keepScreens();
+  };
   listeners.keeping = keepScreens;
+  listeners.showed = readScreens;
   useSettings.subscribe(({ settings: now }, { settings: before }) => {
     if (now.recall === before.recall) return;
     if (now.recall) {

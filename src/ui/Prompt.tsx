@@ -1,7 +1,9 @@
 import { Box, Clock, Cog, Folder, GitBranch, Hourglass, type LucideIcon, Plus, User, X } from "lucide-react";
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { t } from "../lib/i18n";
-import { drawPrompt, PIECES, PROMPT, type PromptChoice, type PromptPiece, type PromptScheme, type PromptStyle, promptColors, type Sample, SCHEMES, SIGNS, type Stretch, STYLES } from "../lib/prompt";
+import { moves, useGlide } from "../lib/motion";
+import { COLORED, drawPrompt, PIECES, PROMPT, type PromptChoice, type PromptPiece, type PromptScheme, type PromptStyle, promptColors, type Sample, SCHEMES, SIGNS, type Stretch, STRIPS, STYLES } from "../lib/prompt";
 import { accentIn, themeOf, useSettings } from "../state/settings";
 import { fontFamily } from "../term/term";
 import { Button, Field, Group, Segmented, Switch } from "./bits";
@@ -9,16 +11,36 @@ import { Select } from "./Select";
 
 const styleNames = (): Record<PromptStyle, string> => ({
   ribbon: t("Cinta", "Ribbon"),
-  round: t("Redondo", "Round"),
-  slant: t("Diagonal", "Slanted"),
+  round: t("De una pieza", "One piece"),
   fade: t("Difuminado", "Faded"),
   pills: t("Cápsulas", "Pills"),
+  slant: t("Diagonal", "Slanted"),
+  pixel: t("Píxel", "Pixel"),
+  badge: t("Etiquetas", "Badges"),
+  underline: t("Subrayado", "Underlined"),
   plain: t("Sencillo", "Plain"),
-  dots: t("Con puntos", "Dotted"),
+  dots: t("Circuito", "Circuit"),
   brackets: t("Corchetes", "Brackets"),
   words: t("Con palabras", "In words"),
 });
-const schemeNames = (): Record<PromptScheme, string> => ({ accent: t("Acento", "Accent"), vivid: t("Vivo", "Vivid"), soft: t("Suave", "Soft"), gray: t("Gris", "Grey") });
+const schemeNames = (): Record<PromptScheme, string> => ({
+  accent: t("Acento", "Accent"),
+  tones: t("Tonos", "Tones"),
+  vivid: t("Vivo", "Vivid"),
+  soft: t("Suave", "Soft"),
+  gray: t("Gris", "Grey"),
+  neon: t("Neón", "Neon"),
+  sunset: t("Atardecer", "Sunset"),
+  ocean: t("Océano", "Ocean"),
+  forest: t("Bosque", "Forest"),
+  candy: t("Caramelo", "Candy"),
+  ember: t("Brasa", "Ember"),
+  ice: t("Hielo", "Ice"),
+  berry: t("Moras", "Berries"),
+  retro: "Retro",
+  pastel: "Pastel",
+  own: t("Los tuyos", "Yours"),
+});
 const pieceNames = (): Record<PromptPiece, string> => ({
   who: t("Usuario y equipo", "User and machine"),
   dir: t("Carpeta", "Folder"),
@@ -41,7 +63,7 @@ function Line({ of, children }: { of: Stretch[]; children?: React.ReactNode }) {
     <span>
       {of.map((one, at) => (
         // biome-ignore lint: they have no other name than their place
-        <i key={at} className={one.shape} style={{ color: one.color, background: one.ground, fontWeight: one.bold ? 700 : 400 }}>
+        <i key={at} className={one.shape} style={{ color: one.color, background: one.ground, fontWeight: one.bold ? 700 : 400, textDecoration: one.under ? "underline" : undefined }}>
           {one.text}
         </i>
       ))}
@@ -62,8 +84,9 @@ export function PromptPart() {
   const columns = Math.max(48, width(first[0]) + (first.length > 1 ? 0 : 10), width(second[0]) + 2);
   const off = prompt.when === "never";
   const names = styleNames();
+  const untouched = String(prompt.own) === String(PROMPT.own);
   const small = (style: PromptStyle): PromptChoice => ({ ...prompt, style, twoLines: false, pieces: ["dir", "git"], count: false });
-  const same = (Object.keys(PROMPT) as (keyof PromptChoice)[]).every((key) => key === "when" || String(prompt[key]) === String(PROMPT[key]));
+  const same = (Object.keys(PROMPT) as (keyof PromptChoice)[]).every((key) => key === "when" || (key === "own" && prompt.scheme !== "own") || String(prompt[key]) === String(PROMPT[key]));
 
   return (
     <>
@@ -131,7 +154,7 @@ export function PromptPart() {
         label={t("Colores", "Colours")}
         value={prompt.scheme}
         options={SCHEMES.map((scheme) => {
-          const { pieces } = promptColors(theme, accentIn(store), highContrast, { style: "ribbon", scheme });
+          const { pieces } = promptColors(theme, accentIn(store), highContrast, { style: "ribbon", scheme, own: prompt.own });
           return {
             value: scheme,
             text: schemeNames()[scheme],
@@ -147,8 +170,21 @@ export function PromptPart() {
             ),
           };
         })}
-        onChange={(scheme) => change({ scheme })}
+        // Yours begin as the ones that were on: a set is changed, and not made from nothing.
+        onChange={(scheme) => change(scheme === "own" && untouched ? { scheme, own: COLORED.map((piece) => colors(prompt).pieces[piece].ground) } : { scheme })}
       />
+      {prompt.scheme === "own" && (
+        <div className="own-colors" role="group" aria-label={t("Tus colores", "Your colours")}>
+          {COLORED.map((piece, at) => (
+            <label key={piece}>
+              <span style={{ background: prompt.own[at] }}>
+                <input type="color" value={prompt.own[at]} aria-label={pieceNames()[piece]} onChange={(e) => change({ own: prompt.own.map((one, i) => (i === at ? e.target.value : one)) })} />
+              </span>
+              {pieceNames()[piece]}
+            </label>
+          ))}
+        </div>
+      )}
 
       <h3>{t("Qué muestra", "What it shows")}</h3>
       <Pieces shown={prompt.pieces} onChange={(pieces) => change({ pieces })} />
@@ -182,7 +218,7 @@ export function PromptPart() {
           />
         )}
       </Field>
-      <Field label={t("Símbolo", "Symbol")} note={!prompt.twoLines && ["ribbon", "round", "slant", "fade"].includes(prompt.style) ? t("En este estilo se ve al escribir debajo.", "In this style it shows when you type below.") : undefined}>
+      <Field label={t("Símbolo", "Symbol")} note={!prompt.twoLines && STRIPS.includes(prompt.style) ? t("En este estilo se ve al escribir debajo.", "In this style it shows when you type below.") : undefined}>
         {() => <Segmented className="segmented signs" label={t("Símbolo", "Symbol")} value={prompt.sign} options={(Object.keys(SIGNS) as (keyof typeof SIGNS)[]).map((sign) => ({ value: sign, text: SIGNS[sign] }))} onChange={(sign) => change({ sign })} />}
       </Field>
       <Switch label={t("Iconos", "Icons")} checked={prompt.icons} onChange={(icons) => change({ icons })} />
@@ -197,55 +233,129 @@ export function PromptPart() {
 }
 
 /** What is shown, in its order, and then the rest. Dragged, or moved with the arrows; a click takes it out or puts it in. */
+type Taken = { piece: PromptPiece; order: PromptPiece[]; left: number; top: number; width: number; landing?: boolean };
+/** Farther than this from the box, it goes back to where it was. */
+const REACH = 56;
+const LANDS = 170;
+
 function Pieces({ shown, onChange }: { shown: PromptPiece[]; onChange: (pieces: PromptPiece[]) => void }) {
   const names = pieceNames();
   const box = useRef<HTMLDivElement>(null);
-  const [held, setHeld] = useState<{ piece: PromptPiece; order: PromptPiece[] } | null>(null);
+  const flying = useRef<HTMLDivElement>(null);
+  const [held, setHeld] = useState<Taken | null>(null);
   const keep = useRef<PromptPiece | null>(null);
   const dragged = useRef(false);
+  const letGo = useRef<(() => void) | null>(null);
+  useEffect(() => () => letGo.current?.(), []);
+  const order = held?.order ?? shown;
+  useGlide(box, "[data-piece]", `${order.join()}|`, { opacity: 0, transform: "scale(.9)" });
   // On changing places the button loses the keyboard.
   useEffect(() => {
     if (keep.current) box.current?.querySelector<HTMLElement>(`[data-piece="${keep.current}"]`)?.focus();
     keep.current = null;
   });
-  const order = held?.order ?? shown;
+  // Once it is let go, it travels to the gap that was waiting for it.
+  useLayoutEffect(() => {
+    if (!held?.landing) return;
+    const [one, whole] = [flying.current, box.current];
+    const gap = whole?.querySelector<HTMLElement>("[data-held]");
+    if (one && whole && gap && moves()) {
+      const around = whole.getBoundingClientRect();
+      const there = `translate(${around.left + gap.offsetLeft - held.left}px, ${around.top + gap.offsetTop - held.top}px)`;
+      one.animate([{}, { transform: there, scale: "1", boxShadow: "none" }], { duration: LANDS, easing: "cubic-bezier(.22, 1, .36, 1)", fill: "forwards" });
+    }
+    const done = setTimeout(() => setHeld(null), moves() ? LANDS : 0);
+    return () => clearTimeout(done);
+  }, [held]);
+
   const move = (list: PromptPiece[], piece: PromptPiece, to: number) => {
     const rest = list.filter((one) => one !== piece);
     return [...rest.slice(0, to), piece, ...rest.slice(to)];
   };
+  /** The order it would leave if it were let go with its middle there. */
+  const orderAt = (piece: PromptPiece, now: PromptPiece[], x: number, y: number) => {
+    const [whole, zone] = [box.current, box.current?.firstElementChild as HTMLElement | null];
+    if (!whole || !zone) return now;
+    const around = whole.getBoundingClientRect();
+    if (x < around.left - REACH || x > around.right + REACH || y < around.top - REACH || y > around.bottom + REACH) return shown;
+    // By their place in the page and not by where they are seen: they may still be on their way.
+    const [left, top] = [x - around.left, y - around.top];
+    if (top > zone.offsetTop + zone.offsetHeight + 5) return now.filter((one) => one !== piece);
+    const rest = now.filter((one) => one !== piece);
+    const row = Math.min(Math.max(top, zone.offsetTop + 1), zone.offsetTop + zone.offsetHeight - 1);
+    const before = rest.filter((other) => {
+      const one = whole.querySelector<HTMLElement>(`[data-piece="${other}"]`);
+      if (!one || one.offsetTop - 3 > row) return false;
+      return one.offsetTop + one.offsetHeight + 3 <= row || left > one.offsetLeft + one.offsetWidth / 2;
+    });
+    return move(now, piece, before.length);
+  };
 
   const grab = (piece: PromptPiece) => (e: PointerEvent<HTMLButtonElement>) => {
-    dragged.current = false;
     if (e.button !== 0 || !e.isPrimary) return;
+    letGo.current?.();
+    dragged.current = false;
     const from = { x: e.clientX, y: e.clientY };
-    let now = shown;
+    const { left, top, width, height } = e.currentTarget.getBoundingClientRect();
+    const start = shown;
+    let now = start;
+    let over = false;
     const go = (e: globalThis.PointerEvent) => {
-      if (!dragged.current && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 5) return;
-      dragged.current = true;
-      const at = now.indexOf(piece);
-      for (const [to, other] of now.entries()) {
-        const place = box.current?.querySelector(`[data-piece="${other}"]`)?.getBoundingClientRect();
-        if (!place || other === piece || e.clientX < place.left || e.clientX > place.right || e.clientY < place.top || e.clientY > place.bottom) continue;
-        // Past its middle: with one wider than the other they would change places again and again.
-        const middle = place.left + place.width / 2;
-        if (to > at ? e.clientX > middle : e.clientX < middle) now = move(now, piece, to);
-        break;
+      const [x, y] = [e.clientX - from.x, e.clientY - from.y];
+      if (over || (!dragged.current && Math.hypot(x, y) < 5)) return;
+      const next = orderAt(piece, now, left + width / 2 + x, top + height / 2 + y);
+      if (!dragged.current || String(next) !== String(now)) {
+        // Drawn before it is moved: the first time there is nothing to move yet.
+        flushSync(() => setHeld({ piece, order: next, left, top, width }));
+        now = next;
       }
-      setHeld({ piece, order: now });
+      dragged.current = true;
+      document.documentElement.dataset.dragging = "piece";
+      if (flying.current) flying.current.style.transform = `translate(${x}px, ${y}px)`;
     };
-    const drop = (e: globalThis.PointerEvent) => {
+    const land = (order: PromptPiece[]) => {
+      over = true;
+      delete document.documentElement.dataset.dragging;
+      if (dragged.current) setHeld({ piece, order, left, top, width, landing: true });
+    };
+    const stop = () => {
       window.removeEventListener("pointermove", go);
       window.removeEventListener("pointerup", drop);
-      window.removeEventListener("pointercancel", drop);
-      setHeld(null);
-      if (e.type === "pointerup" && now !== shown) onChange(now);
+      window.removeEventListener("pointercancel", cancel);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", escape, true);
+      delete document.documentElement.dataset.dragging;
+      letGo.current = null;
+      // Its click, if there is one, comes with the release.
+      setTimeout(() => (dragged.current = false));
+    };
+    const drop = () => {
+      if (!over) {
+        land(now);
+        if (dragged.current && String(now) !== String(start)) onChange(now);
+      }
+      stop();
+    };
+    const cancel = () => {
+      if (!over) land(start);
+      stop();
+    };
+    // The button is still down: what is under it when it goes up is not pressed.
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !dragged.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!over) land(start);
     };
     window.addEventListener("pointermove", go);
     window.addEventListener("pointerup", drop);
-    window.addEventListener("pointercancel", drop);
+    window.addEventListener("pointercancel", cancel);
+    window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", escape, true);
+    letGo.current = stop;
   };
   const toggle = (piece: PromptPiece) => {
-    if (dragged.current) return void (dragged.current = false);
+    if (dragged.current) return;
     keep.current = piece;
     onChange(shown.includes(piece) ? shown.filter((one) => one !== piece) : [...shown, piece]);
   };
@@ -259,7 +369,7 @@ function Pieces({ shown, onChange }: { shown: PromptPiece[]; onChange: (pieces: 
         data-piece={piece}
         data-held={held?.piece === piece || undefined}
         aria-pressed={on}
-        onPointerDown={on ? grab(piece) : undefined}
+        onPointerDown={grab(piece)}
         onClick={() => toggle(piece)}
         onKeyDown={(e) => {
           const to = shown.indexOf(piece) + ({ ArrowRight: 1, ArrowLeft: -1 }[e.key] ?? 0);
@@ -282,8 +392,26 @@ function Pieces({ shown, onChange }: { shown: PromptPiece[]; onChange: (pieces: 
         {order.map((piece) => chip(piece, true))}
         {!order.length && <small>{t("Nada más que el símbolo.", "Nothing but the symbol.")}</small>}
       </div>
-      {order.length < PIECES.length && <div>{PIECES.filter((piece) => !order.includes(piece)).map((piece) => chip(piece, false))}</div>}
-      <small>{t("Arrástralos para ordenarlos; un clic los quita o los pone.", "Drag them to sort them; a click removes them or adds them.")}</small>
+      {(held || order.length < PIECES.length) && (
+        <div>
+          {PIECES.filter((piece) => !order.includes(piece)).map((piece) => chip(piece, false))}
+          {order.length === PIECES.length && <small>{t("Suéltalo aquí para quitarlo.", "Drop it here to remove it.")}</small>}
+        </div>
+      )}
+      <small>{t("Arrástralos para ordenarlos, ponerlos o quitarlos. Un clic también los pone o los quita.", "Drag them to sort, add or remove them. A click adds or removes them too.")}</small>
+      {held && createPortal(<Flying of={held} on={order.includes(held.piece)} name={names[held.piece]} box={flying} />, document.body)}
+    </div>
+  );
+}
+
+/** The one in the hand. It is over the page, for the box not to cut it. */
+function Flying({ of, on, name, box }: { of: Taken; on: boolean; name: string; box: RefObject<HTMLDivElement | null> }) {
+  const Icon = ICONS[of.piece];
+  return (
+    <div ref={box} className="piece-held" data-on={on || undefined} aria-hidden="true" style={{ left: of.left, top: of.top, width: of.width }}>
+      <Icon size={13} />
+      {name}
+      {on ? <X size={12} className="out" /> : <Plus size={12} className="out" />}
     </div>
   );
 }

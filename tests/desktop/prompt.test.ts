@@ -110,6 +110,34 @@ describe("the prompt", () => {
     await sleep(400);
     await run(app, "true");
     await app.shows(/en lejos rama main ● λ$/);
+    for (const [style, ends] of [
+      ["dots", /─┤ lejos ├──┤ \S main ● ├─ λ$/],
+      ["pixel", /▟lejos▙ ▟\S main ●▙ λ$/],
+      ["slant", /\ue0balejos\ue0bc \ue0ba\S main ●\ue0bc λ$/],
+      ["badge", / {2}lejos {3}\S {2}main ● {2}λ$/],
+      ["underline", /lejos {2}\S main ● {2}λ$/],
+      ["round", /\ue0b6 lejos │ \S main ● \ue0b4$/],
+      ["fade", /░▒▓ lejos ▓▒░ \S main ● ▓▒░$/],
+    ] as const) {
+      await change(app, { style });
+      await sleep(400);
+      await run(app, "true");
+      await app.shows(ends);
+    }
+    if (process.env.SHOTS) {
+      await change(app, { icons: true });
+      await app.type("clear\r");
+      for (const style of ["ribbon", "round", "fade", "pills", "slant", "pixel", "badge", "underline", "plain", "dots", "brackets", "words"]) {
+        await change(app, { style });
+        await sleep(300);
+        await run(app, `echo ${style}`);
+      }
+      await app.snapshot(join(process.env.SHOTS, "prompt-real.png"));
+      await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "prompt" } }));
+      await app.eval(() => new Promise((done) => setTimeout(done, 400)));
+      await app.snapshot(join(process.env.SHOTS, "prompt-estilos.png"));
+      await app.eval(() => window.__cf.workspace.setState({ dialog: null }));
+    }
     await change(app, { style: "pills", icons: false, path: "short", sign: "chevron", pieces: ["dir", "git"] });
     await sleep(400);
     await run(app, "true");
@@ -190,11 +218,11 @@ describe("the prompt", () => {
     const prompt = () => app.eval(() => window.__cf.settings.getState().settings.prompt);
     await change(app, { when: "stock", style: "ribbon", twoLines: false, icons: true, count: true, pieces: ["dir", "git", "env", "took", "code"] });
     await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "prompt" } }));
-    await app.until("the styles", () => document.querySelectorAll(".gallery .mini").length === 9);
+    await app.until("the styles", () => document.querySelectorAll(".gallery .mini").length === 12);
     // Opened from the top, and nothing of what is shown is cut: neither the sample nor the small ones.
     expect(await app.eval(() => document.querySelector(".settings .section")!.scrollTop)).toBe(0);
     const cut = () => app.eval(() => [...document.querySelectorAll<HTMLElement>(".prompt-shown > div, .mini")].filter((box) => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1 || [...box.querySelectorAll("i, b")].some((one) => one.getBoundingClientRect().right > box.getBoundingClientRect().right)).map((box) => `${box.className} ${box.textContent} ${box.scrollWidth}/${box.clientWidth} ${box.scrollHeight}/${box.clientHeight}`));
-    for (const style of ["Redondo", "Diagonal", "Difuminado", "Cápsulas", "Sencillo", "Con puntos", "Corchetes", "Con palabras", "Cinta"]) {
+    for (const style of ["De una pieza", "Difuminado", "Cápsulas", "Diagonal", "Píxel", "Etiquetas", "Subrayado", "Sencillo", "Circuito", "Corchetes", "Con palabras", "Cinta"]) {
       await app.click(style);
       expect(await cut(), style).toEqual([]);
     }
@@ -231,6 +259,62 @@ describe("the prompt", () => {
     await eventually("by keyboard", async () => String((await prompt()).pieces) === "git,env,dir");
     await app.press("ArrowLeft");
     await eventually("again, without losing it", async () => String((await prompt()).pieces) === "env,git,dir");
+    // Between the two rows: `where` is a piece or, for the row of what is not shown, nothing. It is left held for a look.
+    const carry = (piece: string, where: string | null, end: "drop" | "escape" | "far") =>
+      app.eval(
+        async ({ piece, where, end }) => {
+          const at = (name: string) => document.querySelector<HTMLElement>(`[data-piece="${name}"]`)!;
+          await new Promise((done) => setTimeout(done, 300));
+          const from = at(piece).getBoundingClientRect();
+          const to = (where ? at(where) : document.querySelector(".pieces > div + div")!).getBoundingClientRect();
+          const send = (type: string, x: number, y: number, on: EventTarget = window) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, button: 0, clientX: x, clientY: y }));
+          const middle = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+          const goal = end === "far" ? { x: middle.x, y: 5 } : { x: to.x + 4, y: to.bottom - 10 };
+          send("pointerdown", middle.x, middle.y, at(piece));
+          for (const part of [0.3, 0.7, 1]) {
+            send("pointermove", middle.x + (goal.x - middle.x) * part, middle.y + (goal.y - middle.y) * part);
+            await new Promise(requestAnimationFrame);
+          }
+          const flying = document.querySelector(".piece-held")!.getBoundingClientRect();
+          const off = Math.hypot(flying.x + flying.width / 2 - goal.x, flying.y + flying.height / 2 - goal.y);
+          if (end === "escape") window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+          send("pointerup", goal.x, goal.y);
+          at(piece).click();
+          await new Promise((done) => setTimeout(done, 300));
+          return { off, left: document.querySelectorAll(".piece-held, [data-held], [data-dragging]").length, open: !!document.querySelector(".pieces") };
+        },
+        { piece, where, end },
+      );
+    const clean = { left: 0, open: true };
+    const pieces = async () => String((await prompt()).pieces);
+    const added = await carry("clock", "git", "drop");
+    expect(added).toMatchObject(clean);
+    // It goes with the pointer.
+    expect(added.off).toBeLessThan(3);
+    expect(await pieces()).toBe("env,clock,git,dir");
+    expect(await carry("clock", null, "escape")).toMatchObject(clean);
+    expect(await pieces()).toBe("env,clock,git,dir");
+    expect(await carry("clock", null, "far")).toMatchObject(clean);
+    expect(await pieces()).toBe("env,clock,git,dir");
+    expect(await carry("clock", null, "drop")).toMatchObject(clean);
+    expect(await pieces()).toBe("env,git,dir");
+    if (process.env.SHOTS) {
+      for (const [name, x, y] of [["pieza-orden", 210, 4], ["pieza-fuera", 60, 48]] as const) {
+        await app.eval(async ({ x, y }) => {
+          const one = document.querySelector<HTMLElement>('[data-piece="env"]')!;
+          const from = one.getBoundingClientRect();
+          const send = (type: string, dx: number, dy: number, on: EventTarget) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, button: 0, clientX: from.x + 20 + dx, clientY: from.y + 14 + dy }));
+          send("pointerdown", 0, 0, one);
+          send("pointermove", x / 2, y / 2, window);
+          send("pointermove", x, y, window);
+        }, { x, y });
+        await sleep(400);
+        await app.snapshot(join(process.env.SHOTS, `${name}.png`));
+        await app.eval(() => void window.dispatchEvent(new Event("blur")));
+        await sleep(400);
+      }
+      expect(await pieces()).toBe("env,git,dir");
+    }
     await app.click("Entorno de Python");
     await eventually("out", async () => String((await prompt()).pieces) === "git,dir");
     await app.click("Volver al original");

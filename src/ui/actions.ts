@@ -7,8 +7,9 @@ import { closeInFront, fileInFront, useEditor } from "../state/editor";
 import { isPossible } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
 import { toggleTogether } from "../state/together";
+import { toggleVoice, voiceKey } from "../state/voice";
 import {
-  activePane, activeTab, closePane, closeWindow, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, reopenTab, restartPane, rootInFront, saveLayoutAs,
+  activePane, activeTab, closePane, closeWindow, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, restartPane, reopen, rootInFront, saveLayoutAs,
   selectTab, splitPane, stepPane, stepTab, toast, toggleMaximize, useWorkspace, listeners,
 } from "../state/workspace";
 import { terms } from "../term/term";
@@ -36,7 +37,8 @@ export const actionName = (action: Action): string =>
     "pane.equalize": t("Igualar el tamaño de los paneles", "Even out the panes"),
     "pane.together": t("Escribir en todas las terminales a la vez", "Type in all the terminals at once"),
     "pane.restart": t("Reiniciar la sesión del panel", "Restart the pane's session"),
-    "layout.restore": t("Reabrir la pestaña cerrada", "Reopen closed tab"),
+    "layout.restore": t("Reabrir la última terminal cerrada", "Reopen the last closed terminal"),
+    "layout.closed": t("Terminales cerradas…", "Closed terminals…"),
     "layout.save": t("Guardar distribución…", "Save layout…"),
     "layout.open": t("Distribuciones guardadas…", "Saved layouts…"),
     "view.sidebar": t("Mostrar u ocultar el panel lateral", "Toggle sidebar"),
@@ -62,8 +64,13 @@ export const actionName = (action: Action): string =>
     "view.files": t("Archivos del proyecto", "Project files"),
     "history.search": t("Historial de comandos", "Command history"),
     "command.saved": t("Mis comandos…", "My commands…"),
+    "job.list": t("Programados…", "Scheduled…"),
+    "secret.list": t("Secretos…", "Secrets…"),
     "draft.edit": t("Redactar en varias líneas", "Write in several lines"),
+    "voice.toggle": t("Dictar con la voz", "Dictate by voice"),
     "agent.launch": t("Iniciar un agente…", "Start an agent…"),
+    "agent.past": t("Conversaciones anteriores…", "Past conversations…"),
+    "agent.prompts": t("Mis prompts…", "My prompts…"),
     "attention.next": t("Ir a la siguiente solicitud", "Go to the next request"),
     "attention.show": t("Avisos", "Notices"),
     "usage.show": t("Consumo de las suscripciones", "Subscription usage"),
@@ -142,7 +149,9 @@ export function perform(action: Action) {
       return void (pane && restartPane(pane.id));
     }
     case "layout.restore":
-      return reopenTab();
+      return void reopen();
+    case "layout.closed":
+      return openDialog({ type: "closed" });
     case "layout.open":
       return openDialog({ type: "layouts" });
     case "layout.save":
@@ -205,11 +214,21 @@ export function perform(action: Action) {
       return openDialog({ type: "history" });
     case "command.saved":
       return openDialog({ type: "commands" });
+    case "job.list":
+      return openDialog({ type: "jobs" });
+    case "secret.list":
+      return openDialog({ type: "secrets" });
     case "draft.edit":
       window.dispatchEvent(new CustomEvent("cf:draft", { detail: null }));
       return;
+    case "voice.toggle":
+      return toggleVoice();
     case "agent.launch":
       return openDialog({ type: "agent" });
+    case "agent.past":
+      return openDialog({ type: "talks" });
+    case "agent.prompts":
+      return openDialog({ type: "prompts" });
     case "attention.next":
       return goToNext();
     case "attention.show":
@@ -257,7 +276,7 @@ export function installKeys() {
     const action = actionOf(event);
     if (!action) return false;
     event.stopPropagation();
-    perform(action);
+    action === "voice.toggle" ? voiceKey(event) : perform(action);
     return true;
   };
   window.addEventListener("keydown", (event) => {
@@ -271,8 +290,8 @@ export function installKeys() {
     if (!action) return;
     const { dialog } = useWorkspace.getState();
     // With a window open, only what opens and closes windows, and what leaves.
-    if (dialog && !["app.palette", "app.quit", "zoom.in", "zoom.out", "zoom.reset"].includes(action)) return;
+    if (dialog && !["app.palette", "app.quit", "voice.toggle", "zoom.in", "zoom.out", "zoom.reset"].includes(action)) return;
     event.preventDefault();
-    perform(action);
+    action === "voice.toggle" ? voiceKey(event) : perform(action);
   });
 }

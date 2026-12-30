@@ -14,6 +14,7 @@ import { IconButton, Mark, ProgressBar } from "./bits";
 import { PaneMark } from "./Marks";
 import { menuBelow, openMenu } from "./Menu";
 import { profileEntries } from "./entries";
+import { VoiceButton } from "./Voice";
 
 export const useTerm = (id: string) => {
   const term = termOf(id);
@@ -157,6 +158,7 @@ export function TopBar() {
         <span>{t("Buscar o ejecutar", "Search or run")}</span>
         <kbd>{keyFor("app.palette")}</kbd>
       </button>
+      {isMac() && <VoiceButton />}
       <IconButton
         label={asks > 0 ? t(`Avisos: ${asks} por responder`, `Notices: ${asks} to answer`) : t("Avisos", "Notices")}
         shortcut={keyFor("attention.show")}

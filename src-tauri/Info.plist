@@ -2,6 +2,11 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- Said by macOS when it asks, the first time somebody dictates (`voice.rs`). -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Para escribir lo que dictas. Solo escucha mientras lo enciendes. · To write what you dictate. It only listens while you have it on.</string>
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Para convertir tu voz en texto. Se hace en este Mac: tu voz no sale de él. · To turn your voice into text. It is done on this Mac: your voice does not leave it.</string>
   <!-- A folder can be dropped on the icon in the Dock, or opened with this app from the Finder. Never by default. -->
   <key>CFBundleDocumentTypes</key>
   <array>

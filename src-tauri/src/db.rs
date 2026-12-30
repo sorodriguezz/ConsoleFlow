@@ -321,10 +321,14 @@ impl Db {
         tx.commit().map_err(text)
     }
 
-    pub fn screens(&self) -> Result<Vec<(String, String, i64)>> {
+    pub fn screens(&self, panes: &[String]) -> Result<Vec<(String, String, i64)>> {
         let conn = self.conn();
-        let mut query = conn.prepare("SELECT pane, body, saved_at FROM screens").map_err(text)?;
-        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))).map_err(text)?;
+        let mut query = conn
+            .prepare("SELECT pane, body, saved_at FROM screens WHERE pane IN (SELECT value FROM json_each(?1))")
+            .map_err(text)?;
+        let rows = query
+            .query_map([serde_json::to_string(panes).map_err(text)?], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(text)?;
         Ok(rows.flatten().collect())
     }
 
@@ -371,10 +375,13 @@ mod tests {
     fn what_a_terminal_showed_goes_with_it() {
         let db = Db::memory();
         let screen = |id: &str, body: &str| (id.to_string(), body.to_string());
-        let kept = || db.screens().unwrap().into_iter().map(|(id, body, _)| format!("{id}{body}")).collect::<Vec<_>>();
+        let all = ["a", "b", "gone"].map(String::from);
+        let kept =
+            || db.screens(&all).unwrap().into_iter().map(|(id, body, _)| format!("{id}{body}")).collect::<Vec<_>>();
         let both = ["a".to_string(), "b".to_string()];
         db.save_screens(&[screen("a", "1"), screen("b", "1"), screen("gone", "1")], &both).unwrap();
         assert_eq!(kept(), ["a1", "b1"]);
+        assert_eq!(db.screens(&both[1..]).unwrap().len(), 1);
         // Only what changed is sent; the rest stays while its terminal is open.
         db.save_screens(&[screen("b", "2")], &both).unwrap();
         assert_eq!(kept(), ["a1", "b2"]);

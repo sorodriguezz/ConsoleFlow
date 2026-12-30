@@ -1,5 +1,6 @@
 import { t } from "../lib/i18n";
 import type { Action } from "../lib/keys";
+import { isMac } from "../lib/platform";
 import { lookForGit, useGitTool } from "./git";
 import { settings, useSettings } from "./settings";
 import { detectAgents, profiles, refreshAllGit, useWorkspace } from "./workspace";
@@ -12,10 +13,14 @@ export const METERED = ["claude", "codex", "agy"];
 /** The ones that write down what they use (`ledger.rs`). */
 export const LOGGED = ["claude", "codex"];
 
+/** The ones whose conversations can be listed (`talks.rs`). */
+export const TALKERS = ["claude", "codex", "agy"];
+
 const some = (ids: string[]) => ids.some((id) => settings().agentsHere.includes(id));
 export const hasAgents = () => settings().agentsHere.length > 0;
 export const hasMeter = () => some(METERED);
 export const hasLogs = () => some(LOGGED);
+export const hasTalks = () => some(TALKERS);
 const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", opencode: "OpenCode", gemini: "Gemini CLI" };
 /** Of those, the ones there are, in a sentence. */
 export const namesOf = (ids: string[]) => {
@@ -27,11 +32,14 @@ export const hasGit = () => useGitTool.getState().tool?.found !== false;
 
 const NEEDS: Partial<Record<Action, () => boolean>> = {
   "agent.launch": hasAgents,
+  "agent.past": hasTalks,
+  "agent.prompts": hasAgents,
   "tab.newWith": () => profiles().length > 1,
   "block.attachError": hasAgents,
   "usage.show": hasMeter,
   "changes.show": hasGit,
   "changes.past": hasGit,
+  "voice.toggle": isMac,
 };
 export const isPossible = (action: Action) => NEEDS[action]?.() ?? true;
 

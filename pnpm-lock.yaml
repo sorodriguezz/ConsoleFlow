@@ -193,9 +193,24 @@ importers:
       '@codemirror/view':
         specifier: 6.44.5
         version: 6.44.5
+      '@fontsource-variable/cascadia-code':
+        specifier: 6.0.1
+        version: 6.0.1
+      '@fontsource-variable/fira-code':
+        specifier: 6.0.0
+        version: 6.0.0
+      '@fontsource-variable/geist-mono':
+        specifier: 6.0.1
+        version: 6.0.1
       '@fontsource-variable/jetbrains-mono':
         specifier: 5.3.0
         version: 5.3.0
+      '@fontsource-variable/roboto-mono':
+        specifier: 6.0.1
+        version: 6.0.1
+      '@fontsource-variable/source-code-pro':
+        specifier: 6.0.2
+        version: 6.0.2
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5
@@ -604,8 +619,23 @@ packages:
     cpu: [x64]
     os: [win32]
 
+  '@fontsource-variable/cascadia-code@6.0.1':
+    resolution: {integrity: sha512-fqBI1JV/GzVnx2aSCRIJxWx1FWv4zjdLIkJ5PeF915fe5VmXAGSVJO3JqKzEkBgAbSUDl6NGks+IQeLxFaOgLQ==}
+
+  '@fontsource-variable/fira-code@6.0.0':
+    resolution: {integrity: sha512-6yS7zdMQs6fr6b9WijMYj0nm2c0T9diKzkVU+7L2xfdfcqHp31IE2tnjU2Tqu1fK84WUYFs9xDQ/tTWH//tKsA==}
+
+  '@fontsource-variable/geist-mono@6.0.1':
+    resolution: {integrity: sha512-Co7agl6kVwqt2vxr8w+FNJ00PeGAwctARJOR4zEVJfQwRxIl88ZZ65CmnUhDABkdnWKF3JLh1hLUYXQCiBc8JA==}
+
   '@fontsource-variable/jetbrains-mono@5.3.0':
     resolution: {integrity: sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==}
+
+  '@fontsource-variable/roboto-mono@6.0.1':
+    resolution: {integrity: sha512-ktEzOiEFiFe6TYyp+bP3UKnhDXew+Mva7FS5lHfmyE3ZTFuHlwd9/0pkolUoRBdYS1Nd3y9NmVJNa6QP7FV8fg==}
+
+  '@fontsource-variable/source-code-pro@6.0.2':
+    resolution: {integrity: sha512-tuFBAbJzj+Iu83Db7Fd3+tOnbrqjzNn6lBq0CFcIE5npeHTJF9Vw/7yp/CmMKsgAgfJjDh4rWvTRmM/hWHxsXQ==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1966,7 +1996,17 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
+  '@fontsource-variable/cascadia-code@6.0.1': {}
+
+  '@fontsource-variable/fira-code@6.0.0': {}
+
+  '@fontsource-variable/geist-mono@6.0.1': {}
+
   '@fontsource-variable/jetbrains-mono@5.3.0': {}
+
+  '@fontsource-variable/roboto-mono@6.0.1': {}
+
+  '@fontsource-variable/source-code-pro@6.0.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

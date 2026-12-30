@@ -9,6 +9,7 @@ import { useSettings } from "../state/settings";
 import { activePane, activeProject, focusPane, useWorkspace } from "../state/workspace";
 import { terms } from "../term/term";
 import { Button } from "./bits";
+import { editPrompt } from "./Prompts";
 
 /** Something of several lines, written with an editor's keys and sent on purpose to the program in front.
  *  It is there when it is asked for, and leaves afterwards. */
@@ -119,6 +120,11 @@ function Writing({ text, onText, onClose }: { text: string; onText: (text: strin
         )}
       </div>
       <div className="row">
+        {toAgent && text.trim() && (
+          <Button kind="quiet" onClick={() => editPrompt({ command: text })}>
+            {t("Guardar como prompt…", "Save as a prompt…")}
+          </Button>
+        )}
         <span className="spacer" />
         <Button kind="quiet" onClick={close}>
           {t("Cancelar", "Cancel")}

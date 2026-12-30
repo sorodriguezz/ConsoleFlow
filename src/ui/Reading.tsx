@@ -4,7 +4,7 @@ import { t } from "../lib/i18n";
 import { count } from "../lib/format";
 import { leaving } from "../lib/motion";
 import { useSettings } from "../state/settings";
-import { toast, useWorkspace } from "../state/workspace";
+import { copied, useWorkspace } from "../state/workspace";
 import { termOf } from "../term/term";
 import { Button, IconButton } from "./bits";
 import { openMenu } from "./Menu";
@@ -15,8 +15,18 @@ import { useTerm } from "./TopBar";
 
 /** The command that printed what is on screen, while its own line is further up. */
 export function Above({ id }: { id: string }) {
-  const { above } = useTerm(id);
+  const { above, asked, scrolled } = useTerm(id);
   const sticky = useSettings((s) => s.settings.sticky);
+  if (asked && sticky)
+    return (
+      <div ref={leaving("fade")} className="above asked-for" style={{ height: termOf(id).coverOf(24) }}>
+        <button type="button" title={`${asked.slice(0, 600)}\n\n${t("Clic: ir a este mensaje", "Click: go to this message")}`} onClick={() => (termOf(id).goToAsked(), termOf(id).focus())}>
+          <i />
+          <code>{asked}</code>
+          {!scrolled && <small>{t("tu mensaje", "your message")}</small>}
+        </button>
+      </div>
+    );
   if (!above || !sticky) return null;
   return (
     <div ref={leaving("fade")} className={`above ${mark(above)}`}>
@@ -106,7 +116,7 @@ export function Filter({ id, block }: { id: string; block: string | null }) {
           <input type="checkbox" checked={turned} onChange={(e) => setTurned(e.target.checked)} /> {t("Las que no", "The ones without it")}
         </label>
         <small aria-live="polite">{typeof wanted === "string" ? "" : count(found.length, t("línea", "line"))}</small>
-        <IconButton label={t("Copiar estas líneas", "Copy these lines")} onClick={() => void navigator.clipboard.writeText(found.map((line) => line.text).join("\n")).then(() => toast(t("Copiado.", "Copied.")))}>
+        <IconButton label={t("Copiar estas líneas", "Copy these lines")} onClick={() => void navigator.clipboard.writeText(found.map((line) => line.text).join("\n")).then(() => copied())}>
           <Copy size={14} />
         </IconButton>
         <IconButton label={t("Volver a la terminal", "Back to the terminal")} onClick={close}>

@@ -46,6 +46,8 @@ pub struct Colors {
     pub dirty: String,
     pub sign: String,
     pub failed: String,
+    /// Under the text of the style whose colour is only behind the icon.
+    pub card: Paint,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
@@ -57,7 +59,8 @@ pub struct Paint {
 }
 
 pub const PIECES: [&str; 8] = ["who", "dir", "git", "env", "jobs", "took", "code", "clock"];
-pub const STYLES: [&str; 9] = ["ribbon", "round", "slant", "fade", "pills", "plain", "dots", "brackets", "words"];
+pub const STYLES: [&str; 12] =
+    ["ribbon", "round", "fade", "pills", "slant", "pixel", "badge", "underline", "plain", "dots", "brackets", "words"];
 const SIGNS: [(&str, &str); 8] = [
     ("chevron", "❯"),
     ("angle", "›"),
@@ -93,7 +96,7 @@ fn rgb(hex: &str) -> Option<String> {
 
 fn check(prompt: &Prompt) -> Result<(), String> {
     let c = &prompt.colors;
-    let paints = c.pieces.values().flat_map(|one| [&one.ground, &one.ink, &one.plain]);
+    let paints = c.pieces.values().chain([&c.card]).flat_map(|one| [&one.ground, &one.ink, &one.plain]);
     if [&c.dim, &c.dirty, &c.sign, &c.failed].into_iter().chain(paints).any(|one| rgb(one).is_none()) {
         return Err("that is not a colour".into());
     }
@@ -202,9 +205,15 @@ fn body(shell: Shell, prompt: &Prompt, git: bool, bin: Option<&str>) -> String {
     // How the styles that are one strip begin, are joined and end.
     let strip = match style {
         "ribbon" => Some(("\u{e0b6}", "\u{e0b0}", "\u{e0b0}")),
-        "round" => Some(("\u{e0b6}", "\u{e0b4}", "\u{e0b4}")),
-        "slant" => Some(("\u{e0ba}", "\u{e0bc}", "\u{e0bc}")),
-        "fade" => Some(("░▒▓", "\u{e0b0}", "▓▒░")),
+        "round" => Some(("\u{e0b6}", "│", "\u{e0b4}")),
+        "fade" => Some(("░▒▓", "▓▒░", "▓▒░")),
+        _ => None,
+    };
+    // And the ones that are one shape for each piece.
+    let shape = match style {
+        "pills" => Some(("\u{e0b6}", "\u{e0b4}")),
+        "slant" => Some(("\u{e0ba}", "\u{e0bc}")),
+        "pixel" => Some(("▟", "▙")),
         _ => None,
     };
     let mut out = String::new();
@@ -229,20 +238,14 @@ fn body(shell: Shell, prompt: &Prompt, git: bool, bin: Option<&str>) -> String {
         }
     }
     set("pieces", plain(&shown.join(" ")));
-    set(
-        "sep",
-        strip.map_or_else(
-            || if style == "dots" { join(shell, &[Code(fg(&c.dim)), Seen("· "), reset()]) } else { plain("") },
-            |(_, sep, _)| plain(sep),
-        ),
-    );
+    set("sep", strip.map_or_else(|| plain(""), |(_, sep, _)| plain(sep)));
     let frame = prompt.frame && prompt.two_lines;
     let mut open = vec![];
     if prompt.gap {
         open.push(Seen("\n"));
     }
     if frame {
-        open.extend([Code(fg(&c.dim)), Seen("╭─ "), reset()]);
+        open.extend([Code(fg(&c.dim)), Seen(if style == "dots" { "╭─" } else { "╭─ " }), reset()]);
     }
     set("open", join(shell, &open));
     // What the pieces do not have for themselves: with one line, some of it is to type.
@@ -260,37 +263,48 @@ fn body(shell: Shell, prompt: &Prompt, git: bool, bin: Option<&str>) -> String {
                 vec![Code(fg(ground)), Seen(first)],
                 vec![Code(bg(ground) + &fg(ink)), Seen(" "), Seen(icon)],
                 vec![Seen(" ")],
-                vec![Code(fg(ground))],
+                // One ground for all: what parts them has to be seen over it.
+                vec![Code(fg(if style == "round" { &c.dim } else { ground }))],
                 vec![Code(bg(ground))],
                 vec![Code(RESET.to_string() + &fg(ground)), Seen(last), reset(), Seen(" ")],
             )
-        } else if style == "pills" {
+        } else if let Some((first, last)) = shape {
             (
-                vec![Code(fg(ground)), Seen("\u{e0b6}")],
+                vec![Code(fg(ground)), Seen(first)],
                 vec![Code(bg(ground) + &fg(ink)), Seen(icon)],
-                vec![Code(RESET.to_string() + &fg(ground)), Seen("\u{e0b4}"), reset(), Seen(" ")],
+                vec![Code(RESET.to_string() + &fg(ground)), Seen(last), reset(), Seen(" ")],
                 vec![],
                 vec![],
                 vec![],
             )
+        } else if style == "badge" {
+            // Its colour is behind the icon only; without one, a strip of it.
+            let mut start = vec![Code(bg(ground) + &fg(ink)), Seen(" "), Seen(icon)];
+            start.extend([Code(bg(&c.card.ground) + &fg(&c.card.ink)), Seen(" ")]);
+            (vec![], start, vec![Seen(" "), reset(), Seen(" ")], vec![], vec![], vec![])
         } else {
             let bold = if piece == "dir" { "\x1b[1m" } else { "" };
             let dim = || Code(RESET.to_string() + &fg(&c.dim));
             let mut start = match style {
                 "brackets" => vec![dim(), Seen("[")],
+                "dots" => vec![dim(), Seen("─┤ ")],
                 "words" => vec![dim(), Seen(said(piece, prompt.english))],
                 _ => vec![],
             };
             start.extend([
-                Code(format!("{bold}{}", fg(bare))),
-                Seen(if style == "words" && !prompt.icons { "" } else { icon }),
+                Code(format!("{bold}{}{}", if style == "underline" { "\x1b[4m" } else { "" }, fg(bare))),
+                // Said with words, its drawing would say it twice.
+                Seen(if style == "words" && (!prompt.icons || piece != "code") { "" } else { icon }),
             ]);
-            let end =
-                if style == "brackets" { vec![dim(), Seen("]"), reset(), Seen(" ")] } else { vec![reset(), Seen(" ")] };
+            let end = match style {
+                "brackets" => vec![dim(), Seen("]"), reset(), Seen(" ")],
+                "dots" => vec![dim(), Seen(" ├─"), reset()],
+                "underline" => vec![reset(), Seen("  ")],
+                _ => vec![reset(), Seen(" ")],
+            };
             (vec![], start, end, vec![], vec![], vec![])
         };
-        let joint = if style == "dots" { 2 } else { 0 };
-        set(&format!("wide_{piece}"), plain(&(wide(lead.iter().chain(&start).chain(&end)) + joint).to_string()));
+        set(&format!("wide_{piece}"), plain(&(wide(lead.iter().chain(&start).chain(&end))).to_string()));
         for (name, bits) in
             [("lead", lead), ("start", start), ("end", end), ("from", from), ("onto", onto), ("tail", tail)]
         {
@@ -309,6 +323,10 @@ fn body(shell: Shell, prompt: &Prompt, git: bool, bin: Option<&str>) -> String {
         }
         // At the end of a strip its own point is already the sign that it is one's turn.
         if prompt.two_lines || strip.is_none() || shown.is_empty() {
+            // The line of that style comes to it.
+            if style == "dots" && !prompt.two_lines && !shown.is_empty() {
+                bits.push(Seen(" "));
+            }
             bits.extend([Code(fg(ink)), Seen(sign), Seen(" "), reset()]);
         }
         set(name, join(shell, &bits));
@@ -392,6 +410,7 @@ pub mod tests {
                 dirty: "#f0c05a".into(),
                 sign: "#b18cff".into(),
                 failed: "#ff6b6b".into(),
+                card: paint("#222223"),
             },
         }
     }

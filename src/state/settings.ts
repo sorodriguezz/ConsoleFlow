@@ -1,11 +1,16 @@
 import { create } from "zustand";
-import type { Plan, Profile } from "../lib/contracts";
+import type { Plan, Profile, Snippet } from "../lib/contracts";
+import type { Shades, TypingEffect } from "../lib/bursts";
 import { lang, setLanguage } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import type { Action } from "../lib/keys";
+import type { LimitShows } from "../lib/usage";
 import { PROMPT, type PromptChoice, promptColors } from "../lib/prompt";
 import type { Remote } from "../lib/remote";
-import { DARK, LIGHT, palette, type Theme } from "../lib/theme";
+import type { Job } from "../lib/schedule";
+import { faceOf, readyFont } from "../lib/fonts";
+import { accentOf, DARK, LIGHT, palette, type Theme } from "../lib/theme";
+import { mixed, themeById } from "../lib/themes";
 
 export interface Account {
   id: string;
@@ -15,11 +20,25 @@ export interface Account {
   share: boolean;
 }
 
+export type DividerLook = "light" | "laser" | "flow" | "rainbow" | "dots" | "plain";
+export type ArrowLook = "arrow" | "double" | "solid" | "pill" | "circles" | "none";
+export type DropLook = "acrylic" | "orbit" | "ripple" | "scan" | "float" | "dashes";
+export type FlashLook = "edge" | "comet" | "corners" | "tide" | "ripple" | "confetti";
+export type LimitLook = "bars" | "parts" | "fill" | "rings" | "numbers" | "list";
 export interface Settings {
   language: "auto" | "es" | "en";
-  /** `system`, `dark`, `light` or the id of an own theme. */
+  /** `system`, `dark` or `light`: which of the two below is seen. */
   theme: string;
+  /** The theme of each, and the one its colours are taken from when they are of another. */
+  darkTheme: string;
+  darkColors: string;
+  lightTheme: string;
+  lightColors: string;
+  /** One of `ACCENTS`, a colour, or `theme`: the one that goes with what is on. */
   accent: string;
+  /** In the dark, what wears the accent gives off light, and how much. */
+  neon: boolean;
+  neonLevel: number;
   highContrast: boolean;
   motion: "system" | "less" | "full";
   zoom: number;
@@ -29,6 +48,9 @@ export interface Settings {
   lineHeight: number;
   cursorStyle: "bar" | "block" | "underline";
   cursorBlink: boolean;
+  /** What comes out of each letter that is typed, and how much of it. */
+  typeEffect: TypingEffect;
+  typeLevel: number;
   scrollback: number;
   copyOnSelect: boolean;
   /** A program may leave text in the clipboard. It never gets to read it. */
@@ -50,6 +72,8 @@ export interface Settings {
   correct: boolean;
   /** The command whose output is being gone through stays at the top. */
   sticky: boolean;
+  /** A click on what is being written takes the cursor there. */
+  clickMoves: boolean;
   prompt: PromptChoice;
   /** It was already said that there is no Git here. */
   gitOffered: boolean;
@@ -63,6 +87,10 @@ export interface Settings {
   profiles: Profile[];
   /** The servers that are connected to. No password is among what is kept. */
   remotes: Remote[];
+  /** What somebody asks the agents again and again. A `Snippet` whose `command` is the message. */
+  prompts: Snippet[];
+  /** What runs by itself. When it is the turn of each, and how it went, is in `schedule.ts`. */
+  jobs: Job[];
   /** Asks once a day which are the latest versions of this app and of the agents that are here. */
   checkVersions: boolean;
   /** What was answered, when, and which ones were already told. */
@@ -83,6 +111,9 @@ export interface Settings {
   agentsHere: string[];
   /** Asks each subscription how much is used, while its agent is being used. */
   planMeter: boolean;
+  /** How what is left is drawn in the sidebar. */
+  limitLook: LimitLook;
+  limitShows: LimitShows;
   /** The accounts that were added, besides the main one of each agent. */
   accounts: Account[];
   /** What the main one is called, by agent. */
@@ -91,10 +122,21 @@ export interface Settings {
   accountNow: Record<string, string>;
   /** The window lights up for a moment when an agent finishes. */
   flash: boolean;
+  flashLook: FlashLook;
+  /** What is seen over a terminal while something is held there. */
+  dropLook: DropLook;
+  /** The line between two panes, while it is dragged. */
+  dividerLook: DividerLook;
+  /** Where it is going, beside the pointer. */
+  arrowLook: ArrowLook;
   /** The last answer of each, to show something before asking again. */
   plans: Plan[];
   /** Reads the counts in the agents' own records. */
   usageLogs: boolean;
+  /** Dictation: the microphone, or the system's; the language, or the system's; and the seconds of silence that end it. */
+  voiceMic: string;
+  voiceLanguage: string;
+  voiceSilence: number;
   sidebar: boolean;
   sidebarWidth: number;
   /** The files each project had open in the editor, by its folder. */
@@ -114,7 +156,13 @@ export interface Settings {
 export const DEFAULTS: Settings = {
   language: "en",
   theme: "system",
-  accent: "blue",
+  darkTheme: "dark",
+  darkColors: "",
+  lightTheme: "light",
+  lightColors: "",
+  accent: "theme",
+  neon: false,
+  neonLevel: 60,
   highContrast: false,
   motion: "system",
   zoom: 1,
@@ -124,6 +172,8 @@ export const DEFAULTS: Settings = {
   lineHeight: 1.2,
   cursorStyle: "bar",
   cursorBlink: true,
+  typeEffect: "none",
+  typeLevel: 100,
   scrollback: 10_000,
   copyOnSelect: false,
   programsCopy: true,
@@ -138,6 +188,7 @@ export const DEFAULTS: Settings = {
   complete: true,
   correct: true,
   sticky: true,
+  clickMoves: true,
   prompt: PROMPT,
   gitOffered: false,
   background: true,
@@ -146,6 +197,8 @@ export const DEFAULTS: Settings = {
   shell: "",
   profiles: [],
   remotes: [],
+  prompts: [],
+  jobs: [],
   checkVersions: true,
   versions: { at: 0, latest: {}, told: {} },
   keys: {},
@@ -162,12 +215,21 @@ export const DEFAULTS: Settings = {
   customAgents: [],
   agentsHere: [],
   planMeter: true,
+  limitLook: "bars",
+  limitShows: "left",
   accounts: [],
   accountNames: {},
   accountNow: {},
   flash: true,
+  flashLook: "edge",
+  dropLook: "acrylic",
+  dividerLook: "light",
+  arrowLook: "arrow",
   plans: [],
   usageLogs: false,
+  voiceMic: "",
+  voiceLanguage: "",
+  voiceSilence: 20,
   sidebar: true,
   sidebarWidth: 232,
   editing: {},
@@ -234,6 +296,9 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   merged.quiet = { ...DEFAULTS.quiet, ...merged.quiet };
   // Before there were accounts, they were all of the main one.
   merged.plans = merged.plans.map((plan) => ({ ...plan, account: plan.account ?? "" }));
+  // There was one theme for both, and an imported one took the place of the light and of the dark.
+  const imported = merged.themes.find((one) => one.id === merged.theme);
+  if (imported) Object.assign(merged, imported.dark ? { theme: "dark", darkTheme: imported.id } : { theme: "light", lightTheme: imported.id });
   setLanguage(merged.language, locale);
   useSettings.setState({ settings: merged });
   // There was a switch, "Local only", that kept the app from asking anything outside. Whoever had it on still
@@ -244,12 +309,35 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   }
 }
 
-export function themeOf({ settings, systemDark }: Pick<Store, "settings" | "systemDark">): Theme {
-  if (settings.theme === "dark") return DARK;
-  if (settings.theme === "light") return LIGHT;
-  return settings.themes.find((theme) => theme.id === settings.theme) ?? (systemDark ? DARK : LIGHT);
+const isDark = ({ settings, systemDark }: Pick<Store, "settings" | "systemDark">) => (settings.theme === "system" ? systemDark : settings.theme !== "light");
+type Chosen = Pick<Settings, "darkTheme" | "darkColors" | "lightTheme" | "lightColors" | "themes">;
+let last: { key: string; own: Theme[]; theme: Theme } | null = null;
+/** The one that is seen in the dark, or in the light. One that is gone leaves the app's own. */
+export function schemeOf(chosen: Chosen, dark: boolean): Theme {
+  const [ground, colors] = dark ? [chosen.darkTheme, chosen.darkColors] : [chosen.lightTheme, chosen.lightColors];
+  const key = `${dark} ${ground} ${colors}`;
+  if (last?.key === key && last.own === chosen.themes) return last.theme;
+  const find = (id: string) => [themeById(id, chosen.themes)].find((one) => one?.dark === dark);
+  const base = find(ground) ?? (dark ? DARK : LIGHT);
+  const theme = mixed(base, find(colors) ?? base);
+  last = { key, own: chosen.themes, theme };
+  return theme;
+}
+export const themeOf = (state: Pick<Store, "settings" | "systemDark">): Theme => schemeOf(state.settings, isDark(state));
+
+/** The font of the terminals and of the editor, over the one that comes with the app. */
+export const faceNow = () => faceOf(settings().fontFamily);
+/** Read before it is used. Whoever draws hears of it like of any other change. */
+export async function getFont() {
+  if (await readyFont(settings().fontFamily)) useSettings.setState((s) => ({ settings: { ...s.settings } }));
 }
 export const accentIn = (s: Pick<Store, "settings" | "projectAccent">) => s.projectAccent ?? s.settings.accent;
+
+/** The colours of what comes out of a letter. */
+export function typingShades(): Shades {
+  const theme = shownTheme();
+  return { accent: accentOf(accentIn(useSettings.getState()), theme), many: theme.ansi.slice(1, 7) };
+}
 
 /** What looks different while it is being tried out in the settings, without being saved. */
 let trying: Theme | null = null;
@@ -268,6 +356,10 @@ export function paint() {
   root.dataset.theme = theme.dark ? "dark" : "light";
   root.dataset.contrast = state.settings.highContrast ? "high" : "normal";
   root.dataset.motion = state.settings.motion;
+  const lit = theme.dark && state.settings.neon && !state.settings.highContrast;
+  if (lit) root.dataset.neon = "";
+  else delete root.dataset.neon;
+  root.style.setProperty("--neon", String(state.settings.neonLevel / 100));
 }
 
 let told = "";

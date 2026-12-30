@@ -26,19 +26,22 @@ import { startInstalled } from "./state/installed";
 import { startPlans } from "./state/plans";
 import { startPorts } from "./state/ports";
 import { keepScreens, readScreens, startScreens } from "./state/screens";
-import { flushSettings, loadSettings, paint, paintPrompt, settings, useSettings } from "./state/settings";
+import { startJobs, useJobs } from "./state/schedule";
+import { flushSettings, getFont, loadSettings, paint, paintPrompt, settings, useSettings } from "./state/settings";
 import { startTogether } from "./state/together";
 import { startVersions, watchUpdates } from "./state/versions";
-import { listeners, saveNow, startWorkspace, useWorkspace } from "./state/workspace";
+import { startVoiceKeys, useVoice } from "./state/voice";
+import { listeners, savedPanes, saveNow, startWorkspace, useWorkspace } from "./state/workspace";
 import { terms } from "./term/term";
 import { installKeys, perform } from "./ui/actions";
 import { App } from "./ui/App";
 import { attachFiles, attachPaths, openFile, peekAt, sendGiven, sentPicture, show } from "./ui/files";
 import { textMenu } from "./ui/Menu";
+import { startTips } from "./ui/tips";
 
 async function start() {
   const boot = await ipc.boot();
-  Object.assign(platform, { os: boot.os, arch: boot.arch, home: boot.home, version: boot.version, updates: boot.updates });
+  Object.assign(platform, { os: boot.os, arch: boot.arch, home: boot.home, version: boot.version, updates: boot.updates, locale: boot.locale });
   document.documentElement.dataset.os = boot.os;
   loadSettings(boot.settings, boot.locale);
   const dark = window.matchMedia("(prefers-color-scheme: dark)");
@@ -56,12 +59,16 @@ async function start() {
     clearTimeout(later);
     later = setTimeout(() => void paintPrompt(), 120);
     if (now.settings.zoom !== before.settings.zoom) zoom(now.settings.zoom);
+    if (now.settings.fontFamily !== before.settings.fontFamily) void getFont();
     for (const term of terms.values()) term.restyle();
   });
 
   useWorkspace.setState({ shells: boot.shells, projects: boot.projects });
-  installBrowserManners(textMenu);
   installKeys();
+  // After them: it takes from the browser the keys the app has not used.
+  installBrowserManners(textMenu);
+  startTips();
+  startVoiceKeys();
   startAttention();
   startProgress();
   void watchFullScreen();
@@ -88,10 +95,11 @@ async function start() {
     if (payload in ACTIONS) perform(payload as Action);
   });
   window.addEventListener("beforeunload", () => void Promise.all([saveNow(), flushSettings(), keepScreens()]));
-  await Promise.all([document.fonts.load('14px "JetBrains Mono Variable"'), document.fonts.load('14px "ConsoleFlow Symbols"', "\ue0b0")]).catch(() => {});
-  await startWorkspace(boot.layouts, await readScreens());
+  await Promise.all([getFont(), document.fonts.load('14px "JetBrains Mono Variable"'), document.fonts.load('14px "ConsoleFlow Symbols"', "\ue0b0")]).catch(() => {});
+  await startWorkspace(boot.layouts, await readScreens(savedPanes(boot.layouts)));
+  startJobs(boot.settings.jobTimes);
   // Only in the builds that `tests/desktop` drives: a release has no such thing.
-  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, given: useGiven, ipc, cameBack, openFile, attachPaths } });
+  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, jobs: useJobs, given: useGiven, voice: useVoice, ipc, cameBack, openFile, attachPaths } });
   const root = document.getElementById("root");
   if (root)
     createRoot(root).render(

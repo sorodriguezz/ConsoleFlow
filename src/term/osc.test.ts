@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { readClipboard, readCommand, readCwd, readNotification, readPieces, readProgress } from "./osc";
+import { readClipboard, readCommand, readCwd, readNotification, readPieces, readProgress, readSession } from "./osc";
 
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 const line = (text: string) => `E;${base64(new TextEncoder().encode(text))}`;
@@ -33,6 +33,10 @@ test("how far a program is", () => {
     { state: "going", value: 40 }, { state: "going", value: 100 }, { state: "failed", value: 80 }, { state: "going", value: null }, { state: "paused", value: 10 }, null, null,
   ]);
   for (const other of ["9;/tmp", "4;9", "hola"]) expect(readProgress(other)).toBeUndefined();
+});
+test("what a server says of its session, and nothing else", () => {
+  expect(["kept", "missing", "left", "waiting=3"].map((one) => readSession(`consoleflow;${one}`))).toEqual(["kept", "missing", "left", 3]);
+  for (const other of ["kept", "otro;kept", "consoleflow;", "consoleflow;waiting=", "consoleflow;waiting=99999", "consoleflow;kept;x"]) expect(readSession(other)).toBeNull();
 });
 test("a notification of kitty, whole or in pieces", () => {
   const pieces = new Map<string, string>();

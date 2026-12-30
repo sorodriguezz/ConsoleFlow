@@ -5,29 +5,29 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 
 | | Paquetes |
 |---|---|
-| Interfaz (npm) | 73 |
-| Aplicación (crates, uniendo los seis destinos) | 457 |
+| Interfaz (npm) | 78 |
+| Aplicación (crates, uniendo los seis destinos) | 484 |
 
 ## Licencias de la interfaz
 
 | Licencia | Paquetes |
 |---|---|
 | MIT | 68 |
+| OFL-1.1 | 6 |
 | (MPL-2.0 OR Apache-2.0) | 1 |
 | Apache-2.0 | 1 |
 | Apache-2.0 OR MIT | 1 |
 | ISC | 1 |
-| OFL-1.1 | 1 |
 
 ## Licencias de la aplicación
 
 | Licencia | Paquetes |
 |---|---|
-| MIT OR Apache-2.0 | 191 |
+| MIT OR Apache-2.0 | 210 |
 | MIT | 119 |
-| Apache-2.0 OR MIT | 48 |
+| Apache-2.0 OR MIT | 50 |
+| Zlib OR Apache-2.0 OR MIT | 20 |
 | Unicode-3.0 | 18 |
-| Zlib OR Apache-2.0 OR MIT | 14 |
 | MIT/Apache-2.0 | 13 |
 | Unlicense OR MIT | 9 |
 | MPL-2.0 | 5 |
@@ -57,9 +57,9 @@ Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
 ## Directas
 
-Interfaz: @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/lint, @codemirror/lsp-client, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/jetbrains-mono, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
+Interfaz: @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/lint, @codemirror/lsp-client, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/cascadia-code, @fontsource-variable/fira-code, @fontsource-variable/geist-mono, @fontsource-variable/jetbrains-mono, @fontsource-variable/roboto-mono, @fontsource-variable/source-code-pro, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
 
-Solo macOS: 32 crates. Solo Windows: 45. Solo Linux: 85.
+Solo macOS: 39 crates. Solo Windows: 46. Solo Linux: 101.
 
 ## Dibujos
 

@@ -292,6 +292,21 @@ if [ -z "${__consoleflow_bash_loaded-}" ]; then
 
   __consoleflow_typed='\[\e]133;B\a\]'
 
+  # Which of the arrows with ⇧ (2), ⌥ (3) and Ctrl (5) nobody has given a meaning: bash would ring and write the end of
+  # their sequence, so the window gives them one. Asked once, after the user's own files.
+  __consoleflow_free_keys() {
+    local mod all
+    __consoleflow_keys=emacs
+    [[ -o vi ]] && __consoleflow_keys=vi
+    all="$({ builtin bind -p; builtin bind -s; builtin bind -X; } 2>/dev/null)"
+    for mod in 2 3 5; do
+      case "$all" in
+        *"[1;$mod"[AD]*) ;;
+        *) __consoleflow_keys="$__consoleflow_keys$mod" ;;
+      esac
+    done
+  }
+
   # Runs last in PROMPT_COMMAND: the folder and A, right before PS1 is drawn. Passes on the status
   # it was given, so PS1 sees exactly what it saw before this file existed.
   __consoleflow_prompt_end() {
@@ -301,7 +316,8 @@ if [ -z "${__consoleflow_bash_loaded-}" ]; then
     __consoleflow_prompt "${__consoleflow_status-0}"
     PS1="$PS1$__consoleflow_typed"
     __consoleflow_cwd
-    builtin printf '\033]133;A\007'
+    [ -n "${__consoleflow_keys-}" ] || __consoleflow_free_keys
+    builtin printf '\033]133;A;keys=%s\007' "$__consoleflow_keys"
     __consoleflow_histcmd="${HISTCMD-}"
     return $s
   }

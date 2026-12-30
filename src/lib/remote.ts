@@ -18,6 +18,8 @@ export interface Remote {
   command: string;
   keepAlive: boolean;
   forwardAgent: boolean;
+  /** What runs there stays there when the connection ends, in a session of its `tmux`. */
+  persist?: boolean;
 }
 export const NEW: Omit<Remote, "id"> = { name: "", host: "", user: "", port: "", key: "", jump: "", tunnels: "", command: "", keepAlive: true, forwardAgent: false };
 
@@ -131,11 +133,36 @@ export function wrongWith(remote: Omit<Remote, "id">): string | null {
   });
   if (wrong) return t(`Ese túnel no se entiende: ${wrong.line}`, `That tunnel is not understood: ${wrong.line}`);
   if (/\p{Cc}/u.test(command) || command.trim().startsWith("-")) return t("Ese comando no se puede enviar.", "That command cannot be sent.");
+  if (remote.persist && /^\s*(\S*\/)?tmux\b/.test(command)) return t("Con «Mantener la sesión en el servidor» no hace falta un comando con tmux: déjalo vacío.", "With “Keep the session on the server” no command with tmux is needed: leave it empty.");
   return null;
 }
 
-/** What `ssh` is started with. The server goes after `--`: it is never read as an option. */
-export function sshArgs(remote: Omit<Remote, "id">): string[] {
+/** As any shell reads one word: `sh`, `zsh` and also `fish`, for which `\` counts between simple quotes. */
+const quoted = (text: string) => `'${text.replace(/['\\]/g, (one) => (one === "'" ? `'"'"'` : `'"\\\\"'`))}'`;
+
+/** The sessions of `tmux` that are ours: what is not may be somebody's work, with its own ways. */
+export const OURS = "cf-";
+/** Goes into that session, or makes it. It says to the terminal what there is (`readSession`): whether the server has
+ *  `tmux`, how many of ours nobody is in, and, on the way out, that it stays. Without `tmux` it is the usual shell.
+ *  Neither `'` nor `\` in it, but for the ones of `printf`: it goes through the shell of the user, whichever it is. */
+const KEEP = [
+  'n=$1; c=$2; e=$(printf "%b" "\\033]7373;consoleflow;"); b=$(printf "%b" "\\007")',
+  'say() { printf %s "$e$1$b"; }',
+  "t=$(PATH=$PATH:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin; command -v tmux)",
+  'if [ -z "$t" ]; then say missing; if [ -n "$c" ]; then exec "${SHELL:-/bin/sh}" -c "$c"; fi; exec "${SHELL:-/bin/sh}" -l; fi',
+  "say kept",
+  `if ! "$t" has-session -t "=$n" 2>/dev/null; then w=$("$t" list-sessions -F "#{session_attached} #{session_name}" 2>/dev/null | grep -c "^0 ${OURS}"); if [ "$w" -gt 0 ]; then say "waiting=$w"; fi; fi`,
+  // Ours looks like a terminal: no bar of its own, and the wheel goes over what there was.
+  `case $n in ${OURS}*) set -- ";" set-option mouse on ";" set-option status off ;; *) set -- ;; esac`,
+  'if [ -n "$c" ]; then "$t" -u new-session -A -s "$n" "$c" "$@"; else "$t" -u new-session -A -s "$n" "$@"; fi; s=$?',
+  'if "$t" has-session -t "=$n" 2>/dev/null; then say left; fi',
+  "exit $s",
+].join("; ");
+const keeping = (session: string, command: string) => `exec sh -c '${KEEP}' sh ${quoted(session)} ${quoted(command.trim())}`;
+
+/** What `ssh` is started with. The server goes after `--`: it is never read as an option. With a `session`, what runs
+ *  there stays in it. */
+export function sshArgs(remote: Omit<Remote, "id">, session?: string): string[] {
   const wrong = wrongWith(remote);
   if (wrong) throw new Error(wrong);
   const { host, user, port, key, jump, tunnels, command, keepAlive, forwardAgent } = remote;
@@ -149,10 +176,10 @@ export function sshArgs(remote: Omit<Remote, "id">): string[] {
     ...(keepAlive ? ["-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3"] : []),
     ...(forwardAgent ? ["-A"] : []),
     // A command has no terminal unless it is asked for.
-    ...(command.trim() ? ["-t"] : []),
+    ...(session || command.trim() ? ["-t"] : []),
     "--",
     host,
-    ...(command.trim() ? [command.trim()] : []),
+    ...(session ? [keeping(session, command)] : command.trim() ? [command.trim()] : []),
   ];
 }
 

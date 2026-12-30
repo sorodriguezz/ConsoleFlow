@@ -70,15 +70,16 @@ puede desaparecer.
 ## 8. Una sola puerta a la red
 
 Todo lo que pide la aplicación pasa por `net.rs`, menos su propia actualización (sección 23). Por su cuenta solo hace dos preguntas, y cada una tiene su interruptor:
-si hay otra versión (Ajustes › General) y cuánto queda de una suscripción (Ajustes › Agentes y Git).
+si hay otra versión (Ajustes › General) y cuánto queda de una suscripción (Ajustes › Consumo).
 
 Hubo un interruptor, «Solo local», que apagaba las dos y además subir y bajar con Git. Se quitó: no alcanzaba a los comandos
 ni a los agentes, que son casi todo lo que sale del equipo, y su nombre prometía lo contrario. A quien lo tenía puesto se le
 dejan apagadas las dos preguntas.
 
-## 9. No guarda claves
+## 9. No guarda claves suyas
 
-Sin proveedores propios no hay ninguna que guardar. Los agentes, Git y `ssh` usan su propia sesión.
+Sin proveedores propios no hay ninguna que guardar. Los agentes, Git y `ssh` usan su propia sesión. Las únicas que hay son las que
+la persona guarda para usarlas por su nombre, y están en el llavero del sistema (sección 49).
 
 ## 10. Consumo de las suscripciones sin leer credenciales
 
@@ -121,8 +122,10 @@ cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta
 - Un panel bajo tiene una cabecera más baja.
 
 - No hay barra de estado. La carpeta y la rama están en la cabecera de su terminal, que es donde sirven cuando hay
-  varias. El consumo son unos anillos junto a «Ajustes», uno por
-  suscripción, que se vacían con lo que queda (amarillo desde el 25 %, rojo desde el 10 %): por fuera el límite que se acabará antes, por dentro el siguiente; al pasar por encima salen todos.
+  varias. El consumo es una fila propia sobre «Ajustes»: por suscripción, lo que queda del límite que se acabará antes, con su número y una
+  barra que se vacía. Solo tiene color cuando falta poco (amarillo desde el 25 %, rojo desde el 10 %), y agotado dice cuánto falta para que
+  se renueve. Al pasar por encima salen todos. Antes eran anillos: brillaban igual con todo que con nada y quitaban su sitio a «Ajustes».
+  Hay seis diseños para elegir (Ajustes › Consumo, `Limits.tsx`), todos con las mismas reglas de color; con la barra en iconos, solo barra o anillo.
 - Dividir, maximizar y cerrar aparecen al pasar por la cabecera de cada terminal, y en la paleta y los atajos.
 - Un panel maximizado tapa a los demás y parecería el único: «Ver los 2 paneles» queda siempre a la vista en su cabecera.
 - «Copiar al seleccionar» lo dice cada vez, porque nada más en la pantalla cambia. Buscar en la terminal también selecciona,
@@ -318,8 +321,14 @@ por su lado, uno maximizado crece desde donde estaba, las barras salen por su bo
 - Dura entre 130 y 220 ms, y nunca hay que esperar: el teclado y los clics van a lo nuevo desde el primer momento.
 - Lo que se cierra es el mismo elemento, que React ya soltó, un instante más sobre la página. No se puede pulsar ni lo lee un lector
   de pantalla.
+- Lo que dice cada botón al señalarlo lo dibuja la aplicación (`tips.ts`), casi medio segundo después; de uno a otro, enseguida. Sigue
+  escrito en `title`, que solo se vacía mientras el puntero está encima.
 - Lo que cambia por su cuenta no se anima: ni la salida de un programa, ni un título, ni el arranque.
-- Con «Reducir movimiento» en el sistema, o en Ajustes › Apariencia, no se mueve nada.
+- Con «Reducir movimiento» en el sistema, o en Ajustes › Animaciones, no se mueve nada.
+- Lo que se ve al adjuntar, al terminar un agente y al cambiar el tamaño de los paneles (la línea por un lado y las flechas por otro) tiene seis diseños cada uno (`Looks.tsx`, `looks.css`). La
+  muestra es la misma pieza que se usa de verdad, en pequeño. Están quietas hasta que se señalan: todas a la vez no se podrían mirar.
+- Los ajustes van en grupos: lo de toda la aplicación, Aspecto, Trabajo y Agentes. Todo lo que se mueve está en Animaciones; «Consumo» solo
+  aparece si hay un agente que lo diga.
 
 ## 33. Ayudar a escribir sin escribir por nadie
 
@@ -330,9 +339,27 @@ con el historial, un atajo o lo que complete el propio shell.
 - Nada se ejecuta. Una sugerencia, una opción o una corrección se escriben en el prompt, y la tecla Intro es de quien usa la terminal.
 - Lo gris y los colores se dibujan encima de la terminal, no dentro: copiar, buscar y el historial solo ven lo real.
 - Si el shell ya tiene sugerencias o colores, se dejan los suyos.
+- Si un programa escribe encima de un comando, su color se va con él. xterm.js perdía de vista los colores de las líneas borradas y dejaba
+  otros puestos para siempre; se le corrige al crear la terminal (`mendColors`).
 - Con `Tab` solo se ofrece donde se sabe qué sigue (`specs.ts`). En lo demás, `Tab` es del shell, como siempre.
 - Una corrección solo se propone tras un error, y con un programa, un subcomando o un script que existen.
 - No hay nada de esto en un servidor, en un programa de pantalla completa ni donde se escribe una contraseña.
+
+Las flechas con ⇧, ⌥ o Ctrl no significan nada para zsh ni Bash: tocan la campana y escriben el final de su secuencia (`;2A`). Mientras se
+escribe un comando, ⇧ selecciona y ⌥ salta palabras o va a los extremos, como en cualquier campo. El shell dice una vez cuáles están libres
+(`133;A;keys=…`): las que el usuario ya usa siguen siendo suyas. fish y PowerShell traen las suyas y no se tocan; los programas tampoco.
+
+Lo seleccionado con el ratón también se borra de una vez, en el comando y en el mensaje de un agente. No hay una orden para eso: la aplicación
+va con las flechas hasta el final de la selección y retrocede. En el shell se sabe cuántas letras son; en un agente se mira la pantalla tras
+cada paso, y si no se llega, no se borra nada. Si la selección empieza en texto ya impreso, la tecla hace lo de siempre. Escribir encima de lo
+seleccionado con el ratón no lo reemplaza: suele estar seleccionado para copiarlo.
+
+Un clic lleva el cursor a esa parte de lo que se escribe, con las mismas flechas. No actúa sobre texto impreso, con una tecla pulsada, ni donde el
+programa ya recibe el ratón. Se apaga en Ajustes › Comandos.
+
+De cada letra puede salir algo: fuego, chispas, estrellas… (`bursts.ts`, Ajustes › Animaciones; de fábrica, nada). Se dibuja encima, en un lienzo
+que solo existe mientras queda algo en el aire. Sale donde la letra ya se ve en pantalla, también en el cursor que dibuja un agente: con una
+contraseña, que no se ve, no sale nada. Con el movimiento reducido no hay.
 
 ## 34. Comandos guardados
 
@@ -348,6 +375,9 @@ un mensaje, ni a una copia por `scp`. Lo que una terminal contesta sola a su pro
 
 El comando se queda arriba mientras se ve su salida y no su línea. Filtrar no toca la terminal: abre la lista de las líneas que
 coinciden, con su número, y al elegir una se va a ella.
+
+Con un agente, lo que se queda arriba es tu mensaje, también mientras responde, y al subir, el que llevó a lo que se ve. Se busca en lo
+que dibujó, por su marca (`❯`, `›` o `>`) contra el borde. Uno a pantalla completa ya lo muestra él, y ahí no se pone otro.
 
 ## 37. Los archivos de un servidor, por la misma conexión
 
@@ -380,7 +410,7 @@ el comando de cada uno, y se deja en la terminal sin ejecutar.
 Al abrir vuelve el texto de cada terminal, con sus colores, y una línea que dice de cuándo es. Es texto: nada se ejecuta otra vez.
 
 - Se guarda un segundo después de cada comando, cada 20 segundos mientras algo imprime, y al salir. Un corte de luz se lleva solo lo último.
-- Son como mucho 3000 líneas por terminal, en la misma base de datos. Se van con su terminal, y todas al apagarlo en Ajustes → General.
+- Son como mucho 3000 líneas por terminal, en la misma base de datos. Se van cuando se olvida su terminal (sección 44), y todas al apagarlo en Ajustes → General.
 - Lo que parece una clave se oculta antes de llegar al disco, aunque los colores o el borde de la pantalla la partan. Los comandos con un
   espacio delante o excluidos del historial no se guardan, ni lo que imprimieron. Ocultar baja el riesgo y no lo elimina.
 - De un programa a pantalla completa (`vim`, `less`) vuelve lo que había debajo, no su pantalla.
@@ -395,7 +425,8 @@ una carpeta de ConsoleFlow; la principal es la de siempre, sin variable, y no se
 - Instrucciones, skills y ajustes se enlazan, no se copian: un cambio se ve en todas. Lo que es de la cuenta no se comparte.
 - La elegida vale para lo que se abra después, también para quien escribe `claude` en una terminal. Una sesión abierta no cambia de cuenta.
 - Quitar una cierra su sesión y lleva su carpeta a la Papelera, con sus conversaciones. No se puede mientras esté en uso.
-- Antigravity no tiene cómo separar las cuentas: solo tiene una.
+- Antigravity tiene una sola. Guarda su sesión en el llavero del sistema y no en su carpeta (probado con la 1.6.5), así que otra carpeta es la
+  misma cuenta. Cambiar `HOME` sí las separaría, pero sus comandos dejarían de ver tu configuración de git y de lo demás.
 
 ## 41. Lo que hace cualquier terminal
 
@@ -413,3 +444,119 @@ una carpeta de ConsoleFlow; la principal es la de siempre, sin variable, y no se
   archivo se escribe tal cual.
 - **Divisores.** Como en CodeFlow: un tirador, luz donde está el puntero y, al arrastrar, una flecha hacia donde va.
 - Falta: varias ventanas, imágenes dibujadas en la terminal (sixel, iTerm, kitty), el protocolo de teclado de kitty y la entrada segura de teclado.
+
+## 42. Lo que sigue en el servidor
+
+«Mantener la sesión en el servidor» usa el `tmux` de allí. Uno propio obligaría a instalar algo en cada servidor.
+
+- La conexión lleva un guion de `sh` que entra en su sesión o la crea (`KEEP`, en `remote.ts`). Se llama `cf-` y el principio del panel, y por eso
+  al reconectar es la misma. Pasa entre comillas que `sh`, `zsh` y `fish` leen igual.
+- Solo a las nuestras se les quita la barra y se les da el ratón. Las que ya tenías se abren como estén.
+- Sin `tmux` se conecta como siempre y dice cómo instalarlo.
+- El guion cuenta lo que pasa con un OSC propio (7373), que solo se escucha en una conexión.
+- Cerrar no detiene nada en el servidor. Detenerlo es otra opción de la misma pregunta.
+- El panel de archivos pregunta a `tmux` en qué carpeta está, porque para `/proc` la terminal es `tmux` y no el shell de dentro.
+
+## 43. Conversaciones anteriores
+
+Cada agente ya guarda las suyas; aquí solo se leen, al abrir la lista, y no se copia nada (`talks.rs`). Se toma el título o, si no tiene, cómo
+empezó; y también su carpeta y su fecha. No salen las que abrió un programa (`claude -p`, `codex exec`) ni las de los ayudantes de otra.
+
+Se retoma en su carpeta y con su cuenta, porque el agente no la encuentra de otro modo. Si ya está abierta aquí, se va a ella: dos a la vez
+escribirían en el mismo sitio. Son como mucho 200 por agente y cuenta.
+
+## 44. Terminales cerradas
+
+Lo que se cierra queda en una lista, también al salir y volver a abrir. `⌘⇧T` reabre lo último; «Terminales cerradas», junto a Ajustes, deja elegir.
+Vuelve en su carpeta y debajo de lo que mostraba, con un shell nuevo: nada se ejecuta otra vez (sección 12).
+
+- Un panel vuelve a su sitio si sus vecinos siguen ahí; si no, en una pestaña.
+- Son como mucho 40. De las que se abrieron y cerraron sin hacer nada solo queda la última.
+- Olvidar una borra también lo que mostraba. Quitar un proyecto olvida las suyas.
+
+## 45. Prompts guardados
+
+Van aparte de los comandos: se dejan en el mensaje de un agente, no en un shell. Los huecos son los mismos (sección 34).
+
+- Nunca se envía solo: queda escrito y la persona pulsa Intro. Sin ningún agente abierto, pasa a ser la tarea de uno nuevo.
+- Se guarda desde la lista, desde lo seleccionado en una terminal o desde el mensaje que se está escribiendo. Sin agentes instalados no aparece.
+
+## 46. Temas, mezclas y neón
+
+Hay un tema para el modo oscuro y otro para el claro, y cada uno se recuerda. Un tema tiene un fondo y unos colores, y se eligen
+juntos o por separado: «Fondo de Amoled con los colores de Dracula». Las paletas son las de CodeFlow.
+
+- Al mezclar, un color que no se lee sobre el fondo nuevo se acerca al del texto hasta que se lee. Las pruebas recorren todos los
+  temas con todos los acentos y todos los colores del prompt.
+- El acento es el del tema mientras no se elija otro.
+- El brillo neón es solo del modo oscuro. Con alto contraste no se ve.
+- La luz del panel de enfrente va por dentro: por fuera caía sobre el de al lado.
+
+## 47. Fuentes y números
+
+La lista trae seis fuentes incluidas y las conocidas que haya en el equipo, cada una escrita con su letra. La página no puede pedir
+todas las instaladas, así que comprueba una lista de nombres; «Otra…» deja escribir cualquiera.
+
+Un número se cambia con − y +, con las flechas o escribiéndolo. Si no cabe, dice entre cuáles y queda en el límite más cercano.
+
+## 48. Programados
+
+Un comando, algo en un servidor o un agente con su tarea: una vez, a una hora de ciertos días o cada tantos segundos, minutos u horas
+(`schedule.ts`). Cada uno tiene su terminal, sin pestaña. «Ver» le pone una y cerrarla la devuelve atrás: no mirar algo no lo detiene.
+Se abren desde arriba del panel lateral o con `⌘K`, no desde el menú de un proyecto: no son de ninguno.
+
+- Solo corren con ConsoleFlow abierto, también con la ventana cerrada. Con el equipo dormido, no: haría falta un servicio del sistema aparte.
+  Lo que no se pudo ejecutar a su hora se dice, o se ejecuta al volver si así se eligió. Lo de «cada tanto» no se acumula.
+- Nunca hay dos a la vez del mismo: si le toca y aún sigue, se salta y se cuenta.
+- Un comando pasa por tu shell con tu configuración, y sus vueltas quedan una debajo de otra. No se guardan al salir.
+- Un servidor se abre con `BatchMode`: sin clave falla enseguida, en vez de esperar una contraseña que nadie va a escribir. Con `tmux`, cada
+  uno tiene su sesión y vuelve a ella si aún no acabó.
+- Un agente termina cuando se queda quieto, porque no se cierra solo. Si pide permiso, avisa y espera: aquí tampoco se aprueba nada solo.
+  La vuelta siguiente empieza otra conversación; si tenías abierta la anterior, se queda contigo.
+- Si algo falla se avisa siempre. El nombre sale en la notificación solo si se lo pusiste: si no, es el comando.
+
+## 49. Secretos
+
+Una clave que un comando usa sin que la vean el agente ni la terminal (`secrets.rs`). Una variable de entorno no sirve: quien la tiene
+puede leerla con `echo`. El valor está en el llavero del sistema; en la base de datos solo queda el nombre, y no hay ninguna llamada que
+lo devuelva a la página.
+
+- Se pide con `cf-run --secret NOMBRE -- comando`. **El comando lo inicia ConsoleFlow, no `cf-run`**: si el valor pasara por quien
+  pide, bastaría con pedir permiso para una cosa y quedárselo. A quien pide solo le llega la salida, con el valor tapado, también en
+  base64, hexadecimal o dentro de una dirección.
+- La solicitud es una de verdad, con su huella (sección 5), y se responde sobre la terminal que la hizo. Si algo de lo que se leyó
+  cambia antes de responder, no vale.
+- «Siempre» es para ese comando, en esa carpeta, con el mismo `PATH`, y mientras no cambien el programa, los archivos que nombra ni las
+  recetas de la carpeta (`package.json`, `Makefile`…). Se guarda junto al valor: escribir en nuestra base de datos no lo concede.
+- Las variables que hacen que un programa ejecute otra cosa antes (`NODE_OPTIONS`, `LD_PRELOAD`…) se ven en la solicitud.
+- `cf-run` es la propia aplicación con otro nombre, por un enlace. En Windows es un programa aparte, porque uno con ventana no tiene
+  consola donde escribir (`tauri.windows.conf.json`).
+
+Lo que no puede impedir: el comando permitido tiene el valor, y puede guardarlo, enviarlo o imprimirlo de otra forma. Mientras corre, otro
+programa del mismo usuario puede leer su entorno. Y el llavero de Windows y el de Linux, una vez abierta la sesión, no distinguen qué
+programa pregunta; el de macOS sí. Por SSH no hay: el valor tendría que viajar al servidor.
+
+Como la aplicación no tiene firma de Apple, macOS puede pedir la contraseña del llavero la primera vez que se usa un secreto después de
+actualizar.
+
+## 50. Dictado
+
+Solo en macOS, con el reconocimiento que trae el sistema: no hay modelo que descargar ni que tener en memoria.
+
+- **Siempre en el equipo.** Se exige el reconocimiento sin conexión. Si el Mac no tiene el idioma, se dice y se lleva a donde se agrega;
+  no se recurre a los servidores de Apple.
+- **Necesita el Dictado de macOS activado.** Apagado, el sistema rechaza cualquier reconocimiento, también sin conexión y con los permisos
+  dados. No llega como error: antes de escuchar se mira qué falta (Dictado, idioma y
+  los dos permisos) y una ventana lo muestra, lleva a cada sitio y lo marca cuando está. La aplicación no cambia ajustes del sistema.
+  Que está apagado se lee de sus preferencias, que Apple no documenta: por eso también se puede intentar igualmente.
+- **En otro proceso.** Es la propia aplicación iniciada con `--dictate`, y vive lo que dura el dictado. Apagado no ocupa nada, y si macOS
+  lo detiene por falta de un permiso, no se lleva las terminales. Si la aplicación desaparece, termina solo.
+- **Nunca pulsa Enter.** Cada frase se escribe cuando ya no va a cambiar, donde esté el teclado. En un shell va como un comando: sin
+  mayúscula inicial ni punto final. Detrás de una ventana abierta no se escribe: se ofrece copiarla.
+- **Se ve y se apaga.** Mientras escucha hay una cápsula con el nivel y las palabras. Se apaga con un silencio largo y al ocultar la ventana.
+- **El micrófono se elige.** Si el elegido no está conectado, se usa el del sistema y se avisa.
+- El idioma por defecto es el del sistema, no el de la aplicación: es el de quien habla.
+
+En desarrollo la aplicación nace de una terminal, y macOS le atribuiría a esa terminal los permisos. Por eso, solo en las compilaciones de
+desarrollo, el proceso que escucha se inicia de nuevo respondiendo por sí mismo. Como no hay firma de Apple, macOS puede volver a pedir los
+permisos después de actualizar.

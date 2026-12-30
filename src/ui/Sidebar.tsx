@@ -1,7 +1,7 @@
-import { ChevronDown, Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Server, Settings2, X } from "lucide-react";
+import { ArchiveRestore, CalendarClock, ChevronDown, Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Server, Settings2, X } from "lucide-react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Plan, Project } from "../lib/contracts";
+import type { Project } from "../lib/contracts";
 import { brief, clock, until } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
@@ -9,13 +9,14 @@ import { leaving, useGlide } from "../lib/motion";
 import { useCompact } from "../lib/room";
 import { shortPath } from "../lib/platform";
 import { addressOf, type Remote } from "../lib/remote";
-import { ACCENTS } from "../lib/theme";
-import { byUse, leftOf, levelOf, limitName, tightest } from "../lib/usage";
+import { ACCENTS, accentOf } from "../lib/theme";
+import { accentNames } from "./accents";
+import { amountOf, amountText, limitName, tightest } from "../lib/usage";
 import { brieflyOf, needsAnswer, useNotices } from "../state/attention";
-import { hasAgents, hasGit, hasMeter } from "../state/installed";
+import { hasAgents, hasGit, hasMeter, hasTalks } from "../state/installed";
 import { agentOf } from "../state/plans";
 import { byName, connect, editRemote, forgetRemote } from "../state/remotes";
-import { useSettings } from "../state/settings";
+import { type Settings, themeOf, useSettings } from "../state/settings";
 import { accountOf, currentOf, hasMany, initialsOf, nameOf } from "../state/whose";
 import { newerApp, newerOf } from "../state/versions";
 import { activePane, activeProject, askText, canResume, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
@@ -24,10 +25,12 @@ import { Divider, IconButton, Mark, Segmented } from "./bits";
 import { Lines } from "./Diff";
 import { profileEntries, remoteEntries } from "./entries";
 import { useDragged } from "./drag";
-import { AgentMark, PaneMark } from "./Marks";
+import { Left } from "./Limits";
+import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu } from "./Menu";
 import { useTerm } from "./TopBar";
 import { AccountList } from "./Accounts";
+import { JobRows } from "./Jobs";
 import { PlanCard } from "./Usage";
 
 export function Sidebar() {
@@ -37,7 +40,7 @@ export function Sidebar() {
   const panes = useWorkspace((s) => s.panes);
   const here = useWorkspace((s) => (activePane(s)?.remote ? undefined : activeProject(s)?.id));
   const { open, recent } = useMemo(() => {
-    const used = new Set(Object.values(panes).filter((pane) => !pane.remote).map((pane) => pane.projectId));
+    const used = new Set(Object.values(panes).filter((pane) => !pane.remote && !pane.job).map((pane) => pane.projectId));
     // In a fixed order: jumping around with each click would lose whoever is looking.
     const open = projects.filter((one) => used.has(one.id)).sort((a, b) => a.name.localeCompare(b.name));
     return { open, recent: projects.filter((one) => !used.has(one.id)).slice(0, 8) };
@@ -48,18 +51,20 @@ export function Sidebar() {
   // Without any agent to start, the button is the terminal's.
   const main = useSettings(hasAgents) ? ("agent.launch" as const) : ("tab.new" as const);
   const metered = useSettings(hasMeter);
+  const limited = useSettings((s) => plansInUse(s.settings).length > 0);
   const clis = useWorkspace((s) => s.clis);
   const newApp = useSettings((s) => newerApp(s.settings) !== null);
   const news = useSettings((s) => newApp || !!clis?.some((cli) => cli.path && newerOf(cli.id, cli.version, s.settings)));
   const [only, setOnly] = useState<"all" | "waiting" | "working">("all");
-  const agents = Object.values(panes).filter((pane) => pane.agent || pane.id in observed);
+  const agents = Object.values(panes).filter((pane) => !pane.job && (pane.agent || pane.id in observed));
   const waiting = agents.filter((pane) => asking.includes(pane.id));
   const working = agents.filter((pane) => workingSince({ statuses, observed }, pane.id) !== null && !waiting.includes(pane));
   // With one agent there is nothing to choose from, and without the buttons nothing says that some are missing.
   const filtered = compact || agents.length < 2 || only === "all" ? null : only === "waiting" ? waiting : working;
   const list = useRef<HTMLDivElement>(null);
   const saved = useSettings((s) => s.settings.remotes);
-  const order = [...open.map((one) => one.id), "|", ...Object.values(panes).map((one) => `${one.id}${one.projectId}`), "|", ...saved.map((one) => one.id), "|", ...recent.map((one) => one.id), only, compact].join();
+  const jobs = useSettings((s) => s.settings.jobs);
+  const order = [...open.map((one) => one.id), "|", ...Object.values(panes).map((one) => `${one.id}${one.projectId}`), "|", ...saved.map((one) => one.id), "|", ...jobs.map((one) => one.id), "|", ...recent.map((one) => one.id), only, compact].join();
   useGlide(list, ".entry, h3", order, { opacity: 0, transform: "translateX(-8px)" });
   return (
     <>
@@ -75,6 +80,10 @@ export function Sidebar() {
           </IconButton>
           <IconButton label={t("Conectar a un servidor por SSH", "Connect to a server over SSH")} onClick={() => perform("remote.connect")}>
             <Server size={15} />
+          </IconButton>
+          {/* Of the whole application: what is scheduled belongs to no project. */}
+          <IconButton label={t("Programados", "Scheduled")} shortcut={keyFor("job.list")} onClick={() => perform("job.list")}>
+            <CalendarClock size={15} />
           </IconButton>
         </header>
         {agents.length > 1 && (
@@ -96,7 +105,7 @@ export function Sidebar() {
               <ProjectRow project={project} active={project.id === here} />
               <ul>
                 {Object.values(panes)
-                  .filter((pane) => pane.projectId === project.id && !pane.remote && (!filtered || filtered.includes(pane)))
+                  .filter((pane) => pane.projectId === project.id && !pane.remote && !pane.job && (!filtered || filtered.includes(pane)))
                   .map((pane) => (
                     <SessionRow key={pane.id} pane={pane} compact={compact} />
                   ))}
@@ -104,6 +113,7 @@ export function Sidebar() {
             </section>
           ))}
           {!filtered && <Servers compact={compact} />}
+          {!filtered && <JobRows compact={compact} />}
           {!compact && !filtered && recent.length > 0 && (
             <section aria-label={t("Recientes", "Recent")}>
               <h3>{t("Recientes", "Recent")}</h3>
@@ -113,13 +123,21 @@ export function Sidebar() {
             </section>
           )}
         </div>
+        {metered && <Plans compact={compact} />}
         <footer>
           <button type="button" className="new-agent" title={`${t("Ajustes", "Settings")}  ${keyFor("app.settings")}`} aria-label={t("Ajustes", "Settings")} onClick={() => (news && !newApp ? openDialog({ type: "settings", section: "agents" }) : perform("app.settings"))}>
             <Settings2 size={15} />
             <span>{t("Ajustes", "Settings")}</span>
             {news && <i className="news" role="img" aria-label={t("Hay versiones nuevas", "There are new versions")} title={t("Hay versiones nuevas", "There are new versions")} />}
           </button>
-          {metered && <Plans />}
+          <IconButton label={t("Terminales cerradas", "Closed terminals")} shortcut={keyFor("layout.closed")} onClick={() => perform("layout.closed")}>
+            <ArchiveRestore size={15} />
+          </IconButton>
+          {metered && !limited && (
+            <IconButton label={t("Consumo", "Usage")} onClick={() => perform("usage.show")}>
+              <Gauge size={15} />
+            </IconButton>
+          )}
         </footer>
       </nav>
       <Divider
@@ -137,24 +155,33 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
   // The sessions of a project are in its repository: any of them says on which branch it is.
   const git = useWorkspace((s) => Object.values(s.panes).filter((pane) => pane.projectId === project.id).map((pane) => s.git[pane.id]?.info).find((info) => info?.root === project.path));
   const open = () => {
-    const pane = Object.values(useWorkspace.getState().panes).find((one) => one.projectId === project.id && !one.remote);
+    const pane = Object.values(useWorkspace.getState().panes).find((one) => one.projectId === project.id && !one.remote && !one.job);
     if (pane) focusPane(pane.id);
     else void openTab({ cwd: project.path });
   };
   const accent = (value: string | undefined) => setPrefs(project.id, { accent: value });
-  const names: Record<string, string> = { blue: t("Azul", "Blue"), violet: t("Violeta", "Violet"), turquoise: t("Turquesa", "Turquoise"), amber: t("Ámbar", "Amber"), pink: t("Rosa", "Pink") };
+  const names = accentNames();
+  const colorOf = (id: string) => accentOf(id, themeOf(useSettings.getState()));
   const entries = (): Entry[] => [
     { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: project.path }) },
     { label: t("Ver los archivos", "See the files"), run: () => (open(), useWorkspace.setState({ inspectorTab: "files" }), useSettings.getState().set("inspector", true)) },
     ...(hasAgents() ? [{ label: t("Iniciar un agente aquí…", "Start an agent here…"), run: () => openDialog({ type: "agent", root: project.path }) }] : []),
+    ...(hasTalks() ? [{ label: t("Conversaciones anteriores…", "Past conversations…"), run: () => openDialog({ type: "talks", project: project.id }) }] : []),
     {
       label: t("Cambiar nombre…", "Rename…"),
       run: () =>
         void askText({ title: t("Nombre del proyecto", "Project name"), label: t("Nombre", "Name"), value: project.name, action: t("Guardar", "Save") }).then((name) => name?.trim() && setPrefs(project.id, {}, name.trim())),
     },
     "-",
-    { label: t("Acento general", "General accent"), checked: !project.prefs.accent, run: () => accent(undefined) },
-    ...ACCENTS.map((one) => ({ label: names[one.id], checked: project.prefs.accent === one.id, run: () => accent(one.id) })),
+    {
+      label: t("Color", "Colour"),
+      color: colorOf(project.prefs.accent ?? useSettings.getState().settings.accent),
+      inside: [
+        { label: t("El general", "The general one"), color: colorOf(useSettings.getState().settings.accent), checked: !project.prefs.accent, run: () => accent(undefined) },
+        "-",
+        ...ACCENTS.map((one) => ({ label: names[one.id], color: colorOf(one.id), checked: project.prefs.accent === one.id, run: () => accent(one.id) })),
+      ],
+    },
     "-",
     {
       label: t("Olvidar el proyecto", "Forget project"),
@@ -208,7 +235,7 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
 function Servers({ compact }: { compact: boolean }) {
   const remotes = useSettings((s) => s.settings.remotes);
   const panes = useWorkspace((s) => s.panes);
-  const open = Object.values(panes).filter((pane) => pane.remote);
+  const open = Object.values(panes).filter((pane) => pane.remote && !pane.job);
   const closed = compact ? [] : remotes.filter((one) => !open.some((pane) => pane.remote?.id === one.id));
   const all = [...open.map((pane) => ({ name: pane.title ?? pane.profile.name, pane, saved: null })), ...closed.map((saved) => ({ name: saved.name, pane: null, saved }))].sort(byName);
   if (all.length === 0) return null;
@@ -409,58 +436,31 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   );
 }
 
-/** Two rings around whose they are: outside the window that will run out first, inside the next one of another length. */
-function Rings({ plan }: { plan: Plan }) {
-  const [first, ...rest] = byUse(plan);
-  const next = rest.find((limit) => limit.kind !== first?.kind);
-  const ring = (used: number, r: number, wide: number, inner = false) => {
-    const around = 2 * Math.PI * r;
-    const left = leftOf(used);
-    // What is nearly nothing is still seen.
-    const long = left <= 0 ? 0 : Math.max(0.5, (left / 100) * around - (left >= 100 ? 0 : wide / 2));
-    return (
-      <g className={`${levelOf(used)}${inner ? " inner" : ""}${long > 0 ? "" : " spent"}`} strokeWidth={wide} fill="none">
-        <circle cx={22} cy={22} r={r} className="track" />
-        {long > 0 && <circle cx={22} cy={22} r={r} strokeDasharray={`${long} ${around}`} strokeLinecap="round" transform="rotate(-90 22 22)" />}
-      </g>
-    );
-  };
-  return (
-    <span className="rings">
-      <svg viewBox="0 0 44 44" aria-hidden="true">
-        {ring(first?.used ?? 0, 20, 4)}
-        {next && ring(next.used, 14, 3, true)}
-      </svg>
-      <AgentMark agent={plan.id} size={12} />
-    </span>
-  );
-}
-/** How much is left of each subscription, always in sight. Pointing at one says all its limits; pressing it, the accounts of
- *  that agent, and the way to the whole view. */
-function Plans() {
-  const all = useSettings((s) => s.settings);
-  const [seen, setSeen] = useState<{ id: string; left: number; bottom: number } | null>(null);
-  const [open, setOpen] = useState<{ id: string; left: number; bottom: number } | null>(null);
-  // One for each agent: of the account that is used now.
-  const known = [...new Set(all.plans.filter((plan) => plan.limits.length > 0 || hasMany(plan.id, all)).map((plan) => plan.id))].flatMap((id) => {
+/** One for each agent: of the account that is used now. */
+const plansInUse = (all: Settings) =>
+  [...new Set(all.plans.filter((plan) => plan.limits.length > 0 || hasMany(plan.id, all)).map((plan) => plan.id))].flatMap((id) => {
     const mine = all.plans.filter((plan) => plan.id === id);
     const now = mine.find((plan) => plan.account === currentOf(id, all));
     return now ? [now] : mine.length > 0 ? [{ ...mine[0], account: currentOf(id, all), plan: null, limits: [], problem: null }] : [];
   });
+/** How much is left of each subscription, always in sight. Pointing at one says all its limits; pressing it, the accounts of
+ *  that agent, and the way to the whole view. */
+function Plans({ compact }: { compact: boolean }) {
+  const all = useSettings((s) => s.settings);
+  // Made of marks there is no room for a name or a number.
+  const look = compact && all.limitLook !== "rings" ? "bars" : all.limitLook;
+  const [seen, setSeen] = useState<{ id: string; left: number; bottom: number } | null>(null);
+  const [open, setOpen] = useState<{ id: string; left: number; bottom: number } | null>(null);
+  const known = plansInUse(all);
   // Over the row, so that the others stay in sight.
   const over = (id: string, tile: HTMLElement) => {
-    const box = tile.closest("footer")!.getBoundingClientRect();
+    const box = tile.closest(".plan-box")!.getBoundingClientRect();
     return { id, left: box.left, bottom: window.innerHeight - box.top + 8 };
   };
-  if (known.length === 0)
-    return (
-      <IconButton label={t("Consumo", "Usage")} onClick={() => perform("usage.show")}>
-        <Gauge size={15} />
-      </IconButton>
-    );
+  if (known.length === 0) return null;
   const peek = open ? undefined : known.find((plan) => plan.id === seen?.id);
   return (
-    <div className="plan-box" role="group" aria-label={t("Consumo", "Usage")}>
+    <div className="plan-box" data-look={look} role="group" aria-label={t("Consumo", "Usage")}>
       {known.map((plan) => {
         const limit = tightest(plan);
         const again = limit?.resetsAt ? t(` · se renueva en ${until(limit.resetsAt - Date.now())}`, ` · renews in ${until(limit.resetsAt - Date.now())}`) : "";
@@ -469,10 +469,10 @@ function Plans() {
           <button
             key={plan.id}
             type="button"
-            className="plan-ring"
+            className="plan-left"
             aria-haspopup="dialog"
             aria-expanded={open?.id === plan.id}
-            aria-label={`${plan.name}${name ? ` · ${name}` : ""}${limit ? `, ${limitName(limit)}: ${t(`queda ${Math.round(leftOf(limit.used))} %`, `${Math.round(leftOf(limit.used))}% left`)}${again}` : ""}`}
+            aria-label={`${plan.name}${name ? ` · ${name}` : ""}${limit ? `, ${limitName(limit)}: ${amountText(Math.round(amountOf(limit.used, all.limitShows)), all.limitShows)}${again}` : ""}`}
             onPointerEnter={(e) => setSeen(over(plan.id, e.currentTarget))}
             onPointerLeave={() => setSeen(null)}
             onFocus={(e) => e.currentTarget.matches(":focus-visible") && setSeen(over(plan.id, e.currentTarget))}
@@ -483,8 +483,7 @@ function Plans() {
               setOpen((was) => (was?.id === plan.id ? null : at));
             }}
           >
-            <Rings plan={plan} />
-            {name && <span className={`whose ${limit ? levelOf(limit.used) : ""}`} aria-hidden="true">{initialsOf(plan.id, plan.account, all)}</span>}
+            <Left plan={plan} look={look} whose={name && initialsOf(plan.id, plan.account, all)} />
           </button>
         );
       })}

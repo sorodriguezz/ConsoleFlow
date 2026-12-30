@@ -1,9 +1,11 @@
 import { create } from "zustand";
-import type { AgentStatus, Attachment, Changed, Cli, GitInfo, Profile, Project, ProjectPrefs, Snippet } from "../lib/contracts";
+import type { AgentStatus, Attachment, Changed, Cli, GitInfo, Profile, Project, ProjectPrefs, Secret, Snippet } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName, platform } from "../lib/platform";
-import { addressOf, type Remote, sshArgs, wrongWith } from "../lib/remote";
+import { addressOf, OURS, readArgs, type Remote, sshArgs, wrongWith } from "../lib/remote";
+import type { Job } from "../lib/schedule";
+import type { SessionSays } from "../term/osc";
 import { type Block, closeTerm, type Held, terms, termOf, type Typed } from "../term/term";
 import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, resize, split, type Tab } from "./layout";
 import { flushSettings, settings, useSettings } from "./settings";
@@ -20,9 +22,11 @@ export interface Pane {
   conversation?: string;
   /** The other computer it is connected to: its saved connection, if it has one, and its address. `cwd` and the project
    *  are then the ones it was opened from, where the next terminal opens. */
-  remote?: { id: string | null; at: string; /** It takes files there or brings them, and ends. */ copy?: boolean; /** The terminal whose connection it goes through. */ via?: string };
+  remote?: { id: string | null; at: string; /** It takes files there or brings them, and ends. */ copy?: boolean; /** The terminal whose connection it goes through. */ via?: string; /** What runs there stays there, and in which session. */ persist?: boolean; session?: string };
   /** The account of each agent there, when it is not the main one. It does not change while the terminal is open. */
   accounts?: Record<string, string>;
+  /** What is scheduled that it belongs to. It needs no tab: it is behind until somebody wants to see it. */
+  job?: string;
   /** What an agent was started with. Not kept: a restored agent starts empty. */
   task?: string;
 }
@@ -35,9 +39,11 @@ export type Dialog =
   | { type: "view"; file: Attachment; line: number | null }
   /** Where a name is used, to go to one of them. */
   | { type: "uses"; name: string; places: { id: string; path: string; line: number; text: string; go: () => void }[] }
-  | { type: "agent"; root?: string }
+  | { type: "agent"; root?: string; task?: string }
   | { type: "account"; agent: string }
   | { type: "about" }
+  /** What dictation needs before it can listen. `trying`: from the settings, where it goes back to. */
+  | { type: "voice"; trying: boolean }
   | { type: "usage" }
   | { type: "layouts" }
   | { type: "shells" }
@@ -46,18 +52,43 @@ export type Dialog =
   | { type: "commands" }
   | { type: "command"; snippet: Partial<Snippet> }
   | { type: "fill"; pane: string; snippet: Snippet }
+  /** The same with the prompts, which are for an agent. */
+  | { type: "prompts" }
+  | { type: "prompt"; snippet: Partial<Snippet> }
+  | { type: "fillPrompt"; snippet: Snippet }
+  /** What is used by its name, and one to write down or to change. */
+  | { type: "secrets" }
+  | { type: "secret"; secret: Partial<Secret> }
+  /** What runs by itself, and one of them to write down or to change. */
+  | { type: "jobs" }
+  | { type: "job"; job: Partial<Job> }
+  /** The terminals that were closed, to open one again. */
+  | { type: "closed" }
   /** One to write down: with its `id`, the one that is being changed. And the session it was made for. */
   | { type: "remote"; remote: Partial<Remote>; pane?: string }
+  /** The conversations the agents had, first the ones of that project or of the one in front. */
+  | { type: "talks"; project?: string }
+  /** The sessions that there are on the server of that terminal. */
+  | { type: "sessions"; pane: string }
   | { type: "confirm"; title: string; body: string; action: string; danger?: boolean; detail?: string; /** A third way out, neither going on nor back. */ other?: string; onOther?: () => void; done: (yes: boolean) => void }
   | { type: "ask"; title: string; label: string; value: string; action: string; done: (value: string | null) => void };
 export interface Toast {
   id: string;
   text: string;
   action?: { label: string; run: () => void };
+  /** Something was copied, and how much: short, with its own mark, and nothing to press. */
+  copied?: { note: string };
 }
-interface Closed {
+/** A tab that was closed, or a pane of one. */
+export interface Closed {
   tab: Tab;
   panes: Pane[];
+  name: string;
+  at: number;
+  /** Nothing was done in it. */
+  blank?: boolean;
+  /** Of a pane: the tab it was in, and how that was. Only while the app is open. */
+  from?: { tab: string; root: Node };
 }
 
 interface Store {
@@ -162,6 +193,14 @@ export function toast(text: string, action?: Toast["action"], ms = action ? 9000
   set((s) => ({ toasts: [...s.toasts.filter((one) => one.text !== text), { id, text, action }].slice(-3) }));
   setTimeout(() => dismissToast(id), ms);
 }
+/** The same wherever it comes from. Said often, so it is small and does not stay for long. */
+export function copied(text = "") {
+  const id = crypto.randomUUID();
+  const [count, lines] = [[...text].length, text.trimEnd().split("\n").length];
+  const note = !text ? "" : lines > 1 ? t(`${lines} líneas`, `${lines} lines`) : count === 1 ? t("1 carácter", "1 character") : t(`${count} caracteres`, `${count} characters`);
+  set((s) => ({ toasts: [...s.toasts.filter((one) => !one.copied), { id, text: t("Copiado", "Copied"), copied: { note } }].slice(-3) }));
+  setTimeout(() => dismissToast(id), 1600);
+}
 export const dismissToast = (id: string) => set((s) => ({ toasts: s.toasts.filter((one) => one.id !== id) }));
 export const confirm = (ask: Omit<Extract<Dialog, { type: "confirm" }>, "type" | "done">) =>
   new Promise<boolean>((done) => openDialog({ type: "confirm", ...ask, done }));
@@ -188,7 +227,11 @@ export function setPrefs(id: string, prefs: Partial<ProjectPrefs>, name?: string
 }
 export async function forgetProject(id: string) {
   await ipc.forgetProject(id);
-  set((s) => ({ projects: s.projects.filter((one) => one.id !== id) }));
+  set((s) => ({ projects: s.projects.filter((one) => one.id !== id), closed: s.closed.filter((one) => one.panes.every((pane) => pane.projectId !== id)) }));
+  const { prompts } = settings();
+  if (prompts.some((one) => one.projectId === id)) useSettings.getState().set("prompts", prompts.filter((one) => one.projectId !== id));
+  settle();
+  void listeners.keeping();
 }
 function followAccent() {
   const projectAccent = activeProject()?.prefs.accent ?? null;
@@ -214,14 +257,16 @@ interface Opening {
   title?: string | null;
   remote?: Pane["remote"];
   accounts?: Record<string, string>;
+  /** One that its agent had before, to go on with it. */
+  conversation?: string;
 }
-async function newPane({ cwd, profile, agent = null, task, title = null, remote, accounts = accountsNow() }: Opening): Promise<Pane> {
+async function newPane({ cwd, profile, agent = null, task, title = null, remote, accounts = accountsNow(), conversation }: Opening): Promise<Pane> {
   const chosen = profile ?? defaultProfile();
   const from = activePane();
   const where = cwd ?? (chosen.cwd || (from && terms.get(from.id)?.snapshot().cwd) || from?.cwd || platform.home);
   const project = await learnProject(where);
   const { name, program, args, env } = chosen;
-  return { id: crypto.randomUUID(), profile: { name, program, args, env }, cwd: where, projectId: project.id, agent, title, task, remote, accounts: remote ? undefined : accounts };
+  return { id: crypto.randomUUID(), profile: { name, program, args, env }, cwd: where, projectId: project.id, agent, title, task, remote, accounts: remote ? undefined : accounts, conversation };
 }
 export async function openTab(opening: Opening = {}): Promise<string> {
   const pane = await newPane(opening);
@@ -230,7 +275,7 @@ export async function openTab(opening: Opening = {}): Promise<string> {
     const at = s.tabs.findIndex((one) => one.id === s.active) + 1;
     return { panes: { ...s.panes, [pane.id]: pane }, tabs: [...s.tabs.slice(0, at), tab, ...s.tabs.slice(at)], active: tab.id };
   });
-  launch(pane);
+  launch(pane, true, opening.conversation !== undefined);
   listeners.shown();
   settle();
   return pane.id;
@@ -248,7 +293,7 @@ export async function splitPane(dir: "row" | "column", opening: Opening = {}, ta
       one.id === tab.id ? { ...one, root: keepEven(one.root, split(one.root, beside, pane.id, dir, crypto.randomUUID())), focused: pane.id, maximized: false } : one,
     ),
   }));
-  launch(pane);
+  launch(pane, true, opening.conversation !== undefined);
   listeners.shown();
   settle();
   return pane.id;
@@ -259,18 +304,20 @@ const TASK: Record<string, (task: string) => string[]> = {
   claude: (task) => ["--", task],
   codex: (task) => ["--", task],
   opencode: (task) => ["--prompt", task],
+  // Together: what starts with a dash would be another option.
+  agy: (task) => [`--prompt-interactive=${task}`],
 };
 export const takesTask = (agent: string) => agent in TASK;
 
 const LAST = "last";
 /** How each one goes on with a conversation. Claude Code says which one it had; of the others only the last
- *  one can be asked for. */
+ *  one can be asked for, unless it was chosen from the ones before (`Talks.tsx`). */
 const RESUME: Record<string, (pane: Pane) => string[]> = {
   claude: ({ conversation }) => ["--resume", conversation as string],
   // With two in the same folder, the last one is of only one of them: it asks which.
-  codex: (pane) => (Object.values(get().panes).filter((one) => one.agent === "codex" && one.cwd === pane.cwd && accountOf(one, "codex") === accountOf(pane, "codex")).length > 1 ? ["resume"] : ["resume", "--last"]),
+  codex: (pane) => (pane.conversation !== LAST ? ["resume", pane.conversation as string] : Object.values(get().panes).filter((one) => one.agent === "codex" && one.cwd === pane.cwd && accountOf(one, "codex") === accountOf(pane, "codex")).length > 1 ? ["resume"] : ["resume", "--last"]),
   opencode: () => ["--continue"],
-  agy: () => ["--continue"],
+  agy: ({ conversation }) => (conversation === LAST ? ["--continue"] : ["--conversation", conversation as string]),
   gemini: () => ["--resume", "latest"],
 };
 export const canResume = (pane: Pane) => pane.agent !== null && pane.agent in RESUME && !!pane.conversation;
@@ -283,6 +330,24 @@ export function noteConversation(id: string, conversation: string | undefined) {
 /** Agents running in terminals. */
 export const busyAgents = (s = get()) => Object.values(s.panes).filter((pane) => pane.agent && ["starting", "running"].includes(terms.get(pane.id)?.snapshot().phase ?? ""));
 
+/** The session of a terminal on its server: always the same one, to be found again. */
+const ownSession = (id: string) => `${OURS}${id.slice(0, 8)}`;
+export const isKept = (id: string) => {
+  const view = terms.get(id)?.snapshot();
+  return view?.phase === "running" && view.kept;
+};
+/** With what a connection is opened: as it is written down, and into its session if it has one. */
+function connecting(pane: Pane): string[] {
+  const plain = pane.remote?.persist ? readArgs(pane.profile.args) : null;
+  if (!plain || !pane.remote) return pane.profile.args;
+  const session = pane.remote.session ?? ownSession(pane.id);
+  if (!pane.remote.session) {
+    set((s) => (s.panes[pane.id]?.remote ? { panes: { ...s.panes, [pane.id]: { ...s.panes[pane.id], remote: { ...(s.panes[pane.id].remote as NonNullable<Pane["remote"]>), session } } } } : {}));
+    settle();
+  }
+  return sshArgs(plain, session);
+}
+
 export function launch(pane: Pane, fresh = true, resume = false) {
   const term = termOf(pane.id);
   wire(pane.id);
@@ -290,11 +355,12 @@ export function launch(pane: Pane, fresh = true, resume = false) {
   const task = again ? RESUME[pane.agent as string](pane) : pane.agent && pane.task ? (TASK[pane.agent]?.(pane.task) ?? []) : [];
   // Claude Code will say its name with the first message; the others have one from now on.
   if (pane.agent && !again) noteConversation(pane.id, pane.agent in RESUME && pane.agent !== "claude" ? LAST : undefined);
-  const { program, args, env } = pane.profile;
+  const { program, env } = pane.profile;
+  const args = connecting(pane);
   // One that was taken away since is not looked for.
   const accounts = Object.fromEntries(Object.keys(pane.accounts ?? {}).map((agent) => [agent, accountOf(pane, agent)]).filter(([, id]) => id));
   void refreshGit(pane.id, pane.cwd);
-  void term.start({ accounts, program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent, remote: pane.remote !== undefined, via: pane.remote?.via }, fresh);
+  return term.start({ accounts, program, args: [...args, ...task], env, cwd: pane.cwd, projectId: pane.projectId, agent: pane.agent, remote: pane.remote !== undefined, via: pane.remote?.via }, fresh);
 }
 
 /** What the terminal tells, taken to where it matters. Set once by the parts that listen. */
@@ -304,6 +370,8 @@ export const listeners = {
   notification: (_pane: Pane, _text: string) => {},
   bell: (_pane: Pane) => {},
   exit: (_pane: Pane) => {},
+  /** What is scheduled has to run again, because somebody asked its terminal to. */
+  again: (_job: string) => {},
   key: (_event: KeyboardEvent): boolean => false,
   /** What is written at its prompt, or null when it has none now. */
   typed: (_pane: Pane, _typed: Typed | null) => {},
@@ -313,6 +381,10 @@ export const listeners = {
   /** What was typed in it, as its program gets it. */
   input: (_pane: Pane, _data: string) => {},
   closed: (_id: string) => {},
+  /** They are about to go, and still show what they showed. */
+  parting: (_ids: string[]) => {},
+  /** What those showed when they were closed. */
+  showed: async (_ids: string[]): Promise<Map<string, [string, number]>> => new Map(),
   /** Somebody went to a terminal: it has to be in sight. */
   shown: () => {},
   open: (_pane: Pane, _text: string) => {},
@@ -320,6 +392,10 @@ export const listeners = {
   held: (_pane: Pane, _event: PointerEvent, _what: Held) => {},
   peek: (_file: Attachment | null, _x?: number, _y?: number) => {},
   view: (_file: Attachment) => {},
+  /** What a connection says of the session it is in. */
+  session: (_pane: Pane, _says: SessionSays) => {},
+  /** The session of that connection has to end, with what runs in it: false when it could not. */
+  ending: async (_pane: Pane): Promise<boolean> => false,
   /** Something may have changed on the server of that connection. */
   look: async (_pane: Pane): Promise<void> => {},
   /** These terminals are about to be closed: false when what is not saved made somebody stay. */
@@ -350,6 +426,7 @@ function wire(id: string) {
     }),
     notification: when((one, text: string) => listeners.notification(one, text)),
     bell: when((one) => listeners.bell(one)),
+    session: when((one, says: SessionSays) => listeners.session(one, says)),
     printed: when((one) => listeners.printed(one)),
     working: (since) =>
       set((s) => {
@@ -362,7 +439,7 @@ function wire(id: string) {
       listeners.exit(one);
       // `exit` at the prompt is the way to close it; what failed or was an agent stays to be read.
       const { exit } = termOf(id).snapshot();
-      if (one.agent || exit?.exitCode !== 0 || exit.signal) return;
+      if (one.agent || one.job || exit?.exitCode !== 0 || exit.signal) return;
       if (one.remote?.copy) toast(t(`Listo: ${one.profile.name}.`, `Done: ${one.profile.name}.`));
       void closePane(id, true);
     }),
@@ -384,10 +461,9 @@ function wire(id: string) {
     held: when((one, event: PointerEvent, what: Held) => listeners.held(one, event, what)),
     clip: async (text) => {
       const done = await navigator.clipboard.writeText(text).then(() => true, () => ipc.clipboardWrite(text));
-      if (done) toast(t("Un programa copió texto al portapapeles.", "A program copied text to the clipboard."), undefined, 1800);
+      if (done) copied(text);
     },
-    // Said often, so it does not stay for long.
-    copied: (done) => (done ? toast(t("Copiado.", "Copied."), undefined, 1800) : toast(t("No se pudo copiar.", "It could not be copied."))),
+    copied: (text) => (text !== null ? copied(text) : toast(t("No se pudo copiar.", "It could not be copied."))),
     confirmPaste: (text) =>
       confirm({
         title: t("¿Pegar varias líneas?", "Paste several lines?"),
@@ -453,7 +529,12 @@ async function atWork(ids: string[]): Promise<string[]> {
       const phase = term?.snapshot().phase;
       if (!term || (phase !== "running" && phase !== "starting")) return null;
       const pane = get().panes[id];
+      // One that already did its part is only waiting, and its conversation can be gone on with.
+      if (pane?.job && pane.agent && workingSince(get(), id) === null && get().statuses[id]?.state !== "waiting") return null;
+      if (pane?.job) return pane.title;
       if (pane?.agent) return pane.profile.name;
+      // Nothing stops: it is there on coming back.
+      if (isKept(id)) return null;
       // What runs there is not known here, and it may end with the connection.
       if (pane?.remote?.copy) return pane.profile.name;
       if (pane?.remote) return t(`la conexión con ${pane.title ?? pane.profile.name}`, `the connection to ${pane.title ?? pane.profile.name}`);
@@ -469,7 +550,20 @@ const CUTS = () => t("Lo que esté corriendo en ese servidor puede detenerse.", 
 export async function closePane(id: string, ended = false) {
   const tab = get().tabs.find((one) => panesOf(one.root).includes(id));
   if (!tab) return;
+  if (get().panes[id]?.job) return putAway(id);
   if (!ended) {
+    const pane = get().panes[id];
+    if (isKept(id)) {
+      const said = await choose({
+        title: t(`¿Cerrar la conexión con ${pane.title ?? pane.profile.name}?`, `Close the connection to ${pane.title ?? pane.profile.name}?`),
+        body: t("Lo que esté corriendo sigue en el servidor. Para volver, conecta otra vez y elige «Sesiones del servidor…».", "What is running goes on, on the server. To come back, connect again and choose “Sessions on the server…”."),
+        action: t("Cerrar la conexión", "Close the connection"),
+        other: t("Detenerlo todo", "Stop it all"),
+      });
+      if (!said || (said === "other" && !(await listeners.ending(pane)))) return;
+      // On its way out it may have closed by itself.
+      if (!get().panes[id]) return;
+    }
     const running = await atWork([id]);
     if (running.length > 0) {
       const yes = await confirm(
@@ -488,17 +582,73 @@ export async function closePane(id: string, ended = false) {
   }
   const rest = remove(tab.root, id);
   if (!rest) return finishTab(tab);
+  const gone = closing({ id: crypto.randomUUID(), title: null, root: { type: "pane", pane: id }, focused: id, maximized: false }, { tab: tab.id, root: tab.root });
   const root = keepEven(tab.root, rest);
   const focused = tab.focused === id ? focusAfter(root, id, panesOf(tab.root)) : tab.focused;
   closeTerm(id);
   listeners.closed(id);
   set((s) => {
     const { [id]: _gone, ...panes } = s.panes;
-    return { panes, tabs: s.tabs.map((one) => (one.id === tab.id ? { ...one, root, focused, maximized: false } : one)) };
+    return { panes, closed: gone(s.closed), tabs: s.tabs.map((one) => (one.id === tab.id ? { ...one, root, focused, maximized: false } : one)) };
   });
   settle();
 }
+/** What is scheduled is not stopped by not looking at it: it goes back behind. */
+function putAway(id: string, say = true) {
+  const tab = get().tabs.find((one) => panesOf(one.root).includes(id));
+  if (!tab) return;
+  const rest = remove(tab.root, id);
+  set((s) => {
+    const at = s.tabs.indexOf(tab);
+    if (rest) return { tabs: s.tabs.map((one) => (one === tab ? { ...one, root: keepEven(tab.root, rest), focused: tab.focused === id ? focusAfter(rest, id, panesOf(tab.root)) : tab.focused, maximized: false } : one)) };
+    const tabs = s.tabs.filter((one) => one !== tab);
+    return { tabs, active: s.active === tab.id ? (tabs[Math.max(0, at - 1)]?.id ?? "") : s.active };
+  });
+  const pane = get().panes[id];
+  if (say && pane && ["starting", "running"].includes(terms.get(id)?.snapshot().phase ?? "")) toast(t(`«${pane.title}» sigue en segundo plano.`, `“${pane.title}” goes on in the background.`), { label: t("Ver", "See"), run: () => focusPane(id) });
+  if (get().tabs.length === 0) void openTab({ cwd: pane?.cwd });
+  else settle();
+}
+/** It ends, with what runs in it, and nothing of it is left. */
+export function discard(id: string) {
+  putAway(id, false);
+  closeTerm(id);
+  listeners.closed(id);
+  set((s) => ({ panes: Object.fromEntries(Object.entries(s.panes).filter(([other]) => other !== id)) }));
+}
+/** Runs that where nobody has to be looking: in the terminal it had, or in a new one. Says which one, once it has started. */
+export async function runBehind(job: string, opening: Opening, last?: string): Promise<string> {
+  let was = last ? get().panes[last] : undefined;
+  if (was && was.cwd !== opening.cwd) (discard(was.id), (was = undefined));
+  // Somebody opened that conversation, and may be in the middle of it: it stays theirs.
+  if (was?.agent && get().tabs.some((tab) => panesOf(tab.root).includes(was?.id ?? ""))) {
+    const { job: _job, ...theirs } = was;
+    set((s) => ({ panes: { ...s.panes, [theirs.id]: theirs } }));
+    settle();
+    was = undefined;
+  }
+  const made = await newPane(opening);
+  const pane = { ...made, job, id: was?.id ?? made.id };
+  const term = was && terms.get(was.id);
+  if (term) {
+    restarting.add(pane.id);
+    await ipc.termClose(pane.id).catch(() => {});
+    restarting.delete(pane.id);
+  }
+  set((s) => {
+    const { [pane.id]: _was, ...statuses } = s.statuses;
+    return { statuses, panes: { ...s.panes, [pane.id]: pane } };
+  });
+  // One under another, as in a record. What draws the whole screen starts with it clean.
+  const goesOn = !term || (!pane.agent && !term.snapshot().alternate);
+  if (term && goesOn) term.divide();
+  await launch(pane, goesOn);
+  return pane.id;
+}
 export async function closeTab(id: string) {
+  const whole = get().tabs.find((one) => one.id === id);
+  if (!whole) return;
+  for (const pane of panesOf(whole.root)) if (get().panes[pane]?.job) putAway(pane);
   const tab = get().tabs.find((one) => one.id === id);
   if (!tab) return;
   const running = await atWork(panesOf(tab.root));
@@ -512,11 +662,30 @@ export async function closeTab(id: string) {
     if (!yes) return;
   }
   if (!(await listeners.closing(panesOf(tab.root)))) return;
+  const stay = panesOf(tab.root).filter(isKept).map((one) => get().panes[one].title ?? get().panes[one].profile.name);
   finishTab(tab);
+  if (stay.length > 0) toast(t(`Sigue en su servidor: ${stay.join(", ")}.`, `Still on its server: ${stay.join(", ")}.`));
+}
+/** How many can be opened again. */
+const MOST = 40;
+/** What is kept of what is about to be closed, as the list will be with it. */
+function closing(tab: Tab, from?: Closed["from"]): (list: Closed[]) => Closed[] {
+  const ids = panesOf(tab.root);
+  const panes = ids.map((id) => ({ ...get().panes[id], cwd: terms.get(id)?.snapshot().cwd || get().panes[id].cwd, task: undefined }));
+  // Opened again it would copy again.
+  if (panes.some((pane) => pane.remote?.copy)) return (list) => list;
+  listeners.parting(ids);
+  const view = terms.get(ids[0])?.snapshot();
+  const [first] = panes;
+  const blank = ids.length === 1 && !first.agent && !first.remote && !first.title && !tab.title && view?.integrated === true && !view.recalled && view.blocks.length === 0;
+  const name = tab.title ?? paneTitle(panes.find((pane) => pane.id === tab.focused) ?? first, "");
+  // Of those where nothing was done only the last one is worth it, for whoever closed it by mistake.
+  return (list) => [...list.filter((one) => !one.blank), { tab, panes, name, at: Date.now(), blank, from }].slice(-MOST);
 }
 function finishTab(tab: Tab) {
   const ids = panesOf(tab.root);
-  const panes = ids.map((id) => ({ ...get().panes[id], cwd: terms.get(id)?.snapshot().cwd || get().panes[id].cwd, task: undefined }));
+  const { cwd } = get().panes[ids[0]];
+  const gone = closing(tab);
   for (const id of ids) (closeTerm(id), listeners.closed(id));
   set((s) => {
     const at = s.tabs.findIndex((one) => one.id === tab.id);
@@ -525,15 +694,21 @@ function finishTab(tab: Tab) {
       tabs,
       active: s.active === tab.id ? (tabs[Math.max(0, at - 1)]?.id ?? "") : s.active,
       panes: Object.fromEntries(Object.entries(s.panes).filter(([id]) => !ids.includes(id))),
-      closed: [...s.closed, { tab, panes }].slice(-10),
+      closed: gone(s.closed),
     };
   });
-  if (get().tabs.length === 0) void openTab({ cwd: panes[0]?.cwd });
+  if (get().tabs.length === 0) void openTab({ cwd: terms.get(ids[0])?.snapshot().cwd || cwd });
   else settle();
 }
 
 export function focusPane(id: string, takeKeys = true) {
-  const tab = get().tabs.find((one) => panesOf(one.root).includes(id));
+  let tab = get().tabs.find((one) => panesOf(one.root).includes(id));
+  // It was behind.
+  if (!tab && get().panes[id]?.job) {
+    tab = { id: crypto.randomUUID(), title: null, root: { type: "pane", pane: id }, focused: id, maximized: false };
+    const shown = tab;
+    set((s) => ({ tabs: [...s.tabs, shown] }));
+  }
   if (!tab) return;
   if (takeKeys) listeners.shown();
   if (tab.focused !== id || get().active !== tab.id) {
@@ -584,6 +759,7 @@ const restarting = new Set<string>();
 export async function restartPane(id: string, resume = false) {
   const pane = get().panes[id];
   if (!pane || restarting.has(id)) return;
+  if (pane.job && !resume) return listeners.again(pane.job);
   const running = await atWork([id]);
   if (running.length > 0) {
     const yes = await confirm(
@@ -619,7 +795,8 @@ const snapshot = (): Saved => {
     version: 1,
     tabs,
     active,
-    panes: Object.values(panes).map(({ task: _task, ...pane }) => ({ ...pane, cwd: terms.get(pane.id)?.snapshot().cwd || pane.cwd })),
+    // What is scheduled runs when it is its turn, and not on opening the app.
+    panes: Object.values(panes).filter((pane) => !pane.job).map(({ task: _task, ...pane }) => ({ ...pane, cwd: terms.get(pane.id)?.snapshot().cwd || pane.cwd })),
   };
 };
 let saving: ReturnType<typeof setTimeout> | undefined;
@@ -631,7 +808,8 @@ function settle() {
 export function saveNow() {
   clearTimeout(saving);
   if (!get().ready) return Promise.resolve();
-  return ipc.layoutSave("current", "", snapshot());
+  // Where a pane goes back to is of now: tomorrow it opens in a tab.
+  return ipc.layoutSave("current", "", { ...snapshot(), closed: get().closed.map(({ from: _from, ...one }) => one) });
 }
 
 function readSaved(raw: unknown): Saved | null {
@@ -652,10 +830,10 @@ function readSaved(raw: unknown): Saved | null {
 
 /** Puts the panes back with new shells in their folders, under what they showed. Nothing that ran before is run again; an agent
  *  is left waiting for the user to start it. */
-function bringBack(saved: Saved, past?: Map<string, [string, number]>) {
+function bringBack(saved: Saved, past?: Map<string, [string, number]>, into?: Tab) {
   set((s) => ({
-    tabs: [...s.tabs, ...saved.tabs],
-    active: saved.active,
+    tabs: into ? s.tabs.map((one) => (one.id === into.id ? into : one)) : [...s.tabs, ...saved.tabs],
+    active: into?.id ?? saved.active,
     panes: { ...s.panes, ...Object.fromEntries(saved.panes.map((pane) => [pane.id, pane])) },
   }));
   renewRemotes();
@@ -678,7 +856,7 @@ export function renewRemotes() {
       if (!pane.remote?.id) return [id, pane];
       const saved = remotes.find((one) => one.id === pane.remote?.id);
       if (!saved || wrongWith(saved)) return [id, { ...pane, remote: { ...pane.remote, id: null } }];
-      return [id, { ...pane, remote: { id: saved.id, at: addressOf(saved) }, profile: { ...pane.profile, name: saved.name, args: sshArgs(saved) } }];
+      return [id, { ...pane, remote: { ...pane.remote, id: saved.id, at: addressOf(saved), persist: saved.persist || (pane.remote.session !== undefined && pane.remote.session !== ownSession(pane.id)) || undefined }, profile: { ...pane.profile, name: saved.name, args: sshArgs(saved) } }];
     }),
   );
   set({ panes: next });
@@ -686,13 +864,15 @@ export function renewRemotes() {
 }
 const renamed = (saved: Saved): Saved => {
   const ids = new Map<string, string>();
+  const taken = new Set(Object.values(get().panes).map((pane) => pane.remote?.session));
   const fresh = (id: string) => ids.get(id) ?? (ids.set(id, crypto.randomUUID()), ids.get(id) as string);
   const again = (node: Node): Node => (node.type === "pane" ? { type: "pane", pane: fresh(node.pane) } : { ...node, id: fresh(node.id), a: again(node.a), b: again(node.b) });
   return {
     version: 1,
     active: fresh(saved.active),
     tabs: saved.tabs.map((tab) => ({ ...tab, id: fresh(tab.id), root: again(tab.root), focused: fresh(tab.focused) })),
-    panes: saved.panes.map((pane) => ({ ...pane, id: fresh(pane.id) })),
+    // It goes back to its session, unless another terminal is in it: both would write in the same place.
+    panes: saved.panes.map((pane) => ({ ...pane, id: fresh(pane.id), remote: pane.remote && { ...pane.remote, session: taken.has(pane.remote.session) ? undefined : pane.remote.session } })),
   };
 };
 export function openSaved(raw: unknown) {
@@ -701,14 +881,43 @@ export function openSaved(raw: unknown) {
   bringBack(renamed(saved));
   settle();
 }
-/** The last tab that was closed. */
-export function reopenTab() {
-  const last = get().closed.at(-1);
-  if (!last) return toast(t("No hay ninguna pestaña cerrada.", "There is no closed tab."));
-  set((s) => ({ closed: s.closed.slice(0, -1) }));
-  bringBack(renamed({ version: 1, tabs: [last.tab], panes: last.panes, active: last.tab.id }));
+/** The last one that was closed, or that one, under what it showed. */
+export async function reopen(which?: Closed) {
+  const one = which ?? get().closed.at(-1);
+  if (!one) return toast(t("No hay ninguna terminal cerrada.", "There is no closed terminal."));
+  const ids = one.panes.map((pane) => pane.id);
+  const past = await listeners.showed(ids);
+  // Asked for twice, it is opened once.
+  if (!get().closed.includes(one)) return;
+  set((s) => ({ closed: s.closed.filter((other) => other !== one) }));
+  // It goes back to its session, unless another terminal is in it: both would write in the same place.
+  const taken = new Set(Object.values(get().panes).map((pane) => pane.remote?.session));
+  const panes = one.panes.map((pane) => ({ ...pane, remote: pane.remote && { ...pane.remote, session: taken.has(pane.remote.session) ? undefined : pane.remote.session } }));
+  // To its place, if the ones that were beside it are still there.
+  const { from } = one;
+  const there = from && get().tabs.find((tab) => tab.id === from.tab);
+  const same = there && panesOf(there.root).sort().join() === panesOf(from.root).filter((id) => id !== ids[0]).sort().join();
+  bringBack({ version: 1, tabs: [one.tab], panes, active: one.tab.id }, past, same ? { ...there, root: from.root, focused: ids[0], maximized: false } : undefined);
+  focusPane(one.tab.focused);
   settle();
 }
+/** Those are not to be opened again, and what they showed goes too. Without saying which, all of them. */
+export function forgetClosed(which?: Closed) {
+  set((s) => ({ closed: which ? s.closed.filter((one) => one !== which) : [] }));
+  settle();
+  void listeners.keeping();
+}
+function readClosed(raw: unknown): Closed[] {
+  const list = (raw as { closed?: unknown } | null)?.closed;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((one: Partial<Closed> | null): Closed[] => {
+    const saved = readSaved({ version: 1, tabs: [one?.tab], panes: one?.panes, active: "" });
+    return saved && typeof one?.at === "number" ? [{ tab: saved.tabs[0], panes: saved.panes, name: String(one.name), at: one.at, blank: one.blank === true }] : [];
+  });
+}
+const lastOne = (layouts: [string, string, unknown][]) => layouts.find(([id]) => id === "current")?.[2] ?? null;
+/** The terminals that were open the last time. */
+export const savedPanes = (layouts: [string, string, unknown][]) => readSaved(lastOne(layouts))?.panes.map((pane) => pane.id) ?? [];
 export async function saveLayoutAs() {
   const name = await askText({ title: t("Guardar esta distribución", "Save this layout"), label: t("Nombre", "Name"), value: "", action: t("Guardar", "Save") });
   if (!name?.trim()) return;
@@ -721,8 +930,8 @@ export async function saveLayoutAs() {
 }
 
 export async function startWorkspace(layouts: [string, string, unknown][], past?: Map<string, [string, number]>) {
-  const saved = readSaved(layouts.find(([id]) => id === "current")?.[2] ?? null);
-  set({ layouts: layouts.filter(([id]) => id !== "current") });
+  const saved = readSaved(lastOne(layouts));
+  set({ layouts: layouts.filter(([id]) => id !== "current"), closed: readClosed(lastOne(layouts)) });
   if (saved) bringBack(saved, past);
   else await openTab({ cwd: platform.home });
   set({ ready: true });

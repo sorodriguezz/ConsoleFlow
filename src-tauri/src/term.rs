@@ -38,6 +38,7 @@ const OWN_VARS: &[&str] = &[
     "TERM_PROGRAM_VERSION",
     "TERM_SESSION_ID",
     "CONSOLEFLOW_SESSION",
+    crate::secret_run::WHERE_VAR,
     BATCH_LINE,
     crate::paths::PROFILE_VAR,
 ];

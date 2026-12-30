@@ -118,17 +118,27 @@ pub fn ready(db: &Db, agent: &str, account: &str) -> Result<Vec<(String, String)
     Ok(env)
 }
 
-/// Where the agents write down what they did, of every account.
-pub fn records(db: &Db) -> Vec<(&'static str, PathBuf)> {
+/// The folder of every account of every agent, with whose it is.
+pub fn homes(db: &Db) -> Vec<(&'static str, String, PathBuf)> {
     let added = all(db);
     KINDS
         .iter()
         .flat_map(|kind| {
-            let own =
-                added.iter().filter(|one| one.agent == kind.agent).filter_map(|one| folder(&one.agent, &one.id).ok());
-            std::iter::once(kind.main()).chain(own).map(|folder| (kind.agent, folder.join(kind.records)))
+            let own = added.iter().filter(|one| one.agent == kind.agent);
+            let own = own.filter_map(|one| Some((one.id.clone(), folder(&one.agent, &one.id).ok()?)));
+            std::iter::once((String::new(), kind.main())).chain(own).map(|(id, folder)| (kind.agent, id, folder))
         })
         .collect()
+}
+/// Where the agents write down what they did, of every account.
+pub fn records(db: &Db) -> Vec<(&'static str, PathBuf)> {
+    let at = |agent: &str| KINDS.iter().find(|kind| kind.agent == agent).map_or("", |kind| kind.records);
+    homes(db).into_iter().map(|(agent, _, folder)| (agent, folder.join(at(agent)))).collect()
+}
+/// Antigravity keeps one sign-in for the whole computer, with the keys of the system and not in its folder: another
+/// folder is the same account. That is why it is not among the ones above.
+pub fn antigravity() -> PathBuf {
+    dirs::home_dir().unwrap_or_default().join(".gemini").join("antigravity-cli")
 }
 
 /// What is already there stays: it is of that account.

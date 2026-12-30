@@ -47,7 +47,7 @@ describe("on a computer without agents or Git", () => {
     await app.until("the panel", () => document.querySelector(".inspector [role=tab]"));
     expect(await tabs()).toEqual(["Archivos"]);
     expect(await body()).not.toMatch(/agente|Consumo|Cambios/i);
-    expect(await app.eval(() => document.querySelector('.sidebar [aria-label="Consumo"], .plan-ring'))).toBeNull();
+    expect(await app.eval(() => document.querySelector('.sidebar [aria-label="Consumo"], .plan-left'))).toBeNull();
     expect(await app.eval(() => document.querySelector(".sidebar .new-agent")?.textContent)).toContain("Nueva terminal");
     // Its place in the settings stays: it is where they are brought from.
     expect((await rows()).replace("Ajustes: Agentes y Git", "")).not.toMatch(/agente|consumo|Cambios y Git/i);

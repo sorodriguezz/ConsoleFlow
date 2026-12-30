@@ -17,8 +17,8 @@ salida, filtrar sus líneas o pasarle el último error al agente. En una salida 
 sigue en `git`, `docker`, `npm` y otros, colorea el comando y, si te equivocas, propone el correcto. Nunca ejecuta nada por ti.
 Guarda los comandos que repites, con huecos como `{{puerto=8080}}`, y escribe en varias terminales a la vez.
 
-**El prompt, sin instalar nada más.** Carpeta, rama, cambios, lo que tardó y lo que falló, en nueve estilos y cuatro juegos
-de colores. Se elige mirando y se ordena arrastrando, en Ajustes → Prompt. Si ya tienes el tuyo (oh-my-posh, Starship o
+**El prompt, sin instalar nada más.** Carpeta, rama, cambios, lo que tardó y lo que falló, en doce estilos y dieciséis juegos
+de colores, uno de ellos el tuyo. Se elige mirando y se ordena arrastrando, en Ajustes → Prompt. Si ya tienes el tuyo (oh-my-posh, Starship o
 uno propio) no lo toca, y nunca cambia tus archivos de configuración.
 
 ![Elegir el prompt](docs/img/prompt-oscuro.png)
@@ -52,12 +52,13 @@ cuando termines. Si dos ramas chocan, no se toca nada.
 Al instalar uno, aparece solo.
 
 **Trae Git si no lo tienes.** Si el equipo no tiene Git, ofrece descargarlo de GitHub a su propia carpeta. Lo comprueba
-antes de usarlo y se quita desde Ajustes → Terminal.
+antes de usarlo y se quita desde Ajustes → Agentes y Git.
 
 **Tus servidores, a un clic.** Escribe `usuario@servidor` o elige uno de tu `~/.ssh/config`, y guárdalo con su puerto, su clave,
 sus túneles o el equipo por el que se pasa. Quedan en la barra lateral, junto a tus proyectos. Suelta un archivo sobre la
 sesión para subirlo, y bájalo desde su menú. Si se corta, vuelves con un botón. En el panel de la
 derecha están los archivos y los cambios de Git del servidor, y se editan como los de tu equipo. Usa el `ssh` de tu equipo y no guarda contraseñas.
+Con `tmux` en el servidor, lo que corre allí puede seguir aunque se corte la conexión, y al volver lo encuentras igual.
 
 **Te avisa cuando un agente te necesita.** La barra lateral muestra la rama de cada proyecto y, por sesión, qué hace o qué
 hizo por última vez y en qué puerto escucha tu servidor. Si un agente pide permiso, `⌘⇧J` te lleva
@@ -85,7 +86,25 @@ pregunta antes. Sin que lo pulses no instala nada. Se apaga en Ajustes → Gener
 En Mac vuelves desde el Dock; en Windows, desde el icono junto al reloj. En Linux la ventana se minimiza. Si prefieres
 que cerrar sea salir, se cambia en Ajustes → General.
 
-Tema claro, oscuro, alto contraste y colores propios, por aplicación o por proyecto. En inglés y en español: se abre en
+**Reabre lo que cerraste.** `⌘⇧T` trae la última terminal, y «Terminales cerradas», junto a Ajustes, las demás, también otro día: en su carpeta y con lo
+que mostraba, sin ejecutar nada otra vez.
+
+**Guarda tus prompts.** Con huecos para lo que cambia, como `{{archivo}}`. Se quedan escritos en el mensaje del agente y los envías tú.
+
+**Programa lo que se repite.** Un comando, algo en un servidor (con `tmux` o sin él) o un agente con su tarea: una vez, a una hora o cada tantos
+segundos, minutos u horas. Corre en segundo plano, con su terminal para verlo cuando quieras, y te avisa si falla. ConsoleFlow tiene que estar
+abierto, aunque sea con la ventana cerrada.
+
+**Usa claves sin enseñarlas.** Guarda una clave o una contraseña en el llavero del sistema y dale al agente solo su nombre. Cada comando
+que la pide te muestra qué va a ejecutar, y si el valor aparece en la salida se ve como `••••`.
+
+**Dicta en vez de escribir, en Mac.** El micrófono junto a los avisos, o `⌘⇧U`, escribe lo que dices en la terminal, en el agente o en el campo donde
+estés. Lo reconoce macOS en tu equipo, tu voz no sale de él, y eliges con qué micrófono. Nunca pulsa Intro.
+
+**A tu gusto.** Temas oscuros, claros, Amoled y neón, y puedes poner el fondo de uno con los colores de otro. Seis fuentes incluidas, además de
+las de tu equipo. También alto contraste, y colores por aplicación o por proyecto.
+
+En inglés y en español: se abre en
 inglés, y se cambia en Settings → General → Language.
 
 ## Instalar
@@ -115,9 +134,15 @@ del Sistema → Privacidad y seguridad → «Abrir igualmente». En Windows: «M
 | Ver los cambios y Git | `⌘⇧G` | `Ctrl+Shift+G` |
 | Buscar dentro de los archivos | `⌥⌘F` | `Alt+Shift+F` |
 | Mis comandos | `⌘⇧S` | `Alt+Shift+S` |
+| Mis prompts | `⌥⌘P` | `Alt+Shift+P` |
+| Reabrir la última terminal cerrada | `⌘⇧T` | `Ctrl+Shift+Z` |
 | Escribir en todas las terminales | `⌥⌘I` | `Alt+Shift+I` |
 | Ir a la definición, dónde se usa, cambiar el nombre | `F12`, `⇧F12`, `F2` | `F12`, `Shift+F12`, `F2` |
+| Seleccionar en el comando (con `⌥`, por palabras) | `⇧` + flechas | `Shift` + flechas |
+| Llevar el cursor a otra parte de lo que escribes | clic | clic |
+| Borrar lo que seleccionaste, también con el ratón | `⌫` | `Retroceso` |
 | Adjuntar un archivo | `⌘⇧A` | `Ctrl+Shift+A` |
+| Dictar: un toque, o mantenerlo mientras hablas | `⌘⇧U` | — |
 
 Se cambian en Ajustes → Atajos, menos los del editor (`F12`, `F2`).
 

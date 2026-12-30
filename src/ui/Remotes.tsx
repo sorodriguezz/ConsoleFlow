@@ -77,7 +77,7 @@ export function RemoteForm({ remote, pane }: { remote: Partial<Remote>; pane?: s
     if (wrong) return setProblem(wrong);
     const done: Remote = { ...trimmed, id: saved?.id ?? crypto.randomUUID(), name: trimmed.name || addressOf(trimmed) };
     // The session it was written down for is one of its own from now on.
-    if (pane) useWorkspace.setState((s) => (s.panes[pane]?.remote ? { panes: { ...s.panes, [pane]: { ...s.panes[pane], remote: { id: done.id, at: addressOf(done) } } } } : {}));
+    if (pane) useWorkspace.setState((s) => (s.panes[pane]?.remote ? { panes: { ...s.panes, [pane]: { ...s.panes[pane], remote: { ...s.panes[pane].remote, id: done.id, at: addressOf(done), persist: done.persist || undefined } } } } : {}));
     saveRemote(done);
     close();
     if (then === "connect") void connect(done);
@@ -139,6 +139,7 @@ export function RemoteForm({ remote, pane }: { remote: Partial<Remote>; pane?: s
             </div>
           )}
         </Field>
+        <Switch checked={one.persist ?? false} onChange={(persist) => change({ persist })} label={t("Mantener la sesión en el servidor", "Keep the session on the server")} note={t("Si se corta la conexión, lo que corre sigue ahí y al reconectar lo encuentras igual. Necesita tmux en el servidor.", "If the connection is cut, what runs goes on there, and on reconnecting you find it as it was. It needs tmux on the server.")} />
         <details open={more}>
           <summary>{t("Más opciones", "More options")}</summary>
           <Field label={t("Pasar por", "Go through")} note={t("Un servidor intermedio.", "A jump server.")}>{text("jump", { placeholder: "usuario@puente.example.com" })}</Field>

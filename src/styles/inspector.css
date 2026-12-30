@@ -149,6 +149,11 @@ button.number svg { display: none; color: var(--accent); }
 .pages { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
 .canvas { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 8px; }
 .canvas img { display: block; margin: 0 auto; }
+/* A picture fits in the room there is, which does not depend on the picture nor on the bars. */
+.sized { flex: 1; min-width: 0; min-height: 0; container-type: size; }
+.sized > .canvas { box-sizing: border-box; height: 100%; }
+.sized > .canvas[data-fit] { overflow: hidden; }
+.sized img { width: calc(min(var(--wide) * 1px, 100cqw - 16px, (100cqh - 16px) * var(--wide) / var(--high)) * var(--zoom)); max-width: none; height: auto; }
 .canvas canvas { display: block; margin: 0 auto; border-radius: 6px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .document { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 20px 24px; }
 .rows { flex: 1; min-height: 0; overflow: auto; font: 12px/20px var(--mono); user-select: text; -webkit-user-select: text; }

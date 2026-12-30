@@ -3,7 +3,7 @@ import type { Plan } from "../lib/contracts";
 import { until } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { agentIn, leftOf, levelOf, limitName, tightest } from "../lib/usage";
+import { agentIn, amountOf, amountText, levelOf, limitName, tightest } from "../lib/usage";
 import { terms } from "../term/term";
 import { roomier, useAccountFrom } from "./accounts";
 import { METERED } from "./installed";
@@ -54,7 +54,7 @@ function warn(before: Plan[], now: Plan[]) {
     // With another account that has room, going on with it is what is wanted.
     const other = plan.account === currentOf(plan.id) ? roomier(plan.id, plan.account, limit.used, { ...settings(), plans: now }) : null;
     toast(
-      `${plan.name}${whose} · ${limitName(limit)}: ${t(`queda ${Math.round(leftOf(limit.used))} %`, `${Math.round(leftOf(limit.used))}% left`)}.${again}`,
+      `${plan.name}${whose} · ${limitName(limit)}: ${amountText(Math.round(amountOf(limit.used, settings().limitShows)), settings().limitShows)}.${again}`,
       other !== null ? { label: t(`Usar ${nameOf(plan.id, other)}`, `Use ${nameOf(plan.id, other)}`), run: () => useAccountFrom(plan.id, other) } : { label: t("Ver", "See"), run: () => openDialog({ type: "usage" }) },
     );
   }

@@ -2,7 +2,7 @@ import { type App, PATIENCE } from "./driver.ts";
 
 /** What the page leaves for the suites, and only in the builds they drive. */
 // biome-ignore lint: the stores as they are, without their types on this side
-export type Cf = { terms: Map<string, any>; perform: (action: string) => void; setLanguage: (language: string, locale: string) => string; workspace: any; settings: any; notices: any; given: any; ipc: any; cameBack: (focused: boolean) => void; openFile: (pane: any, text: string) => Promise<void>; attachPaths: (pane: any, paths: string[]) => Promise<void> };
+export type Cf = { terms: Map<string, any>; perform: (action: string) => void; setLanguage: (language: string, locale: string) => string; workspace: any; settings: any; notices: any; jobs: any; given: any; voice: any; ipc: any; cameBack: (focused: boolean) => void; openFile: (pane: any, text: string) => Promise<void>; attachPaths: (pane: any, paths: string[]) => Promise<void> };
 declare global {
   interface Window {
     __cf: Cf;
@@ -68,3 +68,17 @@ export async function closePane(app: App) {
   await perform(app, "pane.close");
   await eventually("the pane to close", async () => !(await panes(app)).some((pane) => pane.id === id));
 }
+/** A click at the edge of the last text like that on the screen. */
+export const clickAt = (app: App, id: string, text: string, side: "before" | "after" = "before", more: object = {}) =>
+  app.eval(({ id, text, side, more }) => {
+    const { xterm } = window.__cf.terms.get(id);
+    const { cols, rows, buffer: { active } } = xterm;
+    let all = "";
+    for (let y = 0; y < active.length; y++) all += active.getLine(y).translateToString(false).padEnd(cols);
+    const at = all.lastIndexOf(text) + (side === "after" ? text.length : 0);
+    const screen = xterm.element.querySelector(".xterm-screen");
+    const box = screen.getBoundingClientRect();
+    const init = { bubbles: true, cancelable: true, button: 0, detail: 1, clientX: box.left + ((at % cols) * box.width) / cols + 1, clientY: box.top + ((Math.floor(at / cols) - active.viewportY + 0.5) * box.height) / rows, ...more };
+    screen.dispatchEvent(new PointerEvent("pointerdown", init));
+    for (const kind of ["mousedown", "mouseup", "click"]) screen.dispatchEvent(new MouseEvent(kind, init));
+  }, { id, text, side, more });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type App, closeAll, launch } from "./driver";
-import { closePane, eventually, front, perform, run, set, split } from "./page";
+import { clickAt, closePane, eventually, front, newTab, perform, run, set, sleep, split } from "./page";
 
 /** What helps while a command is written, and what helps to read what it printed. */
 let app: App;
@@ -43,6 +43,7 @@ const key = (key: string, init: KeyboardEventInit = {}) =>
     },
     { key, init, codes: { Tab: 9, Enter: 13, Escape: 27, End: 35, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 } as Record<string, number> },
   );
+const flat = async () => (await app.screen()).replaceAll("\n", "").trimEnd();
 const clear = async () => {
   await app.type("\u0015");
   await writes("");
@@ -56,6 +57,139 @@ describe("while a command is written", () => {
     await clear();
     const long = `echo ${"larga ".repeat(60)}fin`;
     await app.type(long);
+    await writes(long);
+    await clear();
+  });
+
+  it("the arrows with something held choose and move, and write nothing strange", async () => {
+    const chosen = async () => app.eval((id) => window.__cf.terms.get(id).xterm.getSelection() as string, await front(app));
+    const rung = async () => app.eval((id) => { const w = window as unknown as { __rung: number }; w.__rung = 0; window.__cf.terms.get(id).xterm.onBell(() => w.__rung++); }, await front(app));
+    await rung();
+    await app.type("echo uno dos");
+    await writes("echo uno dos");
+    for (const _ of [1, 2, 3]) await key("ArrowLeft", { shiftKey: true });
+    await eventually("the last word", async () => (await chosen()) === "dos");
+    await key("ArrowRight", { shiftKey: true });
+    await eventually("less", async () => (await chosen()) === "os");
+    await key("Backspace");
+    await eventually("without them", async () => (await flat()).endsWith("% echo uno d"));
+    await key("ArrowLeft", { shiftKey: true, altKey: true });
+    await eventually("a word", async () => (await chosen()) === "d");
+    await key("ArrowUp", { shiftKey: true });
+    await eventually("all of it", async () => (await chosen()) === "echo uno d");
+    // What is typed takes its place, and the other end is taken away as well.
+    await key("Escape");
+    expect(await chosen()).toBe("");
+    await key("ArrowDown", { altKey: true });
+    await writes("echo uno d");
+    await key("ArrowUp", { altKey: true });
+    await writes("");
+    await key("ArrowRight", { shiftKey: true });
+    await eventually("the first letter", async () => (await chosen()) === "e");
+    await key("Delete");
+    await eventually("without it", async () => (await flat()).endsWith("% cho uno d"));
+    for (const held of [{ shiftKey: true }, { altKey: true }, { shiftKey: true, altKey: true }]) for (const one of ["ArrowUp", "ArrowDown", "ArrowDown"]) await key(one, held);
+    await key("Escape");
+    await sleep(300);
+    expect(await flat()).toMatch(/% cho uno d$/);
+    expect(await app.eval(() => (window as unknown as { __rung: number }).__rung)).toBe(0);
+    await clear();
+    // Several spaces together are not the end of it.
+    await app.type("a     b");
+    await key("ArrowUp", { altKey: true });
+    await writes("");
+    for (const many of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      await key("ArrowRight", { shiftKey: true });
+      await eventually("one more", async () => (await typed())?.length === Math.min(7, many));
+    }
+    await key("Escape");
+    await clear();
+    // The ones somebody has for something of theirs are theirs.
+    await run(app, "bindkey -s '^[[1;2A' mia; bindkey -s '^[[1;2D' mia; unset __consoleflow_keys");
+    await key("ArrowUp", { shiftKey: true });
+    await writes("mia");
+    await clear();
+    await run(app, "bindkey -r '^[[1;2A'; bindkey -r '^[[1;2D'; unset __consoleflow_keys");
+  });
+
+  it("what is chosen with the mouse is deleted at once, wherever the cursor is, and what was printed is not", async () => {
+    /** From one text to the end of another, the last time they are on screen. */
+    const choose = async (from: string, to = from) =>
+      app.eval(({ id, from, to }) => {
+        const { xterm } = window.__cf.terms.get(id);
+        const { cols, buffer: { active } } = xterm;
+        let all = "";
+        for (let y = 0; y < active.length; y++) all += active.getLine(y).translateToString(false).padEnd(cols);
+        const start = all.lastIndexOf(from);
+        xterm.select(start % cols, Math.floor(start / cols), all.lastIndexOf(to) + to.length - start);
+      }, { id: await front(app), from, to });
+    await run(app, "echo impreso");
+    await app.type("echo uno dos tres");
+    await writes("echo uno dos tres");
+    await choose("dos ");
+    await key("Backspace");
+    await eventually("without it", async () => (await flat()).endsWith("% echo uno tres"));
+    // The cursor is where it was taken from: what is written goes there.
+    await app.type("y ");
+    await eventually("it there", async () => (await flat()).endsWith("% echo uno y tres"));
+    await key("ArrowUp", { altKey: true });
+    await writes("");
+    await choose("uno y ");
+    await key("Delete");
+    await eventually("what was after the cursor", async () => (await flat()).endsWith("% echo tres"));
+    // What was printed is only read: the key does what it always did.
+    await choose("impreso");
+    await key("End");
+    await clear();
+    await app.type("echo ñandú 你好 fin");
+    await writes("echo ñandú 你好 fin");
+    await choose("impreso");
+    expect(await app.eval((id) => window.__cf.terms.get(id).canWipe, await front(app))).toBe(false);
+    await choose("ñandú", "你");
+    await key("Backspace");
+    await eventually("wide letters", async () => (await flat()).endsWith("% echo 好 fin"));
+    await clear();
+    const long = `echo ${"larga ".repeat(60)}fin`;
+    await app.type(long);
+    await writes(long);
+    await app.eval((id) => window.__cf.terms.get(id).xterm.selectAll(), await front(app));
+    expect(await app.eval((id) => window.__cf.terms.get(id).canWipe, await front(app))).toBe(false);
+    await choose("echo larga", "fin");
+    await key("Backspace");
+    await writes("");
+  });
+
+  it("a click takes the cursor there, and only on what is being written", async () => {
+    await run(app, "echo impreso");
+    const id = await front(app);
+    await app.type("echo uno dos");
+    await writes("echo uno dos");
+    await clickAt(app, id, "dos");
+    await writes("echo uno ");
+    await app.type("y ");
+    await eventually("it there", async () => (await flat()).endsWith("% echo uno y dos"));
+    await clickAt(app, id, "dos", "after");
+    await writes("echo uno y dos");
+    await clickAt(app, id, "% echo uno y");
+    await writes("");
+    await clickAt(app, id, "dos", "after");
+    await writes("echo uno y dos");
+    // On what was printed, with something held, or when it was told not to.
+    await clickAt(app, id, "impreso");
+    await clickAt(app, id, "uno", "before", { shiftKey: true });
+    await app.eval((id) => window.__cf.terms.get(id).xterm.clearSelection(), id);
+    await set(app, "clickMoves", false);
+    await clickAt(app, id, "uno");
+    await sleep(200);
+    expect(await typed()).toBe("echo uno y dos");
+    await set(app, "clickMoves", true);
+    await clear();
+    const long = `echo 你好 ${"larga ".repeat(60)}fin`;
+    await app.type(long);
+    await writes(long);
+    await clickAt(app, id, "echo", "after");
+    await writes("echo");
+    await clickAt(app, id, "fin", "after");
     await writes(long);
     await clear();
   });
@@ -252,5 +386,83 @@ describe("a long output", () => {
       return Array.from({ length: 30 }, (_, at) => active.getLine(active.viewportY + at)?.translateToString(true));
     }, await front(app));
     expect(seen).toContain("39");
+  });
+});
+
+describe("something comes out of each letter", () => {
+  /** How much is drawn over it, and in how many colours. */
+  const over = (id: string) =>
+    app.eval((id) => {
+      const canvas = window.__cf.terms.get(id).host.querySelector("canvas.typed-over") as HTMLCanvasElement | null;
+      if (!canvas) return 0;
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      let seen = 0;
+      for (let at = 3; at < data.length; at += 4) if (data[at] > 8) seen++;
+      return seen;
+    }, id);
+  /** The most there was in a while. */
+  const most = async (id: string, ms = 350) => {
+    let top = 0;
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(15)) top = Math.max(top, await over(id));
+    return top;
+  };
+  it("only when it was asked for, only where it is seen, and nothing is left", async () => {
+    const id = await newTab(app);
+    await app.shows(/%/, id);
+    await set(app, "motion", "full");
+    await app.type("a", id);
+    expect(await most(id, 200)).toBe(0);
+    for (const effect of ["fire", "sparks", "stars", "confetti", "wave", "trail"]) {
+      await set(app, "typeEffect", effect);
+      await app.type("b", id);
+      expect(await most(id), effect).toBeGreaterThan(0);
+      if (process.env.SHOTS) {
+        for (const letter of "cho hola") (await app.type(letter, id), await sleep(70));
+        await app.snapshot(join(process.env.SHOTS, `letra-${effect}.png`));
+      }
+      await eventually("nothing left", async () => app.eval((id) => window.__cf.terms.get(id).host.querySelector(".typed-over") === null, id));
+    }
+    await app.type("\u0003", id);
+    // A password is not drawn, and it is not said how many letters it has.
+    await set(app, "typeEffect", "fire");
+    await app.type("read -s clave\r", id);
+    await sleep(700);
+    await app.type("x", id);
+    expect(await most(id)).toBe(0);
+    await app.type("\u0003", id);
+    await sleep(700);
+    await set(app, "motion", "less");
+    await app.type("z", id);
+    expect(await most(id)).toBe(0);
+    await app.type("\u0003", id);
+  });
+  it("at the cursor an agent draws, wherever the real one is", async () => {
+    await set(app, "motion", "full");
+    const id = await newTab(app);
+    await app.shows(/%/, id);
+    await app.eval((id) => { Object.defineProperty(window.__cf.terms.get(id), "agent", { value: "claude", configurable: true }); }, id);
+    // Its line above, with a cursor of its own, and the real one at the bottom.
+    await app.type(`node -e "process.stdin.setRawMode(true);let s='';process.stdin.on('data',d=>{if(d[0]===3)process.exit();s+=d;process.stdout.write('\\x1b[2J\\x1b[3;1H> '+s+'\\x1b[7m \\x1b[0m\\x1b[12;1Hpie')});console.log('listo')"\r`, id);
+    await app.shows(/^listo/m, id);
+    await sleep(700);
+    await app.type("q", id);
+    expect(await most(id)).toBeGreaterThan(0);
+    await app.type("\u0003", id);
+    await set(app, "typeEffect", "none");
+  });
+  it("is chosen in the settings, where it is seen", async () => {
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "effects" } }));
+    expect(await app.eval(() => document.querySelector(".typing-sample"))).toBeNull();
+    await set(app, "typeEffect", "fire");
+    await app.until("it, drawn", () => document.querySelector(".typing-sample canvas") !== null);
+    if (process.env.SHOTS) {
+      await app.eval(() => document.querySelector(".typing-sample")!.scrollIntoView({ block: "center" }));
+      await sleep(1600);
+      await app.snapshot(join(process.env.SHOTS, "letra-ajustes.png"));
+    }
+    await set(app, "typeEffect", "none");
+    await app.until("none", () => document.querySelector(".typing-sample") === null);
+    await app.press("Escape");
+    await set(app, "motion", "system");
   });
 });

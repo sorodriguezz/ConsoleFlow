@@ -71,6 +71,13 @@ export interface Snippet {
   name: string;
   command: string;
 }
+/** Only what can be told: its value does not come here. */
+export interface Secret {
+  name: string;
+  note: string;
+  /** The commands that do not ask again. */
+  always: { key: string; line: string; cwd: string }[];
+}
 export interface GitInfo {
   root: string;
   branch: string;
@@ -96,6 +103,29 @@ export interface LangPlace {
   base: string;
 }
 export type LangSaid = { message: string } | { ended: string };
+/** A conversation that an agent had on this computer. */
+export interface Talk {
+  agent: string;
+  /** Empty for the main one. */
+  account: string;
+  id: string;
+  title: string;
+  dir: string;
+  /** Whether its folder is still there. */
+  there: boolean;
+  at: number;
+}
+/** A session of the `tmux` of a server. */
+export interface FarSession {
+  name: string;
+  /** How many are in it. */
+  attached: number;
+  /** Since something last happened in it, in milliseconds. */
+  idle: number;
+  /** The program in front, and its folder. */
+  doing: string;
+  dir: string;
+}
 /** Where the terminal of a connection is, on its server. */
 export interface FarSeen {
   home: string;
@@ -249,6 +279,8 @@ export interface PromptColors {
   dirty: string;
   sign: string;
   failed: string;
+  /** Under the text of the style whose colour is only behind the icon. */
+  card: Paint;
 }
 /** `git_tool.rs` */
 /** A file or folder of a project's tree. */
@@ -295,3 +327,23 @@ export interface Offer {
 
 /** Text of a terminal with its style, as the numbers of an SGR sequence; `null` is a line that was cut by the edge. */
 export type Run = [style: string | null, text: string];
+
+/** What there is to dictate with: `usual` is the microphone the system uses. */
+export interface VoiceLook {
+  mics: { id: string; name: string }[];
+  usual: string | null;
+  /** The ones understood without going out of this computer. */
+  languages: string[];
+  /** Whether macOS has its own dictation on, without which it recognizes nothing. */
+  dictation: boolean;
+  /** What was answered to macOS: `ask` is nothing yet. */
+  speech: "yes" | "no" | "ask";
+  mic: "yes" | "no" | "ask";
+}
+/** What is told while somebody dictates. `last`: that piece no longer changes. `other`: the chosen one was not there. */
+export type VoiceSaid =
+  | { kind: "asking" | "listening" | "done" }
+  | { kind: "mic"; name: string; other: boolean }
+  | { kind: "level"; level: number }
+  | { kind: "text"; text: string; last: boolean }
+  | { kind: "problem"; what: string; why?: string };

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pdf, png } from "../services/files";
 import { type App, closeAll, launch } from "./driver";
-import { closePane, eventually, front, panes, perform, run, set, sleep, split } from "./page";
+import { clickAt, closePane, eventually, front, panes, perform, run, set, sleep, split } from "./page";
 
 /** What is given to an agent, and the panel at the right: the files, and Git from a change to the server. */
 // Not in the folder of temporary files, whose pictures are copied: they may go at any time.
@@ -84,6 +84,26 @@ describe("what is given to an agent", () => {
     await app.until("the picture", () => document.querySelector('[role="dialog"] .canvas img') !== null);
     expect(await app.eval(() => document.querySelector(".given-peek"))).toBeNull();
     await app.press("Escape");
+    // One taller than the window: whole, without bars, and the window stays as it is when it is made larger inside.
+    writeFileSync(join(work, "alta.png"), png(1300, 1500, (x, y) => [x >> 3, y >> 3, 150]));
+    await app.eval(async (path) => window.__cf.workspace.setState({ dialog: { type: "view", line: null, file: await window.__cf.ipc.attachPath(path) } }), join(work, "alta.png"));
+    await app.until("the tall one", () => (document.querySelector<HTMLImageElement>('[role="dialog"] .canvas img')?.naturalWidth ?? 0) === 1300);
+    await sleep(400);
+    const seen = () => app.eval(() => {
+      const [modal, box, img] = ['[role="dialog"]', '[role="dialog"] .canvas', '[role="dialog"] .canvas img'].map((one) => document.querySelector<HTMLElement>(one)!);
+      const [m, i] = [modal.getBoundingClientRect(), img.getBoundingClientRect()];
+      return { modal: [m.x, m.y, m.width, m.height].map(Math.round), img: i.width, ratio: i.width / i.height, bars: box.scrollWidth > box.clientWidth || box.scrollHeight > box.clientHeight, inside: i.bottom <= m.bottom && i.right <= m.right && m.x >= 23 && m.right <= window.innerWidth - 23 };
+    });
+    const whole = await seen();
+    expect(whole).toMatchObject({ bars: false, inside: true });
+    expect(whole.ratio).toBeCloseTo(1300 / 1500, 2);
+    if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, "alta.png"));
+    await app.click("Ampliar");
+    await sleep(100);
+    const larger = await seen();
+    expect(larger.modal).toEqual(whole.modal);
+    expect(larger.img / whole.img).toBeCloseTo(1.25, 2);
+    await app.press("Escape");
     await app.click("Ver manual.pdf");
     await app.until("its pages", () => document.querySelector('[role="dialog"] .pages')?.textContent === "1/12", undefined, 15_000);
     await app.press("Escape");
@@ -145,6 +165,60 @@ describe("what is given to an agent", () => {
     expect(await app.eval(() => document.querySelector(".toasts")?.textContent ?? "")).toBe("");
     await app.type("\u0003", shell);
     await app.shows(/% $|%$/, shell);
+    await closePane(app);
+  });
+
+  it("what is chosen of the message with the mouse is deleted at once", async () => {
+    const shell = await split(app);
+    await app.type(`node ${fileURLToPath(new URL("../services/message.mjs", import.meta.url))}\r`, shell);
+    await app.shows("❯", shell);
+    const bare = (text: string) => text.replace(/[\s─]/g, "");
+    const says = (text: string) => eventually(text, async () => bare((await app.screen(shell)).split("❯ ").at(-1)!) === bare(text));
+    const wipe = (from: string, to = from) =>
+      app.eval(async ({ id, from, to }) => {
+        const { xterm } = window.__cf.terms.get(id);
+        const { cols, buffer: { active } } = xterm;
+        let all = "";
+        for (let y = 0; y < active.length; y++) all += active.getLine(y).translateToString(false).padEnd(cols);
+        const start = all.lastIndexOf(from);
+        const choose = () => xterm.select(start % cols, Math.floor(start / cols), all.lastIndexOf(to) + to.length - start);
+        choose();
+        // Until the one before is done with. What is being pasted yet takes the selection away.
+        while (!window.__cf.terms.get(id).canWipe) await new Promise((next) => setTimeout(next, 20)), xterm.hasSelection() || choose();
+        const field = document.querySelector<HTMLTextAreaElement>(".pane.focused .xterm-helper-textarea")!;
+        field.focus();
+        // Held for a moment.
+        for (const repeat of [false, true, true]) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Backspace", code: "Backspace", keyCode: 8, bubbles: true, cancelable: true, repeat }));
+      }, { id: shell, from, to });
+    await app.type("uno dos tres", shell);
+    await says("uno dos tres");
+    await wipe("dos ");
+    await says("uno tres");
+    await wipe("uno ");
+    await says("tres");
+    await app.type("y ", shell);
+    await says("y tres");
+    await app.eval(({ id, path }) => window.__cf.attachPaths(window.__cf.workspace.getState().panes[id], [path]), { id: shell, path: join(work, "la captura.png") });
+    await says("y [Image #1] tres");
+    await wipe("Image");
+    await says("y tres");
+    await app.type("una frase bastante larga que en un panel angosto ocupa varias lineas del mensaje ", shell);
+    await says("y una frase bastante larga que en un panel angosto ocupa varias lineas del mensaje tres");
+    await wipe("frase", "varias");
+    await says("y una lineas del mensaje tres");
+    // A click takes the cursor there, and over a picture as over one thing.
+    const settled = () => app.eval(async (id) => { do await new Promise((next) => setTimeout(next, 60)); while (window.__cf.terms.get(id).wiping); }, shell);
+    await clickAt(app, shell, "lineas");
+    await settled();
+    await app.type("dos ", shell);
+    await says("y una dos lineas del mensaje tres");
+    await clickAt(app, shell, "tres", "after");
+    await settled();
+    await app.type(" cuatro", shell);
+    await says("y una dos lineas del mensaje tres cuatro");
+    await wipe("❯ y una", "cuatro");
+    await says("");
+    await app.type("\x03", shell);
     await closePane(app);
   });
 
@@ -463,7 +537,10 @@ describe("Git, at the right", () => {
     expect(await app.eval(() => [...document.querySelectorAll(".work > .row button")].map((one) => one.textContent?.trim()))).toEqual(["Integrar en main", "Quitar la copia"]);
     await app.click("Integrar en main");
     await app.click("Integrar", { within: '[role="dialog"]' });
-    await eventually("it there", async () => readFileSync(join(root, "src", "pago.ts"), "utf8") === "pago nuevo\n");
+    await eventually("it there", async () => {
+      // Git takes it away for a moment to put the new one.
+      try { return readFileSync(join(root, "src", "pago.ts"), "utf8") === "pago nuevo\n"; } catch { return false; }
+    });
     await app.until("nothing left to take", () => [...document.querySelectorAll<HTMLButtonElement>(".work button")].some((one) => /Integrar/.test(one.textContent ?? "") && one.disabled));
     await app.click("Quitar la copia", { within: ".work" });
     await app.click("Quitar la copia", { within: '[role="dialog"]' });

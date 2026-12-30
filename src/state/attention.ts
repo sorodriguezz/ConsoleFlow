@@ -5,7 +5,7 @@ import type { AgentStatus, Notice } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { coversTerminals } from "./editor";
-import { type Settings, settings } from "./settings";
+import { type FlashLook, type Settings, settings } from "./settings";
 import { focusPane, listeners, noteConversation, projectOf, toast, useWorkspace, visiblePanes } from "./workspace";
 
 export const useNotices = create<{ all: Notice[] }>(() => ({ all: [] }));
@@ -22,6 +22,7 @@ export function describe(n: Notice): string {
   const name = who(n);
   switch (n.kind) {
     case "permission":
+      if (n.origin === "secret") return t(`Un comando quiere usar ${name}`, `A command wants to use ${name}`);
       return t(`${name} pide permiso`, `${name} asks for permission`);
     case "question":
       return t(`${name} tiene una pregunta`, `${name} has a question`);
@@ -75,6 +76,7 @@ export function isQuiet(s: Pick<Settings, "quiet" | "mutedUntil">, now: Date): b
  *  unless the user asked for them. */
 export function notificationText(n: Notice, project: string, detail: boolean): { title: string; body: string } {
   const plain = { ...n, title: n.kind === "longCommand" || (n.origin === "shell" && n.kind === "failed") ? t("un comando", "a command") : n.title };
+  if (n.origin === "secret") plain.title = t("un secreto", "a secret");
   if (n.kind === "info") plain.title = t("Una sesión envió un aviso", "A session sent a notice");
   return detail ? { title: describe(n), body: (n.request?.action ?? detailOf(n)).slice(0, 120) || project } : { title: describe(plain), body: project };
 }
@@ -85,14 +87,16 @@ const inFront = (sessionId: string) => {
 };
 
 /** How many times the window lit up: each one starts the light again. */
-export const useFlash = create<{ times: number }>(() => ({ times: 0 }));
+export const useFlash = create<{ times: number; look: FlashLook }>(() => ({ times: 0, look: "edge" }));
+/** With the look of that moment: choosing another does not light it again by itself. */
+export const showFlash = () => useFlash.setState(({ times }) => ({ times: times + 1, look: settings().flashLook }));
 let lit = 0;
 /** An agent finished. Several at once are one light. */
 export function flash() {
   const s = settings();
   if (!s.flash || isQuiet(s, new Date()) || Date.now() - lit < 1500) return;
   lit = Date.now();
-  useFlash.setState(({ times }) => ({ times: times + 1 }));
+  showFlash();
 }
 
 /** The terminals that rang: how many times, to light up again, and whether nobody has been there since. */

@@ -41,6 +41,14 @@ export function readNotification(code: 9 | 777, data: string): string | null {
   return clean || null;
 }
 
+/** What the script that goes into a session of a server says of it (`remote.ts`): it stays there, there is no `tmux`, it was
+ *  left behind, or how many of ours are waiting for somebody. */
+export type SessionSays = "kept" | "missing" | "left" | number;
+export function readSession(data: string): SessionSays | null {
+  const said = /^consoleflow;(?:(kept|missing|left)|waiting=(\d{1,4}))$/.exec(data);
+  return said && ((said[1] as SessionSays | undefined) ?? Number(said[2]));
+}
+
 /** What a program leaves in the clipboard (OSC 52), as `vim`, `tmux` or something over SSH do. One that asks for what is
  *  in it gets no answer: it may be a password. */
 export function readClipboard(data: string): string | null {

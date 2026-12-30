@@ -1,0 +1,99 @@
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type App, closeAll, launch } from "./driver";
+import { eventually, perform, set, sleep } from "./page";
+
+/** Themes, letters and numbers, as they are chosen in the settings. */
+let app: App;
+const setting = <T>(key: string) => app.eval((key) => window.__cf.settings.getState().settings[key], key) as Promise<T>;
+const term = () => app.eval(() => { const [one] = window.__cf.terms.values(); const { theme, fontFamily, fontSize } = one.xterm.options; return { bg: theme.background as string, red: theme.red as string, cursor: theme.cursor as string, fontFamily: fontFamily as string, fontSize: fontSize as number }; });
+const section = async (name: string) => { await app.click(name, { within: ".settings nav" }); };
+const look = async (name: string) => { if (process.env.SHOTS) (await sleep(400), await app.snapshot(join(process.env.SHOTS, `${name}.png`))); };
+
+beforeAll(async () => {
+  app = await launch();
+  await app.shows(/%/);
+  await app.resize(1280, 800);
+  await set(app, "theme", "dark");
+  await perform(app, "app.settings");
+});
+afterAll(closeAll);
+
+describe("themes", () => {
+  it("one changes the terminal, and its background goes with the colours of another", async () => {
+    await section("Apariencia");
+    await app.click("Dracula", { within: ".settings" });
+    await eventually("its ground", async () => (await term()).bg === "#282a36");
+    expect(await term()).toMatchObject({ red: "#ff5555", cursor: "#bd93f9" });
+    await app.click("Solo el fondo");
+    await app.click("Amoled", { within: ".settings" });
+    await eventually("black", async () => (await term()).bg === "#000000");
+    expect((await term()).red).toBe("#ff5555");
+    await app.until("it says it", () => document.querySelector(".theme-now")?.textContent === "Fondo de Amoled con los colores de Dracula");
+    await app.click("Solo los colores");
+    await look("mezcla");
+    await app.click("Laser", { within: ".settings" });
+    await eventually("its colours", async () => (await term()).red === "#ff3355");
+    expect((await term()).bg).toBe("#000000");
+  });
+
+  it("one of the light is seen when it is chosen, and the dark one is still there", async () => {
+    await app.click("Claros");
+    await app.click("Todo");
+    await app.click("Solarized Light");
+    await eventually("the light", async () => (await setting("theme")) === "light");
+    expect((await term()).bg).toBe("#fdf6e3");
+    await app.click("Oscuro");
+    await eventually("the dark", async () => (await term()).bg === "#000000");
+    expect((await term()).red).toBe("#ff3355");
+  });
+
+  it("the glow is only of the dark", async () => {
+    await app.click(/^Brillo neón/);
+    await app.until("it is on", () => "neon" in document.documentElement.dataset);
+    await app.eval(() => document.querySelector(".accent-rows")!.scrollIntoView({ block: "center" }));
+    await look("acentos");
+    await set(app, "theme", "light");
+    await app.until("it is off", () => !("neon" in document.documentElement.dataset));
+    await set(app, "theme", "dark");
+  });
+});
+
+describe("numbers", () => {
+  const field = '.stepper input[aria-valuemax="32"]';
+  const write = async (text: string) => { await app.fill(field, text); };
+  it("go up and down, and stop at their ends", async () => {
+    await section("Terminal");
+    await app.click("Tamaño de letra: más");
+    await eventually("13", async () => (await setting("fontSize")) === 13);
+    expect((await term()).fontSize).toBe(13);
+    await app.click("Tamaño de letra: menos");
+    await eventually("12", async () => (await setting("fontSize")) === 12);
+    await set(app, "fontSize", 32);
+    await app.until("no more", () => document.querySelector<HTMLButtonElement>('[aria-label="Tamaño de letra: más"]')!.disabled);
+  });
+  it("one that does not fit says between which, and stays at the nearest", async () => {
+    await write("99");
+    await app.until("it says it", () => document.body.innerText.includes("Entre 8 y 32"));
+    expect(await setting("fontSize")).toBe(32);
+    await write("3");
+    await app.press("Enter");
+    await eventually("8", async () => (await setting("fontSize")) === 8);
+    await write("");
+    await app.eval((field) => document.querySelector<HTMLElement>(field)!.blur(), field);
+    await app.until("it was", (field) => document.querySelector<HTMLInputElement>(field)!.value === "8", field);
+    await set(app, "fontSize", 12);
+  });
+});
+
+it("a letter that comes with the app is chosen from the list and used", async () => {
+  const wide = () => app.eval(() => { const [one] = window.__cf.terms.values(); return one.xterm._core._renderService.dimensions.css.cell.width as number; });
+  const before = await wide();
+  await app.click(/^JetBrains Mono/, { within: ".settings" });
+  await look("fuentes");
+  await app.click(/^Source Code Pro/, { within: ".select-list" });
+  await eventually("it is used", async () => (await term()).fontFamily.startsWith('"Source Code Pro Variable", '));
+  expect(await app.eval(() => document.fonts.check('12px "Source Code Pro Variable"'))).toBe(true);
+  expect(await wide()).toBeGreaterThan(0);
+  expect(before).toBeGreaterThan(0);
+});

@@ -51,7 +51,7 @@ const running = (pane: Pane | undefined) => pane !== undefined && terms.get(pane
 export function agentPane(): Pane | undefined {
   const { panes } = useWorkspace.getState();
   const project = activeProject()?.id;
-  return [activePane(), ...visiblePanes().map((id) => panes[id]), ...Object.values(panes).filter((pane) => pane.projectId === project)].find((pane) => running(pane) && agentOf(pane) !== null);
+  return [activePane(), ...visiblePanes().map((id) => panes[id]), ...Object.values(panes).filter((pane) => pane.projectId === project && !pane.job)].find((pane) => running(pane) && agentOf(pane) !== null);
 }
 
 /** Typed where that program is writing, as it reads a path, and never sent. */

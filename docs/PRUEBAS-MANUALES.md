@@ -26,12 +26,19 @@ En una rama, «Abrir un PR» debe abrir la página con las dos ramas puestas. Pr
 2. Suelta un archivo con espacios y tildes en su nombre, y baja una carpeta. El panel de la copia se cierra solo al terminar.
 3. Corta la red: debe decir que se perdió la conexión y ofrecer «Reconectar».
 4. En Windows, lo mismo con el `ssh` que trae el sistema.
-5. Abre el panel derecho: debe mostrar la carpeta en que está la terminal y seguirla con `cd`. Edita un archivo, guárdalo y míralo en
+5. Con «Mantener la sesión en el servidor» y `tmux` allí: deja algo corriendo, corta la red y reconecta. Debe seguir donde estaba, y la rueda subir por lo anterior.
+6. Abre el panel derecho: debe mostrar la carpeta en que está la terminal y seguirla con `cd`. Edita un archivo, guárdalo y míralo en
    el servidor. En un repositorio, prepara y confirma desde «Cambios». En Windows hace falta entrar con clave.
 
 ## En la terminal
 
 `ssh`, `tmux`, `fish`, `nvim`, `less`, y un editor con ratón. Con tildes, emoji, y al cambiar el tamaño.
+
+Con un comando a medias, ⇧ + flechas, ⌥⇧ + flechas y ⌥↑/⌥↓ en zsh y Bash: selecciona o se mueve, sin parpadeo ni letras raras.
+
+Selecciona con el ratón parte de un comando y pulsa `⌫`; repítelo en el mensaje de Claude Code, Codex y Antigravity, en una y en varias líneas y
+con una imagen en medio. Debe irse justo lo seleccionado.
+En los mismos sitios, un clic en medio debe llevar el cursor ahí, y dos clics seguir seleccionando la palabra.
 
 Al escribir un comando: sugerencia en gris (`→`), opciones con `Tab` tras `git checkout `, colores, y la corrección tras `gti status`. En zsh, Bash,
 fish y PowerShell, con tu configuración de siempre.
@@ -61,7 +68,7 @@ preguntar si quieres abrirla; en Windows se ve la barra del instalador y nada m�
 Instala el paquete, abre, escribe un comando, divide, cierra, vuelve a abrir. En Windows con PowerShell 7, Windows
 PowerShell 5.1, cmd, Git Bash y WSL.
 
-1. Ajustes → Prompt: recorre los nueve estilos. En PowerShell y Git Bash cambia en la línea siguiente; en cmd no hay prompt propio.
+1. Ajustes → Prompt: recorre los doce estilos. En PowerShell y Git Bash cambia en la línea siguiente; en cmd no hay prompt propio.
 2. En un equipo sin Git, acepta la descarga y comprueba que la rama aparece en el prompt y en la cabecera.
 3. «Archivos» → abre un archivo con fines de línea de Windows, cámbialo y guárdalo: `git diff` muestra solo tu cambio.
 
@@ -73,6 +80,59 @@ a su lugar al salir.
 ## Con lector de pantalla
 
 Ajustes → Terminal → «Lector de pantalla». VoiceOver: recorre la barra lateral, abre una solicitud, responde.
+
+## Conversaciones anteriores
+
+Retoma una de Claude Code, una de Codex y una de Antigravity desde la paleta: cada una debe abrir la conversación elegida, no la última.
+
+## Prompts guardados
+
+Guarda uno con un hueco y úsalo en Claude Code, en Codex y en Antigravity. Debe quedar escrito en su mensaje, entero y sin enviarse,
+también si tiene varias líneas.
+
+## Programados
+
+1. Programa Claude Code, Codex y Antigravity con una tarea corta para dentro de dos minutos, y cierra la ventana. Deben terminar y avisar; una que
+   pida permiso debe esperarte.
+2. Programa un comando cada minuto en un servidor tuyo, con y sin tmux. Sin clave debe fallar enseguida.
+3. Pon uno para dentro de cinco minutos y duerme el equipo diez. Al volver debe decir que no se ejecutó, o ejecutarlo si lo elegiste.
+4. En Windows, un comando que falle con PowerShell y con `cmd`: debe decir su código.
+
+## Tu mensaje a la vista
+
+1. Con Claude Code, Codex y Antigravity, pide algo de respuesta larga: tu mensaje debe quedar arriba, una sola vez, y un clic lleva a él.
+   Con varios mensajes, al subir debe cambiar por el que corresponde.
+
+## Efectos al escribir
+
+Con «Fuego», escribe deprisa en Claude Code, en Codex y en Antigravity: debe salir de la letra recién escrita y no retrasarla.
+
+## Secretos
+
+1. Guarda uno inventado y búscalo en Acceso a Llaveros: debe estar ahí, y otro programa debe necesitar tu contraseña para leerlo.
+2. En Claude Code, Codex y Antigravity, pulsa «Usar» y pídeles un comando que lo necesite. Debe salir la solicitud sobre su terminal, y en
+   la conversación nunca el valor. Codex, si trabaja sin red, tiene que pedir permiso para salir de su aislamiento.
+3. Actualiza la aplicación y usa uno: macOS puede pedir la contraseña del llavero una vez, y con «Permitir siempre» no más.
+4. En Windows instalado y en Linux, `cf-run --list` en PowerShell, `cmd` y Git Bash, y un comando con su valor.
+
+## Dictado (macOS)
+
+Las pruebas automáticas ponen un programa en lugar del que escucha: el reconocimiento real solo se comprueba hablando.
+
+- La primera vez, macOS pide dos permisos: reconocimiento de voz y micrófono. Niega uno: debe decir cuál falta y abrir su página.
+- Con el Dictado de macOS apagado (Ajustes del Sistema → Teclado), debe mostrar «Antes de dictar», llevarte ahí y marcarlo al
+  activarlo, sin volver a abrir nada.
+- Dicta tres frases con pausas en una terminal, en un agente y en el editor. No debe faltar ni repetirse ninguna, ni ejecutarse nada.
+- Mantén `⌘⇧U` mientras hablas y suéltalo: lo último dicho también queda escrito.
+- Cambia de micrófono mientras escucha. Desconecta el elegido y vuelve a dictar: debe usar el del sistema y avisar.
+- Hazlo también con la aplicación instalada, que lleva otra firma: si solo llega silencio, falta su permiso (`entitlements.plist`).
+
+## Colores y fuentes
+
+En Ajustes → Animaciones elige otro diseño de cada uno: arrastra una imagen real, cambia el tamaño de un panel y deja terminar un agente.
+
+En Ajustes → Apariencia prueba un tema Amoled en una pantalla OLED y el brillo neón con varias terminales. En Windows y en Linux abre la
+lista de fuentes: deben salir las incluidas y las del equipo, cada una con su letra.
 
 ## Cuentas
 

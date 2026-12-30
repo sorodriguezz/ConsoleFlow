@@ -5,7 +5,8 @@ import { readArgs } from "../lib/remote";
 import { hasAgents } from "../state/installed";
 import { connectAgain, download, editRemote, savedOf } from "../state/remotes";
 import { useSettings } from "../state/settings";
-import { defaultProfile, focusPane, openDialog, type Pane, profiles, toast, useWorkspace } from "../state/workspace";
+import { copied, defaultProfile, focusPane, openDialog, type Pane, profiles, useWorkspace } from "../state/workspace";
+import { terms } from "../term/term";
 import { attachPaths } from "./files";
 import type { Entry } from "./Menu";
 
@@ -30,7 +31,7 @@ export function remoteEntries(pane: Pane): Entry[] {
   const { remote } = pane;
   if (!remote) return [];
   const saved = savedOf(pane);
-  const copyAddress = { label: t("Copiar la dirección", "Copy address"), run: () => void navigator.clipboard.writeText(remote.at).then(() => toast(t("Copiado.", "Copied."))) };
+  const copyAddress = { label: t("Copiar la dirección", "Copy address"), run: () => void navigator.clipboard.writeText(remote.at).then(() => copied()) };
   if (remote.copy) return [copyAddress];
   return [
     { label: t("Ver sus archivos", "See its files"), run: () => (useSettings.getState().set("inspector", true), focusPane(pane.id), useWorkspace.setState({ inspectorTab: "files" })) },
@@ -40,8 +41,18 @@ export function remoteEntries(pane: Pane): Entry[] {
     { label: t("Otra sesión en una pestaña", "Another session in a tab"), run: () => void connectAgain(pane, "tab") },
     { label: t("Otra sesión a la derecha", "Another session to the right"), run: () => void connectAgain(pane, "row") },
     { label: t("Otra sesión debajo", "Another session below"), run: () => void connectAgain(pane, "column") },
+    { label: t("Sesiones del servidor…", "Sessions on the server…"), disabled: terms.get(pane.id)?.snapshot().phase !== "running", run: () => openDialog({ type: "sessions", pane: pane.id }) },
     "-",
     saved ? { label: t("Editar la conexión…", "Edit the connection…"), run: () => editRemote(saved) } : { label: t("Guardar la conexión…", "Save the connection…"), run: () => editRemote(readArgs(pane.profile.args) ?? {}, pane.id) },
     copyAddress,
   ];
+}
+
+/** Where another terminal still fits beside the one in front: to its right, below, or nowhere (a tab). */
+export function roomBeside(): "row" | "column" | null {
+  const box = document.querySelector(".pane.focused")?.getBoundingClientRect();
+  if (!box) return "row";
+  // The ones of its row make room too (`keepEven`).
+  const row = [...document.querySelectorAll(".pane")].map((one) => one.getBoundingClientRect()).filter((one) => one.top === box.top && one.height === box.height).length;
+  return (box.width * row) / (row + 1) >= 460 ? "row" : box.height >= 440 ? "column" : null;
 }

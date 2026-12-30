@@ -1,5 +1,5 @@
 import { Minus, Plus } from "lucide-react";
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import type { Attachment } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
@@ -41,11 +41,17 @@ export function Picture({ a }: { a: Attachment }) {
   if (typeof data === "string") return <p className="problem">{data}</p>;
   if (again === "no") return <p className="problem">{t("Este sistema no sabe mostrar este formato de imagen.", "This system cannot show this image format.")}</p>;
   const type = again ? "image/png" : a.kind === "svg" ? "image/svg+xml" : (a.mime ?? "image/png");
-  return <Canvas data={again ?? data} type={type} name={a.name} width={a.width} onFail={() => (again ? setAgain("no") : void ipc.attachThumbnail(a.id, 1600).then(setAgain, () => setAgain("no")))} />;
+  return <Canvas data={again ?? data} type={type} name={a.name} size={a.width && a.height ? [a.width, a.height] : null} onFail={() => (again ? setAgain("no") : void ipc.attachThumbnail(a.id, 1600).then(setAgain, () => setAgain("no")))} />;
 }
-export function Canvas({ data, type, name, width, onFail }: { data: ArrayBuffer | string | null; type: string; name: string; width: number | null; onFail?: () => void }) {
+/** Without a size of its own, a drawing is at least this wide. */
+const DRAWING = 640;
+/** Whole, and as large as it is. Its place is worked out from its size and not from what it takes up: with a bar that comes
+ *  and goes, one would follow the other, and the window would not stay still. */
+export function Canvas({ data, type, name, size, onFail }: { data: ArrayBuffer | string | null; type: string; name: string; size: [number, number] | null; onFail?: () => void }) {
   const [url, setUrl] = useState("");
   const [zoom, setZoom] = useState(1);
+  const [real, setReal] = useState(size);
+  const [wide, high] = real ?? size ?? [DRAWING, DRAWING * 0.75];
   useEffect(() => {
     if (data === null) return;
     const made = URL.createObjectURL(new Blob([data], { type }));
@@ -57,7 +63,23 @@ export function Canvas({ data, type, name, width, onFail }: { data: ArrayBuffer 
       <div className="row">
         <Zoom value={zoom} onChange={setZoom} />
       </div>
-      <div className="canvas">{url && <img src={url} alt={name} onError={onFail} style={{ width: `${zoom * 100}%`, maxWidth: zoom === 1 ? (width ?? undefined) : "none" }} />}</div>
+      <div className="sized" style={{ "--wide": wide, "--high": high, "--zoom": zoom } as CSSProperties}>
+        <div className="canvas" data-fit={zoom === 1 || undefined}>
+          {url && (
+            <img
+              src={url}
+              alt={name}
+              onError={onFail}
+              onLoad={({ currentTarget: { naturalWidth: w, naturalHeight: h } }) => {
+                if (!w || !h) return;
+                // A photo may be lying on its side, and a preview is smaller than what it is of.
+                const width = Math.max(w, size ? (w > h === size[0] > size[1] ? size[0] : size[1]) : DRAWING);
+                setReal([width, (width * h) / w]);
+              }}
+            />
+          )}
+        </div>
+      </div>
     </>
   );
 }

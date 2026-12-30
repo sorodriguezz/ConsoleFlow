@@ -104,7 +104,11 @@ describe("two projects", () => {
     await app.shows(/%/);
     const blog = await enter("blog");
     await app.eval(() => { const button = [...document.querySelectorAll<HTMLElement>(".sidebar .project")].find((one) => one.textContent?.includes("tienda"))!; const box = button.getBoundingClientRect(); button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.x + 5, clientY: box.y + 5 })); });
-    await app.click("Turquesa", { within: '[role="menu"]' });
+    await app.click("Color", { within: '[role="menu"]' });
+    // One under the other, and all inside the window.
+    expect(await app.eval(() => { const box = document.querySelector<HTMLElement>('[role="menu"][aria-label="Color"]')!; const all = [...box.querySelectorAll("button")].map((one) => one.getBoundingClientRect()); const own = box.getBoundingClientRect(); return { below: all.every((one, at) => at === 0 || one.top >= all[at - 1].bottom), wide: box.scrollWidth > box.clientWidth, inside: own.top >= 0 && own.bottom <= innerHeight && own.right <= innerWidth }; })).toEqual({ below: true, wide: false, inside: true });
+    if (process.env.SHOTS) (await sleep(300), await app.snapshot(join(process.env.SHOTS, "menu-color.png")));
+    await app.click("Turquesa", { within: '[role="menu"][aria-label="Color"]' });
     await run(app, `echo una-vez >> '${join(work, "veces")}'`);
     const accent = () => app.eval(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
     const general = await accent();

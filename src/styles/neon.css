@@ -1,0 +1,14 @@
+/* The light of what wears the accent, only in the dark (`paint()` says when). It is on what is chosen, on or in front: with
+   everything lit, nothing would be. A blur is paid for each time it is drawn, so none of these is on what moves. */
+:root[data-neon] {
+  --halo: 0 0 calc(3px + 7px * var(--neon)) color-mix(in srgb, var(--accent) calc(30% + 50% * var(--neon)), transparent), 0 0 calc(8px + 22px * var(--neon)) color-mix(in srgb, var(--accent) calc(8% + 34% * var(--neon)), transparent);
+  --light: drop-shadow(0 0 calc(1px + 4px * var(--neon)) color-mix(in srgb, var(--accent) calc(35% + 60% * var(--neon)), transparent));
+  --chosen: color-mix(in srgb, var(--accent) 24%, var(--panel));
+}
+[data-neon] :is(.button.main:not(:disabled), .badge, .switch input:checked, .news, .prompt-shown b) { box-shadow: var(--halo); }
+[data-neon] :is(.gallery, .cards, .account-picker) button[aria-checked="true"], [data-neon] .select[aria-expanded="true"] { box-shadow: var(--halo); }
+/* Inwards: outside it would only be seen over its neighbours. */
+[data-neon] .split .pane.focused::before { box-shadow: inset 0 0 calc(6px + 14px * var(--neon)) color-mix(in srgb, var(--accent) calc(16% + 34% * var(--neon)), transparent); }
+[data-neon] .mark-ground { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) calc(25% + 45% * var(--neon)), transparent), 0 0 calc(4px + 10px * var(--neon)) color-mix(in srgb, var(--accent) calc(10% + 30% * var(--neon)), transparent); }
+[data-neon] :is(.icon[aria-pressed="true"], .settings nav button[aria-current], .tab.active .who.shell, .sidebar > header .new-agent, .session.active:not(.agent) .who, .chooser li[aria-selected="true"]) > svg { filter: var(--light); }
+[data-neon] :is(.link, .ports) { text-shadow: 0 0 calc(3px + 7px * var(--neon)) color-mix(in srgb, var(--accent) calc(30% + 50% * var(--neon)), transparent); }

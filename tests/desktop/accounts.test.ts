@@ -17,7 +17,7 @@ const add = async (name: string) => {
   await app.fill('[role="dialog"] input:not([type=checkbox])', name);
   await app.click("Iniciar sesión", { within: '[role="dialog"]' });
 };
-const ring = () => app.eval(() => document.querySelector<HTMLElement>(".plan-ring")!.click());
+const ring = () => app.eval(() => document.querySelector<HTMLElement>(".plan-left")!.click());
 const picture = async (name: string) => { if (process.env.SHOTS) { await sleep(400); await app.snapshot(join(process.env.SHOTS, `${name}.png`)); } };
 let app: App;
 
@@ -66,7 +66,7 @@ it("its ring opens the accounts, and the chosen one is for what is opened next",
   await app.until("it closed", () => document.querySelector(".accounts") === null);
   const [{ id }] = (await kept()).accounts;
   expect((await kept()).accountNow).toEqual({ claude: id });
-  expect(await app.eval(() => document.querySelector(".plan-ring")!.getAttribute("aria-label"))).toMatch(/^Claude Code · Personal, Semana: queda 77 %/);
+  expect(await app.eval(() => document.querySelector(".plan-left")!.getAttribute("aria-label"))).toMatch(/^Claude Code · Personal, Semana: queda 77 %/);
   // The terminal that was open goes on with the one it had; a new one, where the agent is typed, has this one.
   await run(app, "echo cuenta=$CLAUDE_CONFIG_DIR.");
   await app.shows(`cuenta=${own}.`);

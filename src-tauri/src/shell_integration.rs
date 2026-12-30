@@ -14,7 +14,7 @@
 //!
 //! | sequence                         | when                                                       |
 //! |----------------------------------|------------------------------------------------------------|
-//! | `133;A`                          | right before every prompt is drawn                         |
+//! | `133;A`                          | right before every prompt is drawn. zsh and bash add `;keys=`: how they edit, and which modified arrows nobody uses |
 //! | `133;B`                          | the end of the prompt, as its last part: typing starts     |
 //! | `633;E;<base64 of UTF-8 line>`   | optional, right before `C`: the command line about to run   |
 //! | `133;C`                          | the command's output starts                                |
@@ -417,7 +417,16 @@ mod tests {
                 .skip(1)
                 .filter_map(|chunk| chunk.split('\x07').next())
                 .filter(|m| m.starts_with("133;") || m.starts_with("7;") || m.starts_with("633;"))
+                // What it says of its keys is looked at apart.
+                .map(|m| if m.starts_with("133;A;") { "133;A" } else { m })
                 .collect();
+            assert!(
+                !shell.contains("sh")
+                    || shell.contains("fish")
+                    || out.contains("133;A;keys=emacs")
+                    || out.contains("133;A;keys=vi"),
+                "{shell}: nothing of its keys"
+            );
             // Where typing starts is said inside the prompt, as many times as it is drawn.
             let typed = marks.iter().position(|m| *m == "133;B").expect("no mark at the end of the prompt");
             assert!(marks[..typed].contains(&"133;A"), "{shell}: B before A: {marks:?}");
@@ -534,7 +543,7 @@ mod tests {
             if !Path::new(shell).is_file() {
                 continue;
             }
-            for style in ["plain", "pills", "ribbon"] {
+            for style in ["plain", "pills", "ribbon", "badge", "dots"] {
                 prompt::write(&tmp, &prompt::tests::sample(style), false, None).unwrap();
                 let mut launch = rewrite(shell, &[], &tmp, None, home.to_str()).unwrap();
                 launch.env.push((PROMPT_VAR.into(), slashed(&tmp.join(file))));
@@ -543,7 +552,8 @@ mod tests {
                 let seen = plain_text(&out);
                 assert!(seen.contains("…/two/a$(touch ran)`touch ran`%n"), "{shell} {style}: {seen}");
                 assert!(seen.contains("x$(touch${IFS}ran)%m"), "{shell} {style}: {seen}");
-                assert!(seen.contains("✕ 3"), "{shell} {style}: {seen}");
+                // Of two colours, each with its room.
+                assert!(seen.contains(if style == "badge" { "✕  3" } else { "✕ 3" }), "{shell} {style}: {seen}");
                 assert!(!deep.join("ran").exists(), "{shell} {style} ran what a name said");
             }
         }

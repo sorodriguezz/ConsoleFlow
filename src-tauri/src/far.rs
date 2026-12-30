@@ -364,16 +364,21 @@ pub struct Seen {
 }
 
 /// The shell of the terminal is the other child of who attends this connection, the one with a screen. Where there is
-/// no `/proc`, `ps` and `lsof` say the same.
-const LOOK: &str = "c=; w=$1; \
+/// no `/proc`, `ps` and `lsof` say the same. When what is on that screen is `tmux`, it knows where it is inside.
+const LOOK: &str = "c=; y=; w=$1; \
     if [ -z \"$w\" ]; then \
       if [ -r /proc/self/status ]; then \
         for p in $(grep -l \"^PPid:[[:space:]]*$PPID\\$\" /proc/[0-9]*/status 2>/dev/null); do \
-          p=${p%/status}; case $(readlink \"$p/fd/0\" 2>/dev/null) in /dev/pts/*|/dev/tty*) c=$(readlink \"$p/cwd\" 2>/dev/null); break ;; esac; \
+          p=${p%/status}; case $(readlink \"$p/fd/0\" 2>/dev/null) in /dev/pts/*|/dev/tty*) y=$(readlink \"$p/fd/0\"); c=$(readlink \"$p/cwd\" 2>/dev/null); break ;; esac; \
         done; \
       else \
         p=$(ps -A -o pid=,ppid=,tty= 2>/dev/null | while read -r a b t; do case $b/$t in ($PPID/\\?*|$PPID/-) ;; ($PPID/*) echo \"$a\"; break ;; esac; done); \
+        [ -n \"$p\" ] && y=/dev/$(ps -o tty= -p \"$p\" | tr -d \" \"); \
         [ -n \"$p\" ] && c=$(lsof -a -d cwd -p \"$p\" -Fn 2>/dev/null | sed -n \"s/^n//p\"); \
+      fi; \
+      if [ -n \"$y\" ] && PATH=$PATH:/usr/local/bin:/opt/homebrew/bin && command -v tmux >/dev/null; then \
+        m=$(tmux -u list-clients -F \"#{client_tty} #{pane_current_path}\" 2>/dev/null | while read -r a b; do if [ \"$a\" = \"$y\" ]; then printf %s \"$b\"; break; fi; done); \
+        [ -n \"$m\" ] && c=$m; \
       fi; \
     fi; \
     if [ -n \"$w\" ]; then cd -- \"$w\" 2>/dev/null || exit 41; \
@@ -407,6 +412,47 @@ fn look_with(script: &str, name: &str, dir: Option<&str>, last: Option<&str>) ->
         (info, files)
     });
     Ok(Seen { home, dir, followed: followed == "y", git })
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The sessions that stay there
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    pub name: String,
+    pub attached: u32,
+    pub idle: i64,
+    pub doing: String,
+    pub dir: String,
+}
+
+/// Its clock may not be the one here: it says what time it is there too.
+const SESSIONS: &str = "PATH=$PATH:/usr/local/bin:/opt/homebrew/bin; command -v tmux >/dev/null || exit 40; \
+    if [ -n \"$1\" ]; then tmux kill-session -t \"=$1\" 2>/dev/null || exit 41; fi; date +%s; \
+    tmux -u list-sessions -F \"#{session_attached} #{session_activity} #{session_name}=|=#{pane_current_command}=|=#{pane_current_path}\" 2>/dev/null; exit 0";
+
+/// The sessions of its `tmux`, whoever made them. `end` is one to finish first, with what runs in it.
+pub fn sessions(name: &str, end: Option<&str>) -> Result<Vec<Session>, String> {
+    let answer = ask(name, SESSIONS, &[end.unwrap_or("")], None, PATIENCE)?;
+    match answer.status {
+        0 => Ok(read_sessions(&String::from_utf8_lossy(&answer.out))),
+        40 => Err("NO_TMUX".into()),
+        other => Err(code(other).map_or(format!("sh: {other}"), str::to_string)),
+    }
+}
+fn read_sessions(text: &str) -> Vec<Session> {
+    let mut lines = text.lines();
+    let now: i64 = lines.next().and_then(|line| line.trim().parse().ok()).unwrap_or_default();
+    lines
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, ' ');
+            let (attached, at, rest) = (parts.next()?.parse().ok()?, parts.next()?.parse::<i64>().ok()?, parts.next()?);
+            let mut parts = rest.splitn(3, "=|=").map(str::to_string);
+            let (name, doing, dir) = (parts.next()?, parts.next()?, parts.next()?);
+            Some(Session { name, attached, idle: (now - at).max(0) * 1000, doing, dir })
+        })
+        .collect()
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -870,13 +916,23 @@ mod tests {
         put("71", std::process::id(), "pipe:[88]");
         let script = LOOK
             .replace("/proc", "$q")
-            .replace("c=; w=$1;", &format!("c=; w=$1; q={};", quoted(&proc.to_string_lossy())));
+            .replace("c=; y=; w=$1;", &format!("c=; y=; w=$1; q={};", quoted(&proc.to_string_lossy())));
         assert!(!look_with(&script, &far.1.name, None, None).unwrap().followed);
         put("72", std::process::id(), "/dev/pts/3");
         std::fs::remove_dir_all(proc.join("71")).unwrap();
         let seen = look_with(&script, &far.1.name, None, Some("/")).unwrap();
         std::fs::remove_dir_all(proc).unwrap();
         assert_eq!((seen.dir, seen.followed), (far.1.dir.clone(), true));
+    }
+
+    #[test]
+    fn the_sessions_of_a_server() {
+        let all =
+            read_sessions("1000\n1 990 cf-1a2b=|=node=|=/srv/mi tienda\n0 400 mi trabajo=|=zsh=|=/home/ana\nruido\n");
+        let seen: Vec<_> =
+            all.iter().map(|one| (one.name.as_str(), one.attached, one.idle, one.dir.as_str())).collect();
+        assert_eq!(seen, [("cf-1a2b", 1, 10_000, "/srv/mi tienda"), ("mi trabajo", 0, 600_000, "/home/ana")]);
+        assert!(read_sessions("1000\n").is_empty());
     }
 
     #[test]

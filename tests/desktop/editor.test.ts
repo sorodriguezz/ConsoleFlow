@@ -236,7 +236,8 @@ it("a picture opens like any other file, at the right of the terminals, and foll
   await app.until("its row", () => document.querySelector('.tree [title="docs/img/uno.png"]') !== null);
   await app.click(/^uno\.png/, { within: '.tree .entry:has([title="docs/img/uno.png"])' });
   await app.until("the picture", () => (document.querySelector<HTMLImageElement>(".editor .canvas img")?.naturalWidth ?? 0) === 40);
-  expect(await dialog()).toBeNull();
+  // The palette of the one before may still be going away.
+  await eventually("no window", async () => (await dialog()) === null);
   expect(await names()).toContain("uno.png");
   expect(await app.eval(() => document.querySelector(".editor-where")!.textContent)).toContain("40×20");
   // Under them where there is no room for both.

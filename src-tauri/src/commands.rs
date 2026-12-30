@@ -22,7 +22,9 @@ use crate::db::{Db, HistoryEntry, Project, Snippet, Suggestion};
 use crate::ledger::{self, UsageRow};
 use crate::net::Failure;
 use crate::term::{self, Terminals};
-use crate::{accounts, far, files, git, git_tool, lang, plans, prompt, secret_scan, shell_integration, shells};
+use crate::{
+    accounts, far, files, git, git_tool, lang, plans, prompt, secret_scan, secrets, shell_integration, shells, talks,
+};
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -223,10 +225,19 @@ pub struct Opened {
     pub hooked: bool,
 }
 
+fn says_spanish(db: &Db) -> bool {
+    match db.setting("language").as_ref().and_then(|v| v.as_str()) {
+        Some("es") => true,
+        Some("auto") => sys_locale::get_locale().is_some_and(|l| l.to_lowercase().starts_with("es")),
+        _ => false,
+    }
+}
+
 #[tauri::command]
 pub async fn term_open(
     terminals: State<'_, Arc<Terminals>>,
     hooks: State<'_, Arc<Hooks>>,
+    secrets: State<'_, Arc<secrets::Secrets>>,
     db: State<'_, Db>,
     spec: OpenTerminal,
     output: Channel<InvokeResponseBody>,
@@ -279,6 +290,21 @@ pub async fn term_open(
                 let (hooks, token) = (hooks.inner().clone(), watch.token);
                 on_end = Some(Box::new(move || hooks.forget(&token)));
             }
+        }
+    }
+    // On another computer there is no `cf-run`, and the value would have to travel there.
+    if !spec.remote {
+        let spanish = says_spanish(&db);
+        let path = launch.env.iter().rev().find(|(name, _)| name.eq_ignore_ascii_case("path")).map(|(_, v)| v.clone());
+        if let Some((env, token)) = secrets.watch(&spec.project_id, &spec.id, spanish, path) {
+            launch.env.extend(env);
+            let (secrets, before) = (secrets.inner().clone(), on_end.take());
+            on_end = Some(Box::new(move || {
+                secrets.forget(&token);
+                if let Some(before) = before {
+                    before();
+                }
+            }));
         }
     }
     let terminals = terminals.inner().clone();
@@ -452,8 +478,8 @@ pub async fn screens_save(
 }
 
 #[tauri::command]
-pub async fn screens_read(db: State<'_, Db>) -> Result<Vec<(String, String, i64)>> {
-    db.screens()
+pub async fn screens_read(db: State<'_, Db>, panes: Vec<String>) -> Result<Vec<(String, String, i64)>> {
+    db.screens(&panes)
 }
 
 #[tauri::command]
@@ -812,6 +838,34 @@ pub async fn notices(attention: State<'_, Arc<Attention>>) -> Result<Vec<Notice>
 }
 
 #[tauri::command]
+pub async fn secrets_list(db: State<'_, Db>) -> Result<Vec<secrets::Secret>> {
+    Ok(secrets::list(&db))
+}
+
+/// The value goes in and never comes back: there is no call that gives it.
+#[tauri::command]
+pub async fn secret_save(
+    app: AppHandle,
+    was: Option<String>,
+    name: String,
+    note: String,
+    value: Option<String>,
+) -> Result<()> {
+    let value = value.map(zeroize::Zeroizing::new);
+    away(move || secrets::save(&app.state::<Db>(), was.as_deref(), &name, &note, value)).await
+}
+
+#[tauri::command]
+pub async fn secret_remove(app: AppHandle, name: String) -> Result<()> {
+    away(move || secrets::remove(&app.state::<Db>(), &name)).await
+}
+
+#[tauri::command]
+pub async fn secret_forget(app: AppHandle, key: String) -> Result<()> {
+    away(move || secrets::forget(&app.state::<Db>(), &key)).await
+}
+
+#[tauri::command]
 pub async fn notice_answer(
     attention: State<'_, Arc<Attention>>,
     id: String,
@@ -894,6 +948,24 @@ pub async fn far_look(
         let program = crate::ssh::look(path).program.ok_or("NO_SSH")?;
         far::open(&name, &pane, program.into(), args)?;
         far::look(&name, dir.as_deref(), last.as_deref())
+    })
+    .await
+}
+
+/// The sessions of the `tmux` of a server, after ending one if it is said.
+#[tauri::command]
+pub async fn far_sessions(
+    pane: String,
+    name: String,
+    args: Vec<String>,
+    end: Option<String>,
+) -> Result<Vec<far::Session>> {
+    let path = agents::login_path().await;
+    away(move || {
+        far::reach(path);
+        let program = crate::ssh::look(path).program.ok_or("NO_SSH")?;
+        far::open(&name, &pane, program.into(), args)?;
+        far::sessions(&name, end.as_deref())
     })
     .await
 }
@@ -985,6 +1057,18 @@ pub async fn plans_read(app: AppHandle, ids: Option<Vec<String>>) -> Result<Vec<
 async fn program_of(app: &AppHandle, agent: &str) -> Option<PathBuf> {
     let (chosen, _) = own_agents(&app.state::<Db>());
     agents::find(agents::KNOWN.iter().find(|one| one.id == agent)?, &chosen).await
+}
+
+/// The conversations that those agents had here, of every account, the last ones first.
+#[tauri::command]
+pub async fn agent_talks(app: AppHandle, agents: Vec<String>) -> Result<Vec<talks::Talk>> {
+    away(move || {
+        let mut homes = accounts::homes(&app.state::<Db>());
+        homes.push(("agy", String::new(), accounts::antigravity()));
+        homes.retain(|(agent, ..)| agents.iter().any(|one| one == agent));
+        Ok(talks::read(&homes))
+    })
+    .await
 }
 
 /// A new account: its agent opens the browser to sign in, and this answers when it is done. False when it was given up.

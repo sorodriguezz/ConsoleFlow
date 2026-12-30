@@ -1,8 +1,9 @@
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
-import { type ButtonHTMLAttributes, type CSSProperties, type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Minus, Plus, X } from "lucide-react";
+import { type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type Ref, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { t } from "../lib/i18n";
+import { lang, t } from "../lib/i18n";
 import { leaving, moves, useMark } from "../lib/motion";
+import { type ArrowLook, typingShades, useSettings } from "../state/settings";
 import type { Progress } from "../term/osc";
 
 /** An icon that does something. Its name is said to whoever cannot see it, and shown on hover. */
@@ -31,16 +32,18 @@ export const Mark = ({ group }: { group: string }) => <i ref={useMark(group)} cl
 export function Segmented<T extends string>({ label, value, options, onChange, columns, className = "segmented" }: { label: string; value: T; options: Option<T>[]; onChange: (value: T) => void; columns?: number; className?: string }) {
   const group = useId();
   const plain = className === "segmented";
+  // The chosen one may be in another group: this one is still reached with the keys.
+  const none = !options.some((one) => one.value === value);
   return (
     <div className={className} role="radiogroup" aria-label={label}>
-      {options.map((one) => (
+      {options.map((one, i) => (
         <button
           key={one.value}
           type="button"
           role="radio"
           aria-checked={one.value === value}
           aria-label={one.body ? one.text : undefined}
-          tabIndex={one.value === value ? 0 : -1}
+          tabIndex={one.value === value || (none && i === 0) ? 0 : -1}
           title={one.title}
           onClick={() => onChange(one.value)}
           onKeyDown={(e) => {
@@ -105,6 +108,71 @@ export function Field({ label, note, children }: { label: string; note?: ReactNo
       </label>
       {children(id)}
     </div>
+  );
+}
+
+/** Less, the number, more. It can be written too: what does not fit says between which, and stays at the nearest. */
+export function Stepper({ label, note, value, onChange, min, max, step = 1, unit, disabled, children }: { label: string; note?: ReactNode; value: number; onChange: (value: number) => void; min: number; max: number; step?: number; unit?: string; disabled?: boolean; /** Beside it. */ children?: ReactNode }) {
+  const tidy = (value: number) => Math.round(value * 100) / 100;
+  const now = tidy(value);
+  // Only while it is being written. Half a number is another number: with "20000" on its way, "200" would already cut what
+  // the terminals remember.
+  const [text, setText] = useState<string | null>(null);
+  const read = text === null ? now : text.trim() === "" ? Number.NaN : Number(text.replace(",", "."));
+  const wrong = !(read >= min && read <= max);
+  const take = (value: number) => {
+    setText(null);
+    if (!Number.isNaN(value)) onChange(tidy(Math.min(max, Math.max(min, value))));
+  };
+  const latest = useRef({ text, read, take });
+  latest.current = { text, read, take };
+  useEffect(() => () => void (latest.current.text !== null && latest.current.take(latest.current.read)), []);
+  // From one whole step to the next: from 12 340 by a thousand it is 13 000.
+  const go = (by: 1 | -1) => {
+    const from = Number.isNaN(read) ? now : read;
+    const steps = tidy(from / step);
+    take((by > 0 ? Math.floor(steps) + 1 : Math.ceil(steps) - 1) * step);
+  };
+  const range = t(`Entre ${min.toLocaleString(lang())} y ${max.toLocaleString(lang())}`, `Between ${min.toLocaleString(lang())} and ${max.toLocaleString(lang())}`);
+  const shown = text ?? String(now);
+  return (
+    <Field label={label} note={text !== null && wrong ? <em className="problem">{range}</em> : note}>
+      {(id) => {
+        const box = (
+        <span className={`stepper ${text !== null && wrong ? "wrong" : ""}`} title={range} style={{ "--long": Math.max(2, shown.length) } as CSSProperties}>
+          <button type="button" tabIndex={-1} aria-label={t(`${label}: menos`, `${label}: less`)} disabled={disabled || now <= min} onClick={() => go(-1)}>
+            <Minus size={13} />
+          </button>
+          <span>
+            <input
+              id={id}
+              inputMode="decimal"
+              role="spinbutton"
+              aria-valuemin={min}
+              aria-valuemax={max}
+              aria-valuenow={now}
+              aria-invalid={text !== null && wrong}
+              disabled={disabled}
+              value={shown}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setText(e.target.value.replace(/[^\d.,]/g, ""))}
+              onKeyDown={(e) => {
+                const by = { ArrowUp: 1, ArrowDown: -1 }[e.key] as 1 | -1 | undefined;
+                if (by) (e.preventDefault(), go(by));
+                else if (e.key === "Enter") take(read);
+              }}
+              onBlur={() => text !== null && take(read)}
+            />
+            {unit && <small>{unit}</small>}
+          </span>
+          <button type="button" tabIndex={-1} aria-label={t(`${label}: más`, `${label}: more`)} disabled={disabled || now >= max} onClick={() => go(1)}>
+            <Plus size={13} />
+          </button>
+        </span>
+        );
+        return children ? <span className="beside">{box}{children}</span> : box;
+      }}
+    </Field>
   );
 }
 
@@ -174,6 +242,47 @@ export function Modal({ title, onClose, children, className = "", footer, bare }
   );
 }
 
+/** What is drawn of the line: at rest, pointed at, and from where it was taken. */
+export function DividerLine({ press }: { press: { at: number | string; n: number; on: boolean } | null }) {
+  return (
+    <>
+      <i className="glow" />
+      {press && (
+        <span key={`${press.n}${press.on}`} className={`lit ${press.on ? "" : "out"}`} aria-hidden="true" style={{ "--from": typeof press.at === "number" ? `${press.at}px` : press.at, "--many": typingShades().many.join() } as CSSProperties}>
+          <i className="halo" />
+          <i className="core" />
+          {press.on && <i className="pulse back" />}
+          {press.on && <i className="pulse forth" />}
+        </span>
+      )}
+      <i className="grip" />
+    </>
+  );
+}
+/** One way or the other; the others are this one turned. */
+const DRAWN: Record<Exclude<ArrowLook, "none">, [left: string[], right: string[]]> = {
+  arrow: [["m15 18-6-6 6-6"], ["m9 18 6-6-6-6"]],
+  pill: [["m15 18-6-6 6-6"], ["m9 18 6-6-6-6"]],
+  circles: [["m15 18-6-6 6-6"], ["m9 18 6-6-6-6"]],
+  double: [["m21 18-6-6 6-6", "m14 18-6-6 6-6", "m7 18-6-6 6-6"], ["m3 18 6-6-6-6", "m10 18 6-6-6-6", "m17 18 6-6-6-6"]],
+  solid: [["M17 5v14L6 12z"], ["M7 5v14l11-7z"]],
+};
+export function Arrows({ dir, way, look, ref }: { dir: "row" | "column"; way: number; look: ArrowLook; ref?: Ref<HTMLSpanElement> }) {
+  if (look === "none") return null;
+  const one = (to: 0 | 1, className: string) => (
+    <svg className={className} width={14} height={14} viewBox="0 0 24 24" fill={look === "solid" ? "currentColor" : "none"} stroke="currentColor" strokeWidth={look === "double" ? 3.2 : 2.6} strokeLinecap="round" strokeLinejoin="round">
+      {DRAWN[look][to].map((d) => <path key={d} d={d} />)}
+    </svg>
+  );
+  return (
+    <span ref={ref} className="divider-tips" data-dir={dir} data-way={way} data-look={look} aria-hidden="true">
+      {one(0, "before one")}
+      {one(1, "before other")}
+      {one(1, "heading")}
+    </span>
+  );
+}
+
 /** Between two pieces, and dragged to give room to one of them. As in CodeFlow: a grip in the middle that is found when it
  *  is looked for, a light where the pointer is, and when it is pressed the line lights up from there to its ends, with
  *  an arrow to where it goes. Nothing of it is drawn by React while it moves. */
@@ -182,6 +291,8 @@ export function Divider({ dir, label, value, onMove, onDone }: { dir: "row" | "c
   const tips = useRef<HTMLSpanElement>(null);
   const [press, setPress] = useState<{ at: number; n: number; on: boolean } | null>(null);
   const [way, setWay] = useState(0);
+  const look = useSettings((s) => s.settings.dividerLook);
+  const arrows = useSettings((s) => s.settings.arrowLook);
   const along = (e: { clientX: number; clientY: number }) => {
     const box = bar.current?.getBoundingClientRect();
     return box ? (dir === "row" ? e.clientY - box.top : e.clientX - box.left) : 0;
@@ -206,6 +317,7 @@ export function Divider({ dir, label, value, onMove, onDone }: { dir: "row" | "c
   return (
     <div
       ref={bar}
+      data-look={look}
       className={`divider to-${dir} ${press ? (press.on ? "held" : "let-go") : ""}`}
       role="separator"
       aria-orientation={dir === "row" ? "vertical" : "horizontal"}
@@ -253,25 +365,8 @@ export function Divider({ dir, label, value, onMove, onDone }: { dir: "row" | "c
         for (const end of ["pointerup", "pointercancel"]) it.addEventListener(end, up);
       }}
     >
-      <i className="glow" />
-      {press && (
-        <span key={`${press.n}${press.on}`} className={`lit ${press.on ? "" : "out"}`} aria-hidden="true" style={{ "--from": `${press.at}px` } as CSSProperties}>
-          <i className="halo" />
-          <i className="core" />
-          {press.on && <i className="pulse back" />}
-          {press.on && <i className="pulse forth" />}
-        </span>
-      )}
-      <i className="grip" />
-      {press?.on &&
-        createPortal(
-          <span ref={tips} className="divider-tips" data-dir={dir} data-way={way} aria-hidden="true">
-            <ChevronLeft size={14} strokeWidth={2.6} className="before one" />
-            <ChevronRight size={14} strokeWidth={2.6} className="before other" />
-            <ChevronRight size={14} strokeWidth={2.6} className="tip" />
-          </span>,
-          document.body,
-        )}
+      <DividerLine press={press} />
+      {press?.on && createPortal(<Arrows ref={tips} dir={dir} way={way} look={arrows} />, document.body)}
     </div>
   );
 }

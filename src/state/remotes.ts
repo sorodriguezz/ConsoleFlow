@@ -26,20 +26,20 @@ export const withoutSsh = () =>
 
 export type Where = "tab" | "row" | "column";
 /** One saved, one typed just now (without `id`), or one that `ssh` knows by its name. */
-export async function connect(remote: Omit<Remote, "id"> & { id?: string }, where: Where = "tab", beside?: string) {
+export async function connect(remote: Omit<Remote, "id"> & { id?: string }, where: Where = "tab", beside?: string, session?: string) {
   const wrong = wrongWith(remote);
   if (wrong) return editRemote(remote);
   const { program } = useSsh.getState().found ?? (await lookForSsh());
   if (!program) return void (useSsh.setState({ found: null }), toast(withoutSsh(), undefined, 9000));
   const at = addressOf(remote);
-  const opening = { remote: { id: remote.id ?? null, at }, profile: { name: remote.name || at, program, args: sshArgs(remote), env: [] as [string, string][] } };
+  const opening = { remote: { id: remote.id ?? null, at, persist: remote.persist || session !== undefined || undefined, session }, profile: { name: remote.name || at, program, args: sshArgs(remote), env: [] as [string, string][] } };
   await (where === "tab" ? openTab(opening) : splitPane(where, opening, beside));
 }
-/** Another session where this one is. */
-export async function connectAgain(pane: Pane, where: Where) {
+/** Another session where this one is: a new one, or that one of the server. */
+export async function connectAgain(pane: Pane, where: Where, session?: string) {
   const saved = savedOf(pane);
-  if (saved) return connect(saved, where, pane.id);
-  const opening = { remote: pane.remote, profile: pane.profile };
+  if (saved) return connect(saved, where, pane.id, session);
+  const opening = { remote: pane.remote && { ...pane.remote, session, persist: pane.remote.persist || session !== undefined || undefined }, profile: pane.profile };
   await (where === "tab" ? openTab(opening) : splitPane(where, opening, pane.id));
 }
 

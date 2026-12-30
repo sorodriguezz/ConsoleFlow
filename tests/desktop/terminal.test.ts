@@ -279,9 +279,19 @@ describe("copying what is selected", () => {
 
     await set(app, "copyOnSelect", true);
     const chosen = await pick("palabra-copiada");
-    await app.until("it is said", () => document.querySelector(".toasts")?.textContent?.includes("Copiado."));
+    await app.until("it is said", () => document.querySelector(".toasts")?.textContent?.includes("Copiado"));
     expect(await copied()).toEqual([chosen]);
-    await app.until("it goes away soon", () => !document.querySelector(".toasts")?.textContent?.includes("Copiado."), undefined, 3_000);
+    expect(await app.eval(() => [document.querySelector(".toasts .copied small")?.textContent, document.querySelectorAll(".toasts .copied button").length])).toEqual([`${chosen.length} caracteres`, 0]);
+    if (process.env.SHOTS) (await sleep(350), await app.snapshot(join(process.env.SHOTS, "copiado.png")));
+    // It goes as it was: out of its place nothing of it gets bigger.
+    expect(await app.eval(() => new Promise((done) => new MutationObserver((all, watch) => {
+      const gone = all.flatMap((one) => [...one.addedNodes] as HTMLElement[]).find((one) => one.classList?.contains("copied"));
+      if (!gone) return;
+      watch.disconnect();
+      const [mark, style] = [gone.querySelector("svg")!.getBoundingClientRect(), getComputedStyle(gone)];
+      done([mark.width, mark.height, style.display, style.borderRadius]);
+    }).observe(document.body, { childList: true })))).toEqual([20, 20, "flex", "99px"]);
+    await app.until("it goes away soon", () => !document.querySelector(".toasts")?.textContent?.includes("Copiado"), undefined, 3_000);
     await drop();
 
     // Finding selects what it finds: the clipboard is left as it was.
@@ -290,7 +300,7 @@ describe("copying what is selected", () => {
     await app.until("it is found", (id) => window.__cf.terms.get(id).xterm.getSelection() === "copiada", id);
     await sleep(200);
     expect(await copied()).toEqual([chosen]);
-    expect(await said()).not.toContain("Copiado.");
+    expect(await said()).not.toContain("Copiado");
     await app.press("Escape");
     await drop();
 

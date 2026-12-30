@@ -2,7 +2,9 @@
 @import "./base.css";
 @import "./frame.css";
 @import "./terminal.css";
+@import "./looks.css";
 @import "./editor.css";
 @import "./inspector.css";
 @import "./dialogs.css";
 @import "./usage.css";
+@import "./neon.css";

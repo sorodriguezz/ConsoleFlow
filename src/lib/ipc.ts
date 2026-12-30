@@ -48,13 +48,18 @@ export const ipc = {
   historySuggest: (projectId: string, prefix: string, limit = 6) => invoke<C.Suggestion[]>("history_suggest", { projectId, prefix, limit }),
   historySearch: (projectId: string, needle: string, limit = 80) => invoke<C.Suggestion[]>("history_search", { projectId, needle, limit }),
   historyClear: (projectId: string) => invoke<number>("history_clear", { projectId }),
+  secretsList: () => invoke<C.Secret[]>("secrets_list"),
+  /** `was` is the one that changes. Without a value it keeps its own. */
+  secretSave: (was: string | null, name: string, note: string, value: string | null) => invoke<void>("secret_save", { was, name, note, value }),
+  secretRemove: (name: string) => invoke<void>("secret_remove", { name }),
+  secretForget: (key: string) => invoke<void>("secret_forget", { key }),
   snippets: (projectId: string) => invoke<C.Snippet[]>("snippets", { projectId }),
   snippetSave: (snippet: C.Snippet) => invoke<void>("snippet_save", { snippet }),
   snippetDelete: (id: string) => invoke<void>("snippet_delete", { id }),
   layoutSave: (id: string, name: string, body: unknown) => invoke<void>("layout_save", { id, name, body }),
   layoutDelete: (id: string) => invoke<void>("layout_delete", { id }),
   screensSave: (screens: [string, C.Run[]][], open: string[]) => invoke<void>("screens_save", { screens, open }),
-  screensRead: () => invoke<[string, string, number][]>("screens_read"),
+  screensRead: (panes: string[]) => invoke<[string, string, number][]>("screens_read", { panes }),
 
   promptSet: (prompt: PromptChoice & { colors: C.PromptColors; english: boolean }) => invoke<void>("prompt_set", { prompt }),
   gitToolStatus: () => invoke<C.GitTool>("git_tool_status"),
@@ -129,6 +134,15 @@ export const ipc = {
     return invoke<C.UsageRow[]>("usage_rows", { read, progress });
   },
   usageForget: () => invoke<void>("usage_forget"),
+  voiceLook: () => invoke<C.VoiceLook>("voice_look"),
+  /** An empty `mic` is the system's. */
+  voiceStart: (language: string, mic: string, onSaid: (said: C.VoiceSaid) => void) => {
+    const tell = new Channel<C.VoiceSaid>();
+    tell.onmessage = onSaid;
+    return invoke<void>("voice_start", { language, mic, tell });
+  },
+  voiceStop: () => invoke<void>("voice_stop"),
+  voiceSettings: (of: "microphone" | "speech" | "language") => invoke<void>("voice_settings", { of }),
   updateDownload: (onProgress: (progress: [number, number]) => void) => {
     const progress = new Channel<[number, number]>();
     progress.onmessage = onProgress;
@@ -147,6 +161,9 @@ export const ipc = {
   },
   langSend: (session: string, message: string) => invoke<void>("lang_send", { session, message }),
   langStop: (session: string) => invoke<void>("lang_stop", { session }),
+  /** The sessions there are, after ending one if it is said. */
+  agentTalks: (agents: string[]) => invoke<C.Talk[]>("agent_talks", { agents }),
+  farSessions: (ask: { pane: string; name: string; args: string[]; end: string | null }) => invoke<C.FarSession[]>("far_sessions", ask),
   sshLook: () => invoke<C.Ssh>("ssh_look"),
   agentsDetect: (versions: boolean) => invoke<C.Cli[]>("agents_detect", { versions }),
 };

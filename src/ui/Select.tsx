@@ -9,6 +9,8 @@ export interface Choice<T extends string> {
   /** Said apart and quieter: where a program is, for example. */
   note?: string;
   disabled?: boolean;
+  /** Written in its own letter. */
+  face?: string;
 }
 
 /** A list to choose one from. The keys stay on the button, so whatever holds it does not lose them. */
@@ -94,7 +96,7 @@ export function Select<T extends string>({ id, label, value, options, onChange, 
         }}
       >
         <span>
-          {chosen?.label}
+          <span style={{ fontFamily: chosen?.face }}>{chosen?.label}</span>
           {chosen?.note && <small>{chosen.note}</small>}
         </span>
         <ChevronsUpDown size={13} />
@@ -116,7 +118,7 @@ export function Select<T extends string>({ id, label, value, options, onChange, 
                 onClick={() => pick(one)}
               >
                 <Check size={13} />
-                <span>{one.label}</span>
+                <span style={{ fontFamily: one.face }}>{one.label}</span>
                 {one.note && <small>{one.note}</small>}
               </li>
             ))}

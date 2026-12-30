@@ -218,3 +218,26 @@ it("an agent that was open does not start again by itself, and goes on with its 
   await second.click("Continuar la conversación", { within: ".ended" });
   await second.shows("retoma s", id);
 });
+
+it("what it was told stays in sight while its answer goes by, and takes back to it", async () => {
+  const id = at.api;
+  await app.eval((id) => { const s = window.__cf.workspace.getState(); window.__cf.workspace.setState({ active: s.tabs.find((tab: { focused: string }) => tab.focused === id).id }); }, id);
+  const seen = () => app.eval(() => document.querySelector(".above:not([inert]) code")?.textContent ?? null);
+  await app.type("cuenta 90 primero\r", id);
+  await eventually("the first", async () => (await seen()) === "cuenta 90 primero");
+  await app.type("cuenta 120 segundo\r", id);
+  await eventually("the second", async () => (await seen()) === "cuenta 120 segundo");
+  if (process.env.SHOTS) (await sleep(500), await app.snapshot(join(process.env.SHOTS, "mensaje-arriba.png")));
+  // Further up, the one that led to what is there.
+  await app.eval((id) => window.__cf.terms.get(id).xterm.scrollLines(-150), id);
+  await eventually("the first again", async () => (await seen()) === "cuenta 90 primero");
+  await app.eval((id) => window.__cf.terms.get(id).xterm.scrollToBottom(), id);
+  await eventually("the second again", async () => (await seen()) === "cuenta 120 segundo");
+  await app.click(/cuenta 120/, { within: ".above" });
+  await eventually("it is on screen", async () => app.eval((id) => { const { buffer, rows } = window.__cf.terms.get(id).xterm; const { active } = buffer; return Array.from({ length: rows }, (_, y) => active.getLine(active.viewportY + y).translateToString(true)).includes("❯ cuenta 120 segundo"); }, id));
+  // With the switch off there is none.
+  await app.eval((id) => window.__cf.terms.get(id).xterm.scrollToBottom(), id);
+  await set(app, "sticky", false);
+  await eventually("it is gone", async () => (await seen()) === null);
+  await set(app, "sticky", true);
+});

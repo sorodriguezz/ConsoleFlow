@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
-import { leftOf, tightest } from "../lib/usage";
+import { amountOf, amountText, tightest } from "../lib/usage";
 import { addAccount, agentName, inUse, removeAccount, renameAccount, useAccountFrom } from "../state/accounts";
 import { agentOf } from "../state/plans";
 import { settings, useSettings } from "../state/settings";
@@ -15,15 +15,15 @@ import { type Entry, menuBelow } from "./Menu";
 import { Limits } from "./Usage";
 
 const planOf = (agent: string, account: string) => settings().plans.find((plan) => plan.id === agent && plan.account === account);
-/** What is left in the window of an account that will run out first, or nothing while it is not known. */
-export const leftIn = (agent: string, account: string): number | null => {
+/** What is left, or used, in the window of an account that will run out first, or nothing while it is not known. */
+const amountIn = (agent: string, account: string): number | null => {
   const plan = planOf(agent, account);
   const limit = plan && tightest(plan);
-  return limit ? Math.round(leftOf(limit.used)) : null;
+  return limit ? Math.round(amountOf(limit.used, settings().limitShows)) : null;
 };
 const leftText = (agent: string, account: string) => {
-  const left = leftIn(agent, account);
-  return left === null ? "" : t(` · queda ${left} %`, ` · ${left}% left`);
+  const amount = amountIn(agent, account);
+  return amount === null ? "" : ` · ${amountText(amount, settings().limitShows)}`;
 };
 
 const rename = async (agent: string, id: string) => {
@@ -63,7 +63,7 @@ export function AccountList({ agent, at, onClose }: { agent: string; at: { left:
     const away = (e: Event) => {
       const on = e.target instanceof Element ? e.target : null;
       // Its ring puts it away by itself, and what its menus do is part of it.
-      if (!on?.closest(".accounts, .menu, .plan-ring")) onClose();
+      if (!on?.closest(".accounts, .menu, .plan-left")) onClose();
     };
     window.addEventListener("pointerdown", away, true);
     return () => window.removeEventListener("pointerdown", away, true);
@@ -179,13 +179,13 @@ export function AccountPicker({ agent, chosen, onChoose }: { agent: string; chos
       {(field) => (
         <div id={field} className="account-picker" role="radiogroup" aria-label={t("Cuenta", "Account")}>
           {accountsOf(agent).map(({ id, name }) => {
-            const left = leftIn(agent, id);
+            const amount = amountIn(agent, id);
             const kind = plans.find((plan) => plan.id === agent && plan.account === id)?.plan;
             return (
               <button key={id} type="button" role="radio" aria-checked={id === chosen} onClick={() => onChoose(id)}>
                 <span className="name">{name}</span>
                 {kind && <small>{kind[0].toUpperCase() + kind.slice(1)}</small>}
-                <small className="used">{left === null ? "" : t(`queda ${left} %`, `${left}% left`)}</small>
+                <small className="used">{amount === null ? "" : amountText(amount, settings().limitShows)}</small>
               </button>
             );
           })}

@@ -57,16 +57,75 @@ describe("the subscriptions", () => {
     expect(said.find((one) => one.id === "claude")).toMatchObject({ plan: "max", problem: null, limits: [{ used: 42 }, { used: 68 }, { used: 12 }] });
     await shut();
     // The fullest window is the one that matters.
-    expect(await app.eval(() => document.querySelector(".plan-ring")?.getAttribute("aria-label"))).toMatch(/^Claude Code, Semana: queda 32 %/);
+    expect(await app.eval(() => document.querySelector(".plan-left")?.getAttribute("aria-label"))).toMatch(/^Claude Code, Semana: queda 32 %/);
     // Its mark says whose it is; pointing at it shows the rest.
-    expect(await app.eval(() => document.querySelector(".plan-ring svg.mark") !== null)).toBe(true);
-    const point = (type: string) => app.eval((type) => { document.querySelector(".plan-ring")!.dispatchEvent(new PointerEvent(type, { bubbles: true, relatedTarget: document.body })); }, type);
+    expect(await app.eval(() => document.querySelector(".plan-left svg.mark") !== null)).toBe(true);
+    const point = (type: string) => app.eval((type) => { document.querySelector(".plan-left")!.dispatchEvent(new PointerEvent(type, { bubbles: true, relatedTarget: document.body })); }, type);
     await point("pointerover");
     await app.until("all its limits", () => document.querySelectorAll(".plan-peek .limit").length === 3);
     expect(await app.eval(() => document.querySelector(".plan-peek h4")?.textContent)).toContain("Claude Code");
     expect(await app.eval(() => { const box = document.querySelector(".plan-peek")!.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight && box.right <= innerWidth; })).toBe(true);
     await point("pointerout");
     await app.until("it goes", () => document.querySelector(".plan-peek") === null);
+  });
+});
+
+describe("the row of what is left", () => {
+  it("fits three in a narrow sidebar, and the settings keep their place", async () => {
+    const before = await plans();
+    const hour = 3_600_000;
+    const one = (id: string, name: string, used: number[], left: number) => ({ id, name, account: "", plan: "pro", problem: null, readAt: Date.now(), limits: used.map((used, at) => ({ kind: at ? "weekly" : "session", scope: null, minutes: 300, used, resetsAt: Date.now() + left * hour })) });
+    await app.eval((all) => window.__cf.settings.setState((s: any) => ({ settings: { ...s.settings, plans: all } })), [one("claude", "Claude Code", [0, 0], 3), one("codex", "Codex CLI", [60, 81], 3), one("agy", "Antigravity", [100, 30], 0.75)]);
+    const seen = () => app.eval(() => {
+      const inside = (it: Element) => { const [a, b] = [it.getBoundingClientRect(), document.querySelector(".sidebar")!.getBoundingClientRect()]; return a.width > 0 && a.left >= b.left && a.right <= b.right; };
+      return { says: [...document.querySelectorAll<HTMLElement>(".plan-left b")].map((it) => it.innerText), cut: [...document.querySelectorAll<HTMLElement>(".plan-left b")].some((it) => it.scrollWidth > it.clientWidth), inside: [...document.querySelectorAll(".plan-left")].every(inside), settings: inside(document.querySelector('.sidebar footer [aria-label="Ajustes"] svg')!), word: document.querySelector<HTMLElement>(".sidebar footer .new-agent span")!.offsetWidth > 40 };
+    });
+    for (const width of [160, 232, 420]) {
+      await set(app, "sidebarWidth", width);
+      await sleep(150);
+      expect(await seen(), String(width)).toEqual({ says: width === 160 ? ["100", "19", "44m"] : ["100%", "19%", "44m"], cut: false, inside: true, settings: true, word: true });
+      if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, `limites-${width}.png`));
+    }
+    // The others fit too, from the narrowest one.
+    for (const look of ["parts", "fill", "rings", "numbers", "list"]) {
+      await set(app, "limitLook", look);
+      for (const width of [160, 232]) {
+        await set(app, "sidebarWidth", width);
+        await sleep(600);
+        expect(await seen(), `${look} ${width}`).toMatchObject({ cut: false, inside: true, settings: true });
+        if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, `limites-${look}-${width}.png`));
+      }
+    }
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "usage" } }));
+    // Whose it is and its number are level in all of them.
+    const level = () => app.eval(() => [...document.querySelectorAll(".left")].every((one) => { const [a, b] = [one.querySelector(".who-left")!, one.querySelector("b")!].map((it) => it.getBoundingClientRect()); return Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 2 && b.left > a.left; }));
+    await app.until("each one, to choose", () => document.querySelectorAll(".limit-look").length === 6);
+    expect(await level()).toBe(true);
+    expect(await app.eval(() => [...document.querySelectorAll<HTMLElement>(".limit-look, .limit-look b")].some((one) => one.scrollWidth > one.clientWidth || one.scrollHeight > one.clientHeight + 1))).toBe(false);
+    if (process.env.SHOTS) {
+      await app.eval(() => document.querySelector(".limit-look")!.scrollIntoView({ block: "center" }));
+      await sleep(400);
+      await app.snapshot(join(process.env.SHOTS, "limites-elegir.png"));
+    }
+    await app.click("Barras");
+    // What is left, or what is used: everywhere the same.
+    await app.click("Lo usado");
+    await app.until("used", () => /: usado \d+ %/.test(document.querySelector(".plan-left")?.getAttribute("aria-label") ?? "") && document.querySelector(".limit-look b")?.textContent === "28%");
+    const both = await app.eval(() => { const one = document.querySelector(".plan-left")!; return [/usado (\d+)/.exec(one.getAttribute("aria-label")!)![1] + "%", one.querySelector("b")!.textContent]; });
+    expect(both[0]).toBe(both[1]);
+    if (process.env.SHOTS) (await sleep(300), await app.snapshot(join(process.env.SHOTS, "consumo-usado.png")));
+    await app.click("Lo que queda");
+    await app.until("left", () => /: queda \d+ %/.test(document.querySelector(".plan-left")?.getAttribute("aria-label") ?? ""));
+    expect(await app.eval(() => window.__cf.settings.getState().settings.limitLook as string)).toBe("bars");
+    await app.press("Escape");
+    await set(app, "sidebarWidth", 232);
+    if (process.env.SHOTS) {
+      await app.resize(700, 600);
+      await sleep(400);
+      await app.snapshot(join(process.env.SHOTS, "limites-iconos.png"));
+      await app.resize(1280, 800);
+    }
+    await app.eval((all) => window.__cf.settings.setState((s: any) => ({ settings: { ...s.settings, plans: all } })), before);
   });
 });
 

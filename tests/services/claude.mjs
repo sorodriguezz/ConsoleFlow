@@ -7,6 +7,7 @@
 //   termina / falla     ends the turn
 //   edita <file>        changes a file, and says so · usa <file>: stays reading it
 //   pegar               from now on, what is pasted arrives marked, as in the real one
+//   cuenta <n>          repeats the message as the real one does, and answers with that many lines
 //   grita               prints something that looks like a question, and is not
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -75,6 +76,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   if (word === "repite") return void (await tell("Stop", {}));
   turn++;
   await tell("UserPromptSubmit", { prompt: line });
+  if (word === "cuenta") return void (console.log(`\x1b[1A\x1b[2K❯ ${line}\n\n● Voy\n${Array.from({ length: Number(rest[0]) }, (_, i) => `  línea ${i + 1}`).join("\n")}\n`), await tell("Stop", {}));
   if (word === "permiso") return ask(text);
   if (word === "doble") return void Promise.all([ask(text), ask(text)]);
   if (word === "edita") {

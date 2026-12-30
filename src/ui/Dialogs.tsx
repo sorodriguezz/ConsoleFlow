@@ -17,14 +17,21 @@ import { AccountPicker, AddAccount } from "./Accounts";
 import { Button, Field, Modal } from "./bits";
 import { Chooser } from "./Chooser";
 import { CommandForm, Commands, commandRow, editCommand, Fill } from "./Commands";
-import { byDefault, shellsInOrder } from "./entries";
+import { byDefault, roomBeside, shellsInOrder } from "./entries";
 import { agentPane, giveAgent, showInFolder } from "./files";
 import { AgentMark } from "./Marks";
 import { type Row, paletteRows } from "./palette";
 import { prepare } from "./Panes";
 import { RemoteForm, Remotes } from "./Remotes";
+import { Sessions } from "./Sessions";
+import { Talks } from "./Talks";
+import { Closed } from "./Closed";
+import { JobForm, Jobs } from "./Jobs";
+import { SecretForm, Secrets } from "./Secrets";
+import { FillPrompt, PromptForm, Prompts, promptsOf } from "./Prompts";
 import { Settings } from "./Settings";
 import { Usage } from "./Usage";
+import { VoiceSetup } from "./Voice";
 import { Select } from "./Select";
 
 const Preview = lazy(() => import("./Preview"));
@@ -54,11 +61,13 @@ function Shown({ dialog }: { dialog: Dialog }) {
     case "view":
       return <Viewing file={dialog.file} line={dialog.line} />;
     case "agent":
-      return <LaunchAgent root={dialog.root} />;
+      return <LaunchAgent root={dialog.root} first={dialog.task} />;
     case "usage":
       return <Usage />;
     case "account":
       return <AddAccount key={dialog.agent} agent={dialog.agent} />;
+    case "voice":
+      return <VoiceSetup trying={dialog.trying} />;
     case "about":
       return <About />;
     case "layouts":
@@ -73,10 +82,30 @@ function Shown({ dialog }: { dialog: Dialog }) {
       return <CommandForm snippet={dialog.snippet} />;
     case "fill":
       return <Fill pane={dialog.pane} snippet={dialog.snippet} />;
+    case "prompts":
+      return <Prompts />;
+    case "prompt":
+      return <PromptForm snippet={dialog.snippet} />;
+    case "fillPrompt":
+      return <FillPrompt snippet={dialog.snippet} />;
+    case "secrets":
+      return <Secrets />;
+    case "secret":
+      return <SecretForm secret={dialog.secret} />;
+    case "jobs":
+      return <Jobs />;
+    case "job":
+      return <JobForm job={dialog.job} />;
+    case "closed":
+      return <Closed />;
     case "remotes":
       return <Remotes />;
     case "remote":
       return <RemoteForm remote={dialog.remote} pane={dialog.pane} />;
+    case "talks":
+      return <Talks project={dialog.project} />;
+    case "sessions":
+      return <Sessions pane={dialog.pane} />;
     case "confirm":
       return (
         <Modal
@@ -269,19 +298,10 @@ function Viewing({ file, line }: { file: Attachment; line: number | null }) {
 
 // --- Starting an agent -----------------------------------------------------------------------------
 
-/** Where another terminal still fits beside the one in front: to its right, below, or nowhere (a tab). */
-function roomBeside(): "row" | "column" | null {
-  const box = document.querySelector(".pane.focused")?.getBoundingClientRect();
-  if (!box) return "row";
-  // The ones of its row make room too (`keepEven`).
-  const row = [...document.querySelectorAll(".pane")].map((one) => one.getBoundingClientRect()).filter((one) => one.top === box.top && one.height === box.height).length;
-  return (box.width * row) / (row + 1) >= 460 ? "row" : box.height >= 440 ? "column" : null;
-}
-
-function LaunchAgent({ root }: { root?: string }) {
+function LaunchAgent({ root, first = "" }: { root?: string; first?: string }) {
   const clis = useWorkspace((s) => s.clis);
   const [id, setId] = useState<string | null>(null);
-  const [task, setTask] = useState("");
+  const [task, setTask] = useState(first);
   /** By agent: going to another one and back does not lose what was chosen. */
   const [accounts, setAccounts] = useState<Record<string, string>>({});
   const [apart, setApart] = useState(false);
@@ -291,6 +311,7 @@ function LaunchAgent({ root }: { root?: string }) {
   const [busy, setBusy] = useState(false);
   const project = activeProject();
   const folder = root ?? rootOf(project);
+  const prompts = promptsOf(useSettings((s) => s.settings.prompts), root ? useWorkspace.getState().projects.find((one) => one.path === root)?.id : project?.id);
   const pane = activePane();
   const git = useWorkspace((s) => (pane ? s.git[pane.id] : null));
   const [asked, setAsked] = useState(false);
@@ -344,9 +365,15 @@ function LaunchAgent({ root }: { root?: string }) {
       {chosen && <AccountPicker agent={chosen.id} chosen={accounts[chosen.id] ?? currentOf(chosen.id)} onChoose={(account) => setAccounts({ ...accounts, [chosen.id]: account })} />}
       {chosen && takesTask(chosen.id) && (
         <Field label={t("Tarea", "Task")} note={t("Opcional: se la das al empezar.", "Optional: given to it when it starts.")}>
-          {(field) => <textarea id={field} rows={2} value={task} onChange={(e) => setTask(e.target.value)} />}
+          {(field) => <textarea id={field} rows={Math.min(8, Math.max(2, task.split("\n").length))} value={task} onChange={(e) => setTask(e.target.value)} />}
         </Field>
       )}
+      {chosen && takesTask(chosen.id) && prompts.length > 0 && !first && (
+        <Field label={t("Empezar con un prompt guardado", "Start with a saved prompt")}>
+          {(field) => <Select id={field} value={prompts.find((one) => one.command === task)?.id ?? ""} options={[{ value: "", label: t("Ninguno", "None") }, ...prompts.map((one) => ({ value: one.id, label: one.name }))]} onChange={(id) => setTask(prompts.find((one) => one.id === id)?.command ?? "")} />}
+        </Field>
+      )}
+      {chosen && !takesTask(chosen.id) && first && <p className="warning">{t(`${chosen.name} no recibe un mensaje al empezar. Ábrelo y elige el prompt de nuevo.`, `${chosen.name} takes no message when it starts. Open it and choose the prompt again.`)}</p>}
       <div className="field">
         <span>{t("Carpeta", "Folder")}</span>
         <span className="mono">{shortPath(folder)}</span>

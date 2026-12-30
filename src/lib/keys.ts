@@ -22,6 +22,7 @@ export const ACTIONS = {
   "pane.together": "mod+alt+i",
   "pane.restart": "",
   "layout.restore": "mod+shift+t",
+  "layout.closed": "",
   "layout.save": "",
   "layout.open": "",
   "view.sidebar": "mod+b",
@@ -46,9 +47,14 @@ export const ACTIONS = {
   "file.search": "mod+alt+f",
   "history.search": "mod+shift+h",
   "command.saved": "mod+shift+s",
+  "job.list": "",
+  "secret.list": "",
   "view.files": "mod+shift+m",
   "draft.edit": "mod+e",
+  "voice.toggle": "mod+shift+u",
   "agent.launch": "mod+shift+l",
+  "agent.past": "",
+  "agent.prompts": "mod+alt+p",
   "attention.next": "mod+shift+j",
   "attention.show": "mod+shift+i",
   "usage.show": "",
@@ -71,8 +77,11 @@ const OTHERWISE: Partial<Record<Action, string>> = {
   "file.find": "ctrl+shift+n",
   "file.search": "alt+shift+f",
   "pane.together": "alt+shift+i",
+  "agent.prompts": "alt+shift+p",
   // The one of the other is the one that divides downwards.
   "command.saved": "alt+shift+s",
+  // Only a Mac has it, and there the key is of another.
+  "voice.toggle": "",
   // Theirs is the palette's.
   "terminal.clear": "alt+shift+k",
 };

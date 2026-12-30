@@ -173,6 +173,19 @@ export function follow(screen: Screen, given: Given[], was: Mark[]): Mark[] {
   return next;
 }
 
+/** Whether a line may begin a message: agents write what they were told against the edge, and what they say, further in. */
+export const mayAsk = (first: string, second: string) => /[›❯>]/.test(first) || (first.trim() === "" && /[›❯>]/.test(second));
+/** What was sent in the message that begins in the first of these rows, or nothing: it may be a menu, or the one that is being
+ *  written, which goes between two lines. `before` is the row over it. */
+export function sentText(rows: string[], before: string): string | null {
+  const said = /^\s?[›❯>]\s+(\S.*)$/.exec(rows[0] ?? "")?.[1].trim();
+  if (!said || /^\d+\. /.test(said) || /[─━]{8}/.test(before)) return null;
+  const more = rows.slice(1);
+  const end = more.findIndex((row) => !/^\s+\S/.test(row) || /^\s*[⎿└•●⏺]/.test(row));
+  if (/[─━]{8}/.test(more[end] ?? "")) return null;
+  return [said, ...more.slice(0, end < 0 ? undefined : end).map((row) => row.trim())].join(" ");
+}
+
 /** Which of those sent with that number is the one in `row`, counting from the last: a program that begins again in each
  *  message has several. `rows` is all that is on the terminal, and `end` where the message being written begins. */
 export function sentAt(rows: string[], end: number, row: number, column: number, chip: string): number | null {
@@ -220,4 +233,64 @@ export function steps(screen: Screen, a: Place, b: Place): number {
 export function traceOf(screen: Screen): string {
   const [top, bottom] = around(screen);
   return `${screen.y - top}:${screen.x}\n${screen.cells.slice(top, bottom + 1).map((row) => row.join("").trimEnd()).join("\n")}`;
+}
+
+/** Part of the message being written, chosen on the screen. */
+export interface Chosen {
+  start: Place;
+  end: Place;
+  /** How many times it takes going back from its end to delete what is seen of it, and how many more it may take: where a line
+   *  was broken there may have been something or not. */
+  keys: number;
+  more: number;
+  /** The letters there are before it, with the mark it begins with. */
+  before: number;
+}
+const lettersBefore = (screen: Screen, place: Place) => letters(screen).at.filter((one) => compare(one, place) <= 0).length;
+export const writtenBefore = (screen: Screen) => lettersBefore(screen, screen);
+
+/** Where the lines of the message begin, and the nearest place of one of them: without what is drawn around it, nor what
+ *  there is after a line. */
+function limits(screen: Screen) {
+  const first = screen.cells[around(screen)[0]];
+  const mark = first.findIndex((cell, x) => x < 40 && /[›❯>]/.test(cell));
+  const edge = mark >= 0 ? mark + 2 : bar(first) + 3;
+  const within = ({ x, y }: Place, row = screen.cells[y]): Place => {
+    const last = Math.max(row.findLastIndex((cell) => !blank(cell)) + (row.at(-1) === "" ? 2 : 1), y === screen.y ? screen.x : 0);
+    return { y, x: Math.min(Math.max(x, edge), Math.max(edge, last)) };
+  };
+  return { edge, within };
+}
+/** Where the cursor goes when that place is pressed, if it is of the message being written. */
+export function placeIn(screen: Screen, place: Place): Place | null {
+  const [top, bottom] = around(screen);
+  return writing(screen) && place.y >= top && place.y <= bottom ? limits(screen).within(place) : null;
+}
+
+/** What is between two places of the screen, of the message where the cursor is. Nothing when it begins out of it: then it
+ *  was chosen to be read, or copied. */
+export function chosenIn(screen: Screen, start: Place, end: Place): Chosen | null {
+  const [top, bottom] = around(screen);
+  if (!writing(screen) || start.y < top || start.y > bottom) return null;
+  const { edge, within } = limits(screen);
+  let from = within(start);
+  let to = within(end.y > bottom ? { y: bottom, x: screen.cells[bottom].length } : end);
+  // Half of a picture is all of it: the program holds it as one thing.
+  const { text, at } = letters(screen);
+  const held = chips(text).map((one) => {
+    const begin = at[one.index];
+    return { start: { y: begin.y, x: begin.x - 1 }, end: at[one.index + one[0].length - 1] };
+  }).filter((one) => compare(one.end, from) > 0 && compare(one.start, to) < 0);
+  for (const one of held) {
+    if (compare(one.start, from) < 0) from = one.start;
+    if (compare(one.end, to) > 0) to = one.end;
+  }
+  if (compare(from, to) >= 0) return null;
+  let keys = held.length;
+  for (let y = from.y; y <= to.y; y++) {
+    const row = screen.cells[y];
+    const until = y === to.y ? to.x : within({ y, x: row.length }).x;
+    for (let x = y === from.y ? from.x : edge; x < until; x++) if (row[x] !== "" && !held.some((one) => compare({ y, x }, one.start) >= 0 && compare({ y, x }, one.end) < 0)) keys++;
+  }
+  return keys > 0 ? { start: from, end: to, keys, more: to.y - from.y, before: lettersBefore(screen, from) } : null;
 }

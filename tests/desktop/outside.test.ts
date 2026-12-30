@@ -204,6 +204,35 @@ describe("reading it", () => {
     await sleep(300);
     expect((await colours()).left).toBeGreaterThan(0);
   });
+  it("nor when what is drawn over it erased the line of another one", async () => {
+    // Which one is erased matters: xterm.js looks for each colour by its line, and one without a line sent it astray.
+    for (const row of [3, 5, 7]) {
+      const id = await newTab(app);
+      await app.shows(/%/, id);
+      for (const word of ["uno", "dos", "tres", "cuatro"]) {
+        await app.type(`echo '${word}'`, id);
+        await sleep(150);
+        await app.type("\r", id);
+        await app.shows(new RegExp(`^${word}`, "m"), id);
+        await sleep(150);
+      }
+      await app.type(`printf '\\033[${row};1H\\033[J\\033[H'; for n in 1 2 3 4 5 6 7 8 9; do printf 'Claude Code Claude Code Claude Code\\n'; done; sleep 1`, id);
+      await sleep(200);
+      await app.type("\r", id);
+      await app.shows(/^Claude Code/m, id);
+      await sleep(200);
+      const over = await app.eval((id) => {
+        const { xterm } = window.__cf.terms.get(id);
+        const service = xterm._core._decorationService;
+        const all: string[] = [];
+        for (let y = 0; y < 9; y++) for (let x = 0; x < 34; x++) for (const one of service.getDecorationsAtCell(x, xterm.buffer.active.baseY + y)) if (one.options.foregroundColor) all.push(`${x},${y}`);
+        return all;
+      }, id);
+      expect(over, `erasing from ${row}`).toEqual([]);
+      expect(await app.eval((id) => window.__cf.terms.get(id).xterm._core._decorationService._decorations._array.filter((one: any) => one.isDisposed).length, id)).toBe(0);
+      await sleep(900);
+    }
+  });
   it.runIf(mac)("by words and to the ends of the line, as everywhere on a Mac", async () => {
     const id = await front(app);
     await sleep(1200);

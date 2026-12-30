@@ -1,4 +1,4 @@
-import type { Changed, GitInfo } from "../lib/contracts";
+import type { Changed, FarSession, GitInfo } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName, isWindows } from "../lib/platform";
@@ -7,7 +7,7 @@ import { terms } from "../term/term";
 import { drop, settle, useEditor } from "./editor";
 import { savedOf, withoutSsh } from "./remotes";
 import { settings } from "./settings";
-import { askText, type Far, listeners, type Pane, toast, useWorkspace } from "./workspace";
+import { askText, type Far, listeners, openDialog, type Pane, toast, useWorkspace } from "./workspace";
 
 /** The folder and the Git of the servers that somebody is connected to, as the panel on the right and the editor see
  *  them. They are asked for through the connection of the terminal, and only while they are looked at. */
@@ -21,7 +21,7 @@ const asking = new Map<string, Promise<unknown>>();
 
 const remoteOf = (pane: Pane): Omit<Remote, "id"> | null => savedOf(pane) ?? readArgs(pane.profile.args);
 /** How the server of a connection is called in its folders. */
-const nameOf = (pane: Pane | undefined): string | null => {
+export const serverOf = (pane: Pane | undefined): string | null => {
   const remote = pane?.remote && !pane.remote.copy && remoteOf(pane);
   return remote ? farName(remote) : null;
 };
@@ -50,6 +50,24 @@ export function farProblem(error: unknown, name: string): string {
       : t(`No se pudieron pedir los archivos a ${name}.`, `The files could not be asked for to ${name}.`)) + more;
   return said;
 }
+/** The sessions that there are on the server of a connection, after ending one if it is said. */
+export async function sessionsOf(pane: Pane, end: string | null = null): Promise<FarSession[]> {
+  const remote = remoteOf(pane);
+  const name = serverOf(pane);
+  if (!remote || !name) return [];
+  try {
+    return await ipc.farSessions({ pane: pane.id, name, args: sshArgs({ ...remote, tunnels: "", command: "", forwardAgent: false }), end });
+  } catch (error) {
+    const [code] = errorText(error).split(" ", 1);
+    const title = pane.title ?? pane.profile.name;
+    if (code === "NO_TMUX") throw new Error(withoutTmux(title));
+    if (code === "WAITING") throw new Error(t(`Entra primero en ${title}.`, `Go into ${title} first.`));
+    if (code === "GONE") throw new Error(t("Esa sesión ya no está en el servidor.", "That session is no longer on the server."));
+    throw new Error(farProblem(error, title));
+  }
+}
+const withoutTmux = (name: string) => t(`${name} no tiene tmux. Instálalo en ese servidor; en Ubuntu o Debian, con: sudo apt install tmux`, `${name} has no tmux. Install it on that server; on Ubuntu or Debian, with: sudo apt install tmux`);
+
 /** Asks where the terminal is and how its Git is. One question at a time, and none after one that failed until
  *  somebody asks for it: what fails because of a password would count as an attempt each time. */
 export function lookFar(id: string): Promise<unknown> {
@@ -61,7 +79,7 @@ export function lookFar(id: string): Promise<unknown> {
 }
 async function look(id: string) {
   const pane = get().panes[id];
-  const name = nameOf(pane);
+  const name = serverOf(pane);
   if (!pane?.remote || pane.remote.copy || terms.get(id)?.snapshot().phase !== "running") return;
   if (get().far[id]?.problem) return;
   const remote = remoteOf(pane);
@@ -117,12 +135,23 @@ export async function chooseFar(pane: Pane) {
 /** The files of the servers that nobody would be connected to without these terminals. */
 function left(ids: string[]) {
   const all = get().panes;
-  const rest = new Set(Object.values(all).filter((pane) => !ids.includes(pane.id)).map(nameOf));
-  const gone = new Set(ids.map((id) => nameOf(all[id])).filter((name) => name !== null && !rest.has(name)));
+  const rest = new Set(Object.values(all).filter((pane) => !ids.includes(pane.id)).map(serverOf));
+  const gone = new Set(ids.map((id) => serverOf(all[id])).filter((name) => name !== null && !rest.has(name)));
   return useEditor.getState().files.filter((one) => gone.has(readFar(one.root)?.name ?? null));
 }
 
 export function startFar() {
+  listeners.session = (pane, says) => {
+    const name = pane.title ?? pane.profile.name;
+    if (says === "missing") toast(`${withoutTmux(name)}. ${t("Mientras tanto, esta sesión acaba con la conexión.", "Until then, this session ends with the connection.")}`, undefined, 12_000);
+    else if (says === "left") toast(t(`La sesión sigue en ${name}.`, `The session goes on in ${name}.`));
+    else if (typeof says === "number")
+      toast(says === 1 ? t(`Hay otra sesión esperando en ${name}.`, `There is another session waiting in ${name}.`) : t(`Hay otras ${says} sesiones esperando en ${name}.`, `There are ${says} other sessions waiting in ${name}.`), { label: t("Ver", "See"), run: () => openDialog({ type: "sessions", pane: pane.id }) }, 9000);
+  };
+  listeners.ending = async (pane) => {
+    if (!pane.remote?.session) return true;
+    return sessionsOf(pane, pane.remote.session).then(() => true, (error) => (toast(errorText(error)), false));
+  };
   listeners.look = async (pane) => {
     // Only what has been looked at once: a server is not asked anything that nobody wants to see.
     if (!get().far[pane.id]) return;

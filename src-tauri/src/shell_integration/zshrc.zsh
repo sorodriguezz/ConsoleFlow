@@ -219,6 +219,17 @@ if [[ -z "${__consoleflow_hooked-}" ]]; then
   # change of width, it says again where what is typed starts.
   typeset -g __consoleflow_typed=$'%{\033]133;B\007%}'
 
+  # Which of the arrows with ⇧ (2), ⌥ (3) and Ctrl (5) nobody has given a meaning: zsh would ring and write the end of
+  # their sequence, so the window gives them one. Asked once, after the user's own files.
+  __consoleflow_free_keys() {
+    typeset -g __consoleflow_keys=vi
+    [[ "$(bindkey '^A')" == *beginning-of-line ]] && __consoleflow_keys=emacs
+    local mod
+    for mod in 2 3 5; do
+      [[ "$(bindkey "^[[1;${mod}A")$(bindkey "^[[1;${mod}D")" == *undefined-key*undefined-key ]] && __consoleflow_keys+=$mod
+    done
+  }
+
   __consoleflow_precmd() {
     # First, before anything can overwrite it: the status of the command that just ran.
     local ret=$? percent=
@@ -234,7 +245,8 @@ if [[ -z "${__consoleflow_hooked-}" ]]; then
     __consoleflow_prompt $ret
     [[ -n "$percent" ]] && PROMPT+="$__consoleflow_typed"
     __consoleflow_cwd
-    builtin printf '\033]133;A\007'
+    [[ -n "${__consoleflow_keys-}" ]] || __consoleflow_free_keys
+    builtin printf '\033]133;A;keys=%s\007' "$__consoleflow_keys"
     return $ret
   }
 

@@ -44,6 +44,10 @@ describe("what ssh is started with", () => {
     expect(readArgs(sshArgs(all))).toEqual(all);
     expect(readArgs(sshArgs({ ...NEW, host: "web", keepAlive: false }))).toEqual({ ...NEW, host: "web", keepAlive: false });
   });
+  test("a command with tmux of its own is not put inside another", () => {
+    expect(wrongWith({ ...NEW, host: "web", persist: true, command: "tmux attach" })).not.toBeNull();
+    expect(wrongWith({ ...NEW, host: "web", persist: true, command: "node tmux.js" })).toBeNull();
+  });
   test.each([
     { host: "" }, { host: "-oProxyCommand=x" }, { host: "a b" }, { user: "-x" }, { user: "a;b" }, { port: "0" }, { port: "2 2" }, { key: "-x" }, { jump: "-x" }, { jump: "a,,b" },
     { tunnels: "8080" }, { tunnels: "8080:web" }, { tunnels: "99999:web:80" }, { tunnels: "D web" }, { command: "-x" }, { command: "a\nb" },

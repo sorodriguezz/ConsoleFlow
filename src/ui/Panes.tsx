@@ -1,11 +1,11 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { Bookmark, ChevronRight, Columns2, Copy, GitBranch, ListTree, Maximize2, Minimize2, Paperclip, RotateCcw, Rows2, X } from "lucide-react";
+import { Bookmark, ChevronRight, Columns2, Copy, GitBranch, ListTree, Maximize2, Minimize2, Paperclip, RotateCcw, Rows2, TextCursorInput, Upload, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { leaving, usePaneMotion } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { clock, count, duration } from "../lib/format";
-import { isWindows, shortPath } from "../lib/platform";
+import { isMac, isWindows, shortPath } from "../lib/platform";
 import { needsAnswer, useBells, useNotices } from "../state/attention";
 import { type Node, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
@@ -13,15 +13,19 @@ import { AccountChip } from "./Accounts";
 import { useDragged } from "./drag";
 import { settings, useSettings } from "../state/settings";
 import { together, toggleTogether, useTogether } from "../state/together";
-import { canResume, activeTab, closePane, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
+import { canResume, activeTab, closePane, copied, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toggleMaximize, useWorkspace } from "../state/workspace";
 import { type Block, termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { Button, Divider, IconButton, ProgressBar } from "./bits";
 import { attachPaths, canTell, openFile, showInFolder, tellAgent } from "./files";
 import { Given } from "./Given";
 import { editCommand } from "./Commands";
+import { editPrompt } from "./Prompts";
+import { AskedHere } from "./Secrets";
+import { isPossible } from "../state/installed";
 import { Above, Filter, Together } from "./Reading";
 import { profileEntries, remoteEntries } from "./entries";
+import { DropZone } from "./Looks";
 import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu, paste } from "./Menu";
 import { useTerm } from "./TopBar";
@@ -189,6 +193,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         <Drop id={id} />
       </div>
       <Given id={id} />
+      <AskedHere id={id} />
       {(view.phase === "exited" || view.phase === "failed" || view.phase === "restored") && (
         <div className="ended" role="status">
           <span>
@@ -313,9 +318,11 @@ function terminalEntries(id: string): Entry[] {
   return [
     { label: t("Copiar", "Copy"), disabled: !chosen, run: () => void navigator.clipboard.writeText(chosen) },
     { label: t("Pegar", "Paste"), run: () => (termOf(id).focus(), void paste()) },
+    // Only over what is being written: the rest cannot be deleted.
+    ...(chosen && termOf(id).canWipe ? [{ label: t("Borrar lo seleccionado", "Delete the selection"), key: isMac() ? "⌫" : t("Retroceso", "Backspace"), run: () => (termOf(id).focus(), void termOf(id).wipe()) }] : []),
     { label: t("Seleccionar todo", "Select all"), run: () => (termOf(id).focus(), xterm.selectAll()) },
     "-",
-    ...(canTell() ? [{ label: t("Pasar la selección al agente", "Give the selection to the agent"), disabled: !chosen, run: () => tellAgent(`${chosen}\n`) }] : []),
+    ...(canTell() ? [{ label: t("Pasar la selección al agente", "Give the selection to the agent"), disabled: !chosen, run: () => tellAgent(`${chosen}\n`) }, { label: t("Guardar la selección como prompt…", "Save the selection as a prompt…"), disabled: !chosen, run: () => editPrompt({ command: chosen }) }] : []),
     ...(pane.remote
       ? [{ label: t("Abrir el archivo", "Open the file"), key: keyFor("file.openUnderCursor"), run: () => void openFile(pane, termOf(id).underCursor()) }]
       : [
@@ -330,6 +337,8 @@ function terminalEntries(id: string): Entry[] {
     "-",
     { label: t("Filtrar la última salida…", "Filter the last output…"), run: () => perform("block.filter") },
     { label: t("Mis comandos…", "My commands…"), key: keyFor("command.saved"), run: () => perform("command.saved") },
+    ...(isPossible("agent.prompts") ? [{ label: t("Mis prompts…", "My prompts…"), key: keyFor("agent.prompts"), run: () => perform("agent.prompts") }] : []),
+    ...(pane?.remote ? [] : [{ label: t("Usar un secreto…", "Use a secret…"), key: keyFor("secret.list"), run: () => perform("secret.list") }]),
   ];
 }
 
@@ -337,7 +346,7 @@ function terminalEntries(id: string): Entry[] {
 
 export function blockEntries(id: string, block: Block): Entry[] {
   const term = termOf(id);
-  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast(t("Copiado.", "Copied.")));
+  const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => copied(text));
   return [
     { label: t("Preparar para repetir", "Prepare to repeat"), run: () => prepare(id, block.command) },
     ...(canTell() ? [{ label: t("Pasar al agente", "Give to the agent"), run: () => tellBlock(id, block) }] : []),
@@ -602,9 +611,15 @@ function Drop({ id }: { id: string }) {
     });
     return () => void listening.then((stop) => stop());
   }, [id]);
+  const look = useSettings((s) => s.settings.dropLook);
+  const Icon = agent ? Paperclip : far ? Upload : TextCursorInput;
   return (
     <div className={`drop ${over ? "on" : ""}`} aria-hidden={!over}>
-      {over && <div>{agent ? t("Suelta para adjuntar", "Drop to attach") : far ? t("Suelta para subirlo al servidor", "Drop to upload it to the server") : t("Suelta para escribir la ruta", "Drop to type the path")}</div>}
+      {over && (
+        <DropZone look={look} icon={<Icon size={24} strokeWidth={1.75} />}>
+          {agent ? t("Suelta para adjuntar", "Drop to attach") : far ? t("Suelta para subirlo al servidor", "Drop to upload it to the server") : t("Suelta para escribir la ruta", "Drop to type the path")}
+        </DropZone>
+      )}
     </div>
   );
 }

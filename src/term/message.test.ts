@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { around, compare, follow, type Given, type Mark, NEW, pieceOf, type Screen, sentAt, steps } from "./message";
+import { around, chosenIn, compare, follow, placeIn, type Given, type Mark, NEW, pieceOf, type Screen, sentAt, sentText, steps } from "./message";
 
 /** What is drawn, with `¦` where the cursor is. */
 function screen(...rows: string[]): Screen {
@@ -94,4 +94,38 @@ test("a picture is one step for the arrows, and a wide letter too", () => {
   const wide: Screen = { y: 0, x: 6, cells: [["❯", " ", "漢", "", "字", "", " "]] };
   expect(steps(wide, { y: 0, x: 2 }, wide)).toBe(2);
   expect(compare({ y: 1, x: 0 }, { y: 0, x: 9 })).toBeGreaterThan(0);
+});
+
+test("what was sent is told from what is being written, from a menu and from what the agent says", () => {
+  expect(sentText(["❯ arregla el borde, y que", "  la línea sea fina", "", "● Voy"], "")).toBe("arregla el borde, y que la línea sea fina");
+  expect(sentText(["› uno", "• Veo", "", ""], "")).toBe("uno");
+  expect(sentText(["> /model", "  ⎿  Set model", "", ""], "")).toBe("/model");
+  for (const [rows, before] of [[["❯ a medias", RULE], RULE], [["❯ a medias", "  todavía", RULE], ""], [["❯ 1. Yes", "  2. No"], ""], [["❯", RULE], ""], [["  dijo > algo"], ""]] as [string[], string][]) expect(sentText(rows, before)).toBeNull();
+});
+
+test("what is chosen of the message is known by how to delete it, and what is not of it is left", () => {
+  const one = screen("❯ antes de esto", RULE, "❯ hola que tal¦", RULE, "  auto mode on");
+  const at = (y: number, a: number, b: number, to = y) => chosenIn(one, { y, x: a }, { y: to, x: b });
+  expect(at(2, 7, 11)).toEqual({ start: { y: 2, x: 7 }, end: { y: 2, x: 11 }, keys: 4, more: 0, before: 5 });
+  // All of the row, with the mark and what is empty after it.
+  expect(at(2, 0, 70)).toMatchObject({ start: { x: 2 }, end: { x: 14 }, keys: 12, before: 1 });
+  expect(at(2, 7, 9, 4)).toMatchObject({ end: { y: 2, x: 14 }, keys: 7 });
+  expect(at(0, 2, 7)).toBeNull();
+  expect(at(0, 2, 7, 2)).toBeNull();
+  expect(at(4, 2, 7)).toBeNull();
+  // Half of a picture is all of it, and one key.
+  const picture = screen("❯ mira [Image #1] y¦");
+  expect(chosenIn(picture, { y: 0, x: 10 }, { y: 0, x: 19 })).toMatchObject({ start: { y: 0, x: 7 }, keys: 3, before: 5 });
+  // In two rows: the edge is not of it, and there may be a space where it was broken.
+  const two = screen("❯ una linea que se", "  rompe aqui¦");
+  expect(chosenIn(two, { y: 0, x: 16 }, { y: 1, x: 7 })).toMatchObject({ keys: 7, more: 1 });
+  expect(chosenIn(screen("❯ 1. Yes¦"), { y: 0, x: 2 }, { y: 0, x: 5 })).toBeNull();
+});
+
+test("a click goes to the nearest place of the message, and out of it to none", () => {
+  const one = screen("❯ antes", RULE, "❯ hola que tal¦", "  y mas", RULE, "  auto mode on");
+  const at = (y: number, x: number) => placeIn(one, { y, x });
+  expect([at(2, 7), at(2, 0), at(2, 60), at(3, 50)]).toEqual([{ y: 2, x: 7 }, { y: 2, x: 2 }, { y: 2, x: 14 }, { y: 3, x: 7 }]);
+  expect([at(0, 3), at(5, 3)]).toEqual([null, null]);
+  expect(placeIn(screen("❯ 1. Yes¦", "  2. No"), { y: 1, x: 3 })).toBeNull();
 });

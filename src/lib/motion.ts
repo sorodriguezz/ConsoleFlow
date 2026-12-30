@@ -7,10 +7,11 @@ const EASE = "cubic-bezier(.22, 1, .36, 1)";
 const LONG = 220;
 const SHORT = 130;
 
-const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+// Without a page, in a test, there is nothing to ask.
+const calm = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
 export function moves() {
   const how = document.documentElement.dataset.motion;
-  return how === "full" || (how !== "less" && !calm.matches);
+  return how === "full" || (how !== "less" && !calm?.matches);
 }
 
 type Way = "fade" | "menu" | "dialog" | "toast" | "left" | "right";

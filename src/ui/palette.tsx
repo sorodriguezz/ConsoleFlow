@@ -1,5 +1,5 @@
 import {
-  Bell, Bookmark, Bot, Columns2, CornerUpLeft, FileSearch, Files, Focus, Folder, FolderOpen, Gauge, GitCommitHorizontal, GitCompare, History, Info, Keyboard, LayoutGrid, ListCollapse, ListFilter, LogOut, type LucideIcon, Maximize2, PanelLeft, PanelRight, Paperclip, PenLine, Plus, RotateCw, Rows2, Save, Search, Server, Settings2,
+  ArchiveRestore, Bell, Bookmark, Bot, CalendarClock, Columns2, CornerUpLeft, FileSearch, Files, Focus, Folder, FolderOpen, Gauge, GitCommitHorizontal, GitCompare, History, Info, Keyboard, KeyRound, LayoutGrid, ListCollapse, ListFilter, LogOut, type LucideIcon, Maximize2, MessageSquareQuote, Mic, MessagesSquare, PanelLeft, PanelRight, Paperclip, PenLine, Plus, RotateCw, Rows2, Save, Search, Server, Settings2,
   SquareTerminal, SunMoon, TextSearch, X,
 } from "lucide-react";
 import { t } from "../lib/i18n";
@@ -38,15 +38,20 @@ const ICONS: Partial<Record<Action, LucideIcon>> = {
   "tab.newWith": SquareTerminal,
   "remote.connect": Server,
   "agent.launch": Bot,
+  "agent.past": MessagesSquare,
+  "agent.prompts": MessageSquareQuote,
   "project.open": FolderOpen,
   "file.find": FileSearch,
   "file.search": TextSearch,
   "changes.past": GitCommitHorizontal,
   "history.search": History,
   "command.saved": Bookmark,
+  "job.list": CalendarClock,
+  "secret.list": KeyRound,
   "pane.together": Keyboard,
   "block.filter": ListFilter,
   "layout.restore": CornerUpLeft,
+  "layout.closed": ArchiveRestore,
   "layout.open": LayoutGrid,
   "layout.save": Save,
   "attention.next": Bell,
@@ -58,6 +63,7 @@ const ICONS: Partial<Record<Action, LucideIcon>> = {
   "pane.close": X,
   "terminal.find": Search,
   "draft.edit": PenLine,
+  "voice.toggle": Mic,
   "file.attach": Paperclip,
   "view.files": Files,
   "changes.show": GitCompare,
@@ -90,7 +96,7 @@ export function paletteRows(): Row[] {
   const servers = t("Servidores", "Servers");
   const recent = t("Proyectos", "Projects");
   const app = "ConsoleFlow";
-  const used = new Set(Object.values(panes).filter((pane) => !pane.remote).map((pane) => pane.projectId));
+  const used = new Set(Object.values(panes).filter((pane) => !pane.remote && !pane.job).map((pane) => pane.projectId));
   const away = projects.filter((project) => !used.has(project.id)).map((project) => project.id);
   const rows: Row[] = [
     // Somebody is waiting: before anything else.
@@ -105,10 +111,10 @@ export function paletteRows(): Row[] {
       icon: <PaneMark pane={pane} size={15} />,
       run: () => focusPane(pane.id),
     })),
-    ...act(open, ["tab.new", "tab.newWith", "remote.connect", "agent.launch", "project.open", "file.find", "file.search", "command.saved", "history.search", "layout.restore", "layout.open"], { "layout.restore": closed.length > 0, "layout.open": layouts.length > 0 }),
+    ...act(open, ["tab.new", "tab.newWith", "remote.connect", "agent.launch", "agent.prompts", "agent.past", "project.open", "file.find", "file.search", "command.saved", "job.list", "secret.list", "history.search", "layout.restore", "layout.closed", "layout.open"], { "layout.restore": closed.length > 0, "layout.closed": closed.length > 0, "layout.open": layouts.length > 0 }),
     ...shellsInOrder().map(({ profile }) => ({ id: `shell ${profile.id}`, name: t(`Nueva terminal con ${profile.name}`, `New terminal with ${profile.name}`), detail: profile.program, group: open, quiet: true, icon: icon(SquareTerminal), run: () => void openTab({ profile }) })),
     ...[...settings().remotes].sort(byName).map((one, at) => ({ id: `remote ${one.id}`, name: t(`Conectar con ${one.name}`, `Connect to ${one.name}`), detail: addressOf(one), group: servers, quiet: at >= 5, icon: icon(Server), run: () => void connect(one) })),
-    ...act(terminal, ["pane.splitRight", "pane.splitDown", "pane.maximize", "pane.together", "terminal.find", "block.filter", "draft.edit", "file.attach", "pane.restart", "pane.close"], { "pane.maximize": several, "pane.together": several, "block.filter": (terms.get(here?.id ?? "")?.snapshot().blocks.length ?? 0) > 0 }),
+    ...act(terminal, ["pane.splitRight", "pane.splitDown", "pane.maximize", "pane.together", "terminal.find", "block.filter", "draft.edit", "voice.toggle", "file.attach", "pane.restart", "pane.close"], { "pane.maximize": several, "pane.together": several, "block.filter": (terms.get(here?.id ?? "")?.snapshot().blocks.length ?? 0) > 0 }),
     ...hidden(terminal, "terminal.clear", "pane.next", "pane.previous", "pane.equalize", "tab.next", "tab.previous", "layout.save", "block.previous", "block.next", "block.previousFailed", "block.attachError", "file.openUnderCursor"),
     ...act(view, ["view.files", "changes.show", "changes.past", "attention.show", "usage.show", "view.sidebar", "view.inspector", "view.focus", "view.theme"]),
     ...hidden(view, "view.blocks", "view.folded", "zoom.in", "zoom.out", "zoom.reset"),

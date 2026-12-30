@@ -89,10 +89,23 @@ it("in a small window what is worked on keeps its room, and nothing is lost: the
   const sessions = await app.eval(() => document.querySelectorAll(".sidebar .session").length);
   await app.resize(640, 420);
   await eventually("the marks", async () => (await wide(".sidebar")) < 60);
-  expect(await app.eval(() => [...document.querySelectorAll<HTMLElement>(".sidebar .session")].map((one) => [one.offsetWidth, !!one.getAttribute("aria-label"), !!one.title]))).toEqual(Array(sessions).fill([36, true, true]));
+  expect(await app.eval(() => [...document.querySelectorAll<HTMLElement>(".sidebar .session")].map((one) => [one.offsetWidth, !!one.getAttribute("aria-label"), /* The app says it itself while it is pointed at. */ !!one.title || one.matches(":hover")]))).toEqual(Array(sessions).fill([36, true, true]));
   expect(await wide(".center")).toBeGreaterThan(580);
   await app.resize(1280, 800);
   await eventually("all of it again", async () => (await wide(".sidebar")) > 200);
+});
+
+it("the settings take what the window gives them", async () => {
+  await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "appearance" } }));
+  const size = () => app.eval(() => { const box = document.querySelector(".modal.settings")!.getBoundingClientRect(); return { wide: Math.round(box.width), high: Math.round(box.height), in: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight, window: [innerWidth, innerHeight] }; });
+  await app.resize(1000, 640);
+  await eventually("in a small one", async () => { const now = await size(); return now.window[0] === 1000 && now.in && now.high === now.window[1] - 48; });
+  const small = await size();
+  await app.resize(1360, 820);
+  await eventually("in a larger one", async () => { const now = await size(); return now.in && now.wide > small.wide + 100 && now.high > small.high + 80; });
+  if (process.env.SHOTS) (await sleep(300), await app.snapshot(join(process.env.SHOTS, "ajustes-grande.png")));
+  await app.resize(1280, 800);
+  await app.press("Escape");
 });
 
 it("a session has its buttons in the sidebar: more actions, a name and closing", async () => {
@@ -171,6 +184,56 @@ describe("with the keyboard", () => {
     expect((await tabs()).active).toBe(all[2]);
     await cmd("Digit1", "1");
     await set(app, "keys", {});
+  });
+  it.runIf(mac)("each side panel has its key, from the terminal too, and it can be another one", async () => {
+    const seen = () => app.eval(() => [".sidebar", ".inspector"].map((one) => document.querySelector(one) !== null).join());
+    const [left, right] = (await seen()).split(",").map((one) => one === "true");
+    await app.eval(() => document.querySelector<HTMLElement>(".pane.focused .xterm-helper-textarea")!.focus());
+    await cmd("KeyB", "b");
+    await eventually("the left one", async () => (await seen()) === `${!left},${right}`);
+    await cmd("KeyJ", "j");
+    await eventually("the right one", async () => (await seen()) === `${!left},${!right}`);
+    await set(app, "keys", { "view.sidebar": "mod+shift+l", "view.inspector": "mod+shift+r" });
+    await cmd("KeyL", "l", { shiftKey: true });
+    await cmd("KeyR", "r", { shiftKey: true });
+    await eventually("both, with the new ones", async () => (await seen()) === `${left},${right}`);
+    expect(await app.eval(() => document.querySelector('.topbar [aria-label="Panel lateral"]')!.getAttribute("title"))).toMatch(/L$/);
+    await set(app, "keys", {});
+  });
+  it("what a button does is said by the app, a little after it is pointed at", async () => {
+    const seen = await app.eval(async () => {
+      const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+      const one = document.querySelector<HTMLElement>('.topbar [aria-label="Panel lateral"]')!;
+      const other = document.querySelector<HTMLElement>('.topbar [aria-label="Nueva pestaña"]')!;
+      const tip = document.querySelector<HTMLElement>(".app-tip")!;
+      const over = (it: Element) => it.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+      const says = () => (tip.hidden ? "" : [...tip.childNodes].map((part) => part.textContent).join("|"));
+      const title = one.title;
+      over(document.body);
+      await wait(400);
+      over(one.firstElementChild!);
+      await wait(150);
+      const soon = says();
+      await wait(600);
+      const [then, own, box] = [says(), one.title, tip.getBoundingClientRect()];
+      const inside = box.left >= 0 && box.top >= one.getBoundingClientRect().bottom && box.right <= window.innerWidth;
+      over(other);
+      await wait(250);
+      const next = says();
+      other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+      const pressed = says();
+      over(document.body);
+      return { soon, then, own, inside, next, pressed, back: one.title === title && other.title !== "" };
+    });
+    expect(seen).toMatchObject({ soon: "", own: "", inside: true, pressed: "", back: true });
+    expect(seen.then).toMatch(/^Panel lateral\|\S+B$/);
+    expect(seen.next).toMatch(/^Nueva pestaña/);
+    if (process.env.SHOTS) {
+      await app.eval(() => void document.querySelector('.topbar [aria-label="Panel lateral"]')!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
+      await sleep(800);
+      await app.snapshot(join(process.env.SHOTS, "tip.png"));
+      await app.eval(() => void document.body.dispatchEvent(new PointerEvent("pointerover", { bubbles: true })));
+    }
   });
   it("the palette finds with a few letters, and gives the keyboard back", async () => {
     await perform(app, "app.palette");
@@ -253,14 +316,14 @@ describe("with the keyboard", () => {
 it("half a number written in the settings cuts nothing", async () => {
   const kept = () => app.eval(() => window.__cf.settings.getState().settings.scrollback as number);
   const write = (value: string) => app.eval((value) => {
-    const input = [...document.querySelectorAll<HTMLInputElement>('.settings input[type="number"]')].find((one) => one.max === "200000")!;
+    const input = [...document.querySelectorAll<HTMLInputElement>('.settings .stepper input')].find((one) => one.getAttribute("aria-valuemax") === "200000")!;
     input.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
     input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" }));
   }, value);
   const before = await kept();
   await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
-  await app.until("the field", () => document.querySelector('.settings input[max="200000"]') !== null);
+  await app.until("the field", () => document.querySelector('.settings input[aria-valuemax="200000"]') !== null);
   await write("200");
   await sleep(100);
   expect(await kept()).toBe(before);
@@ -289,7 +352,10 @@ describe("the look", () => {
     await app.choose(join(work, "fuera.json"));
     await app.click("Exportar…");
     await eventually("the file", async () => { try { return JSON.parse(readFileSync(join(work, "fuera.json"), "utf8")); } catch { return null; } });
-    await app.click("Quitar este tema");
+    await app.click("Quitar «Importado 1»");
+    // It was a dark one: what is left is the usual dark, not a jump to the light.
+    await eventually("the usual dark", async () => (await back()) === "#161617");
+    await set(app, "theme", "system");
     await eventually("the one before", async () => (await back()) === before);
     await shut();
   });

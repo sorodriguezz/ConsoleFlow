@@ -9,6 +9,7 @@ import { ACTIONS, type Action, defaultKey, isReserved, keymap, keyOf, normal, sh
 import { expand, usual, variables } from "./template";
 import { drawPrompt, PIECES, PROMPT, promptColors, SCHEMES, STYLES } from "./prompt";
 import { ACCENTS, contrast, DARK, distance, exportTheme, importTheme, LIGHT, palette } from "./theme";
+import { mixed, THEMES } from "./themes";
 
 const press = (key: string, code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>> = {}) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
 
@@ -53,7 +54,7 @@ describe("keys", () => {
 
 describe("themes", () => {
   const accents = [...ACCENTS.map((one) => one.id), "#777777", "#ffff00", "#000080"];
-  test.each([DARK, LIGHT])("text can be read with every accent, $ui.bg", (theme) => {
+  test.each(THEMES)("text can be read with every accent, $id", (theme) => {
     for (const accent of accents)
       for (const high of [false, true]) {
         const p = palette(theme, accent, high);
@@ -65,7 +66,13 @@ describe("themes", () => {
       }
   });
   test("the terminal's colours can be read on its ground", () => {
-    for (const theme of [DARK, LIGHT]) theme.ansi.forEach((color, at) => at !== 0 && expect(contrast(color, theme.ui.bg), `${theme.id} ${at}`).toBeGreaterThanOrEqual(3));
+    // Also with the colours of any other, which is how they are mixed.
+    for (const theme of THEMES.flatMap((one) => [one, ...THEMES.filter((other) => other.dark === one.dark).map((other) => mixed(one, other))])) theme.ansi.forEach((color, at) => at !== 0 && expect(contrast(color, theme.ui.bg), `${theme.id} ${at}`).toBeGreaterThanOrEqual(3));
+  });
+  test("each has its own name, and says what it is", () => {
+    expect(new Set(THEMES.map((one) => one.id)).size).toBe(THEMES.length);
+    for (const one of THEMES) expect([one.dark, one.ansi.length], one.id).toEqual([one.family !== "light", 16]);
+    for (const one of THEMES.filter((one) => one.family === "black")) expect(one.ui.bg).toBe("#000000");
   });
   test("one goes out and comes back the same", () => {
     expect(importTheme(exportTheme(LIGHT), "x")).toEqual({ ...LIGHT, id: "x" });
@@ -83,17 +90,17 @@ describe("themes", () => {
 });
 
 describe("the prompt", () => {
-  const all = [DARK, LIGHT].flatMap((theme) => ACCENTS.flatMap(({ id }) => SCHEMES.map((scheme) => ({ theme, id, scheme }))));
-  test("can be read with every theme, accent and set of colours, and one piece is told from the next", () => {
-    for (const { theme, id, scheme } of all)
-      for (const style of ["ribbon", "plain"] as const) {
+  const all = THEMES.flatMap((theme) => ["theme", ...ACCENTS.map((one) => one.id)].flatMap((id) => SCHEMES.map((scheme) => ({ theme, id, scheme }))));
+  test.each(["ribbon", "plain", "round", "badge"] as const)("%s can be read with every theme, accent and set of colours, and one piece is told from the next", (style) => {
+    for (const { theme, id, scheme } of all) {
         const c = promptColors(theme, id, false, { style, scheme });
         const where = `${theme.id} ${id} ${scheme} ${style}`;
         for (const [piece, { ground, ink, plain }] of Object.entries(c.pieces)) {
           expect(contrast(ink, ground), `${where} ${piece}`).toBeGreaterThanOrEqual(4.5);
           expect(contrast(plain, theme.ui.bg), `${where} ${piece} plain`).toBeGreaterThanOrEqual(4.5);
         }
-        expect(contrast(c.dirty, style === "plain" ? theme.ui.bg : c.pieces.git.ground), `${where} dirty`).toBeGreaterThanOrEqual(3);
+        expect(contrast(c.dirty, style === "plain" ? theme.ui.bg : style === "badge" ? c.card.ground : c.pieces.git.ground), `${where} dirty`).toBeGreaterThanOrEqual(3);
+        if (style === "round" || style === "badge") continue;
         const grounds = PIECES.map((piece) => c.pieces[piece].ground);
         expect(new Set(grounds).size, where).toBe(PIECES.length);
         for (const piece of ["who", "git"]) expect(distance(c.pieces[piece].ground, c.pieces.dir.ground), `${where} ${piece} beside the folder`).toBeGreaterThan(20);
@@ -103,7 +110,7 @@ describe("the prompt", () => {
     const c = promptColors(DARK, "blue", false, PROMPT);
     for (const style of STYLES) {
       const text = (values: object) => drawPrompt({ ...PROMPT, style, pieces: ["git", "dir", "code"] }, c, { values, changed: 3, far: " ↑1" }).flat().map((one) => one.text).join("");
-      expect(text({ dir: "tienda", git: "main", code: "2" }), style).toMatch(/main ↑1 ●3.*tienda.*✕ 2/);
+      expect(text({ dir: "tienda", git: "main", code: "2" }), style).toMatch(/main ↑1 ●3.*tienda.*✕ +2/);
       expect(text({ dir: "tienda" }), style).not.toMatch(/●|✕/);
     }
   });

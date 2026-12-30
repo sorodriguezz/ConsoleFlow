@@ -4,7 +4,7 @@ import type { Plan, UsageRow } from "../lib/contracts";
 import { clock, compact, number, until } from "../lib/format";
 import { lang, t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
-import { leftOf, levelOf, limitName, modelName, type Period, type Sum, summarize, type Usage as Summary } from "../lib/usage";
+import { amountOf, amountText, levelOf, limitName, modelName, type Period, type Sum, summarize, type Usage as Summary } from "../lib/usage";
 import { hasLogs, LOGGED, namesOf } from "../state/installed";
 import { readPlans, usePlans } from "../state/plans";
 import { useSettings } from "../state/settings";
@@ -136,9 +136,10 @@ export function Usage() {
   );
 }
 
-/** Each window of a plan: how much is left of it and when it starts again; or why it is not known. */
+/** Each window of a plan: how much is left of it, or used, and when it starts again; or why it is not known. */
 export function Limits({ plan }: { plan: Plan }) {
   const now = Date.now();
+  const shows = useSettings((s) => s.settings.limitShows);
   const why = {
     signedOut: t("No hay una sesión abierta en este programa. Ábrelo una vez e inicia sesión.", "This program is not signed in. Open it once and sign in."),
     none: t("Esta cuenta no informa límites.", "This account reports no limits."),
@@ -150,14 +151,14 @@ export function Limits({ plan }: { plan: Plan }) {
       {plan.limits.map((limit) => {
         const over = limit.resetsAt !== null && limit.resetsAt <= now;
         const used = over ? 0 : limit.used;
-        const left = leftOf(used);
-        const said = number(left, left > 0 && left < 1 ? 1 : 0);
+        const amount = amountOf(used, shows);
+        const said = number(amount, amount > 0 && amount < 1 ? 1 : 0);
         return (
           <div key={`${limit.kind} ${limit.scope}`} className={`limit ${levelOf(used)}`}>
             <span>{limitName(limit)}</span>
-            <b>{t(`queda ${said} %`, `${said}% left`)}</b>
-            <div className="bar" role="meter" aria-label={limitName(limit)} aria-valuenow={Math.round(left)} aria-valuemin={0} aria-valuemax={100}>
-              <i style={{ width: `${left}%` }} />
+            <b>{amountText(said, shows)}</b>
+            <div className="bar" role="meter" aria-label={limitName(limit)} aria-valuenow={Math.round(amount)} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${amount}%` }} />
             </div>
             <small>
               {over

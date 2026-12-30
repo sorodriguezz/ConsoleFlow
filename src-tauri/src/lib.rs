@@ -27,15 +27,19 @@ mod plans;
 mod ports;
 mod procs;
 mod prompt;
+mod secret_run;
 mod secret_scan;
+mod secrets;
 mod shell_integration;
 mod shells;
 mod ssh;
+mod talks;
 mod term;
 #[cfg(feature = "test-bridge")]
 mod test_bridge;
 mod updates;
 mod versions;
+mod voice;
 mod web_chrome;
 mod window;
 
@@ -61,6 +65,12 @@ fn is_app_page(url: &tauri::Url) -> bool {
 #[allow(deprecated)]
 pub(crate) fn install_tls() {
     let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+/// `cf-run`, which is this same program under another name (`secret_run.rs`), or the one that listens (`voice.rs`).
+/// Nothing if it was started as itself.
+pub fn helper() -> Option<i32> {
+    secret_run::is_it().then(secret_run::main).or_else(voice::helper)
 }
 
 const RELEASES: &str = "https://github.com/sorodriguezz/ConsoleFlow/releases/latest";
@@ -146,6 +156,10 @@ pub fn run() {
             app.manage(commands::Fetching::default());
             app.manage(commands::ShownPrompt::default());
             app.manage(updates::Downloaded::default());
+            app.manage(voice::Voice::default());
+            secrets::install();
+            let handle = app.handle().clone();
+            app.manage(secrets::Secrets::new(attention.clone(), Box::new(move |work| work(&handle.state::<db::Db>()))));
             app.manage(attention);
             app.manage(hooks);
             app.manage(attachments);
@@ -271,6 +285,10 @@ pub fn run() {
             commands::attach_read,
             commands::attach_thumbnail,
             commands::attach_docx,
+            commands::secrets_list,
+            commands::secret_save,
+            commands::secret_remove,
+            commands::secret_forget,
             commands::notices,
             commands::notice_answer,
             commands::notice_report,
@@ -280,6 +298,8 @@ pub fn run() {
             commands::agents_detect,
             commands::ssh_look,
             commands::far_look,
+            commands::far_sessions,
+            commands::agent_talks,
             commands::lang_list,
             commands::lang_find,
             commands::lang_start,
@@ -295,6 +315,10 @@ pub fn run() {
             commands::account_remove,
             commands::usage_rows,
             commands::usage_forget,
+            voice::voice_look,
+            voice::voice_start,
+            voice::voice_stop,
+            voice::voice_settings,
         ])
         .build(context)
         .expect("ConsoleFlow could not start");

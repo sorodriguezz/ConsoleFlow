@@ -12,6 +12,8 @@ simulado demuestra que ConsoleFlow cumple su parte, no que el producto real resp
 | Avisos de permiso con identificador, en terminal | sí, por hooks | no | no | no | no | no |
 | Qué hace y qué archivos cambió | sí | no | no | no | no | no |
 | Continuar la conversación al reabrir | la misma | la última de la carpeta | la última | la última | la última | no |
+| Elegir una conversación anterior | sí | sí | no | sí | no | no |
+| Varias cuentas | sí | sí | no | no: guarda una por equipo | no | no |
 | Avisar de una versión nueva | sí | sí | sí | sí | sí | no |
 | Límites de la suscripción | sí | sí | no los publica | sí | no los publica | no |
 | Actividad (tokens y tiempo) | sí | sí | no | no | no | no |

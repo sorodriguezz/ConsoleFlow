@@ -4,6 +4,7 @@ import { leaving, startMoving, useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { useCompact } from "../lib/room";
 import { useFlash } from "../state/attention";
+import { FlashLight } from "./Looks";
 import { useSettings } from "../state/settings";
 import { dismissToast, useWorkspace } from "../state/workspace";
 import { keyFor, perform } from "./actions";
@@ -18,6 +19,7 @@ import { Notices } from "./Notices";
 import { Offers } from "./Offers";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
+import { VoicePill } from "./Voice";
 import { Writer } from "./Writer";
 
 export function App() {
@@ -52,6 +54,7 @@ export function App() {
       <Offers />
       <SentPeek />
       <Notices />
+      <VoicePill />
       <MenuHost />
       <Toasts />
       <Dragged />
@@ -70,10 +73,10 @@ function Dragged() {
   );
 }
 
-/** A light around the window, once, when an agent finishes. */
+/** A light over the window, once, when an agent finishes. */
 function Flash() {
-  const times = useFlash((s) => s.times);
-  return times > 0 && <div key={times} className="flash" aria-hidden="true" />;
+  const { times, look } = useFlash();
+  return times > 0 && <FlashLight key={times} look={look} />;
 }
 
 function Toasts() {
@@ -83,8 +86,15 @@ function Toasts() {
   return (
     <div ref={box} className="toasts" role="status" aria-live="polite">
       {toasts.map((one) => (
-        <div key={one.id} ref={leaving("toast")}>
+        <div key={one.id} ref={leaving("toast")} className={`toast ${one.copied ? "copied" : ""}`}>
+          {one.copied && (
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="8" cy="8" r="7" />
+              <path d="M4.8 8.3 7.1 10.6 11.3 5.9" pathLength="1" />
+            </svg>
+          )}
           <span>{one.text}</span>
+          {one.copied?.note && <small>{one.copied.note}</small>}
           {one.action && (
             <Button
               kind="quiet"
@@ -96,9 +106,11 @@ function Toasts() {
               {one.action.label}
             </Button>
           )}
-          <IconButton label={t("Cerrar", "Close")} onClick={() => dismissToast(one.id)}>
-            <X size={12} />
-          </IconButton>
+          {!one.copied && (
+            <IconButton label={t("Cerrar", "Close")} onClick={() => dismissToast(one.id)}>
+              <X size={12} />
+            </IconButton>
+          )}
         </div>
       ))}
     </div>

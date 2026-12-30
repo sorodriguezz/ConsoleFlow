@@ -1,10 +1,11 @@
 [package]
 name = "consoleflow"
-version = "0.1.7"
+version = "1.0.0"
 description = "ConsoleFlow — a terminal for people who work with agents"
 edition = "2021"
 license = "MIT"
 publish = false
+default-run = "consoleflow"
 
 [lib]
 name = "consoleflow_lib"
@@ -14,7 +15,14 @@ crate-type = ["rlib"]
 name = "consoleflow"
 path = "src/main.rs"
 
+[[bin]]
+name = "cf-run"
+path = "src/bin/cf-run.rs"
+required-features = ["helper"]
+
 [features]
+# `cf-run` as a program of its own. Only on Windows (`tauri.windows.conf.json`).
+helper = []
 # Drives the real window from `tests/desktop`, over stdin and stdout. Never part of a release.
 test-bridge = ["tauri/custom-protocol", "dep:objc2-web-kit", "dep:objc2-app-kit"]
 
@@ -67,6 +75,9 @@ quick-xml = "0.41"
 similar = "2"
 memchr = "2"
 sys-locale = "0.3"
+# Where the secrets are: the keychain of each system, with one way to ask. A value is wiped from memory when it is let go.
+keyring-core = "1.1"
+zeroize = { version = "1", features = ["serde"] }
 # What is deleted in Files goes to the trash of the system. Linux needs `freedesktop`, and `jiff` for the date it was deleted.
 trash = { version = "5", default-features = false, features = ["coinit_apartmentthreaded", "freedesktop", "jiff"] }
 
@@ -74,18 +85,26 @@ trash = { version = "5", default-features = false, features = ["coinit_apartment
 libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1", features = ["keychain"] }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSBundle", "NSSet", "NSArray", "NSUserDefaults", "NSValue"] }
+objc2-foundation = { version = "0.3", features = ["NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSBundle", "NSSet", "NSArray", "NSUserDefaults", "NSValue", "NSLocale", "NSRunLoop"] }
 objc2-user-notifications = { version = "0.3", features = ["block2", "UNUserNotificationCenter", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger"] }
 block2 = "0.6"
+# Dictation: the microphone, and the system's own speech recognition (`voice.rs`).
+objc2-speech = { version = "0.3", default-features = false, features = ["std", "block2", "objc2-core-media", "SFSpeechRecognizer", "SFSpeechRecognitionRequest", "SFSpeechRecognitionTask", "SFSpeechRecognitionTaskHint", "SFSpeechRecognitionResult", "SFTranscription", "SFSpeechRecognitionMetadata"] }
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "dispatch2", "objc2-core-media", "AVCaptureDevice", "AVCaptureInput", "AVCaptureOutputBase", "AVCaptureAudioDataOutput", "AVCaptureSession", "AVMediaFormat"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMSampleBuffer"] }
+dispatch2 = { version = "0.3", default-features = false, features = ["std", "objc2"] }
 objc2-web-kit = { version = "0.3", optional = true, features = ["WKWebView", "WKSnapshotConfiguration", "block2"] }
 objc2-app-kit = { version = "0.3", optional = true, features = ["NSImage", "NSBitmapImageRep", "NSImageRep", "NSView", "NSResponder"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+zbus-secret-service-keyring-store = { version = "2", features = ["crypto-rust"] }
 notify-rust = "4"
 webkit2gtk = "3.1"
 
 [target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { version = "1", default-features = false }
 # Where the window goes when it is closed. Not on Linux: it needs a library that may not be there.
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-winrt-notification = "0.7"

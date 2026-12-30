@@ -63,7 +63,7 @@ export function Rendered({ file, text, scroll }: { file: OpenFile; text: string;
   if (kind === "svg")
     return (
       <div ref={scroll} className="preview looks" tabIndex={0} role="group" aria-label={t("Vista", "View")}>
-        <Canvas data={late} type="image/svg+xml" name={baseName(file.path)} width={null} />
+        <Canvas data={late} type="image/svg+xml" name={baseName(file.path)} size={null} />
       </div>
     );
   return <Markdown file={file} text={late} scroll={scroll} />;

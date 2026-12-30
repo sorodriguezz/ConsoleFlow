@@ -15,6 +15,7 @@ const TOOLS: Record<string, () => string> = {
   execute: () => t("Ejecutar un comando", "Run a command"),
   Bash: () => t("Ejecutar un comando", "Run a command"),
   WebFetch: () => t("Abrir una dirección", "Open an address"),
+  secret: () => t("Usar un secreto", "Use a secret"),
   permissions: () => t("Ampliar sus permisos", "Widen its permissions"),
 };
 export const toolName = (tool: string) => TOOLS[tool]?.() ?? tool;
@@ -34,6 +35,7 @@ export function Request({ id, fingerprint, request, who, answerable }: { id: str
     });
   };
   const long = request.action.length > 600;
+  const secret = request.tool === "secret" ? (request.arguments as { secrets: string[]; program: string; changed: boolean }) : null;
   return (
     <section className="request" aria-label={t("Solicitud de permiso", "Permission request")}>
       <header>
@@ -47,8 +49,16 @@ export function Request({ id, fingerprint, request, who, answerable }: { id: str
         </button>
       )}
       {request.reason && <p>{request.reason}</p>}
+      {secret && (
+        <p>
+          {t("Recibirá el valor de ", "It will get the value of ")}
+          <code>{secret.secrets.join(", ")}</code>. {t("Permítelo solo si sabes qué hace.", "Allow it only if you know what it does.")}
+        </p>
+      )}
+      {secret?.changed && <p className="problem">{t("Lo permitiste siempre, pero desde entonces cambió algo de lo que ejecuta.", "You always allowed it, but something of what it runs has changed since.")}</p>}
       <p className="dim">
         {t("En", "In")} {shortPath(request.cwd)}
+        {secret && !secret.program.startsWith(request.cwd) && ` · ${shortPath(secret.program)}`}
       </p>
       {request.diff && request.diff.length > 0 && <Diff hunks={request.diff} />}
       {answerable ? (
@@ -58,7 +68,7 @@ export function Request({ id, fingerprint, request, who, answerable }: { id: str
           </Button>
           {request.canRemember && (
             <Button disabled={busy} onClick={() => answer({ decision: "allowSession" })}>
-              {t("Permitir en esta sesión", "Allow in this session")}
+              {secret ? t("Siempre este comando", "Always this command") : t("Permitir en esta sesión", "Allow in this session")}
             </Button>
           )}
           <Button kind="main" disabled={busy} onClick={() => answer({ decision: "allow" })}>

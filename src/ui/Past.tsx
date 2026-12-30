@@ -7,7 +7,7 @@ import { lang, t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName } from "../lib/platform";
 import { useSettings } from "../state/settings";
-import { confirm, toast, useWorkspace } from "../state/workspace";
+import { confirm, copied, toast, useWorkspace } from "../state/workspace";
 import { Button, IconButton } from "./bits";
 import { type Act, Change, STATE } from "./Changes";
 import { canTell, tellAgent } from "./files";
@@ -68,8 +68,8 @@ export function Past({ info, busy, act, onUndone }: { info: GitInfo; busy: strin
     if (await act("undo", async () => void (message = await ipc.gitUndoCommit(root, one.id)))) onUndone(message);
   };
   const entries = (one: Commit, first: boolean): Entry[] => [
-    { label: t("Copiar el identificador", "Copy the identifier"), run: () => void navigator.clipboard.writeText(one.id).then(() => toast(t("Copiado.", "Copied."))) },
-    { label: t("Copiar el mensaje", "Copy the message"), run: () => void ipc.gitCommitFiles(root, one.id).then(([message]) => navigator.clipboard.writeText(message)).then(() => toast(t("Copiado.", "Copied."))) },
+    { label: t("Copiar el identificador", "Copy the identifier"), run: () => void navigator.clipboard.writeText(one.id).then(() => copied()) },
+    { label: t("Copiar el mensaje", "Copy the message"), run: () => void ipc.gitCommitFiles(root, one.id).then(([message]) => navigator.clipboard.writeText(message)).then(() => copied()) },
     ...(canTell() ? [{ label: t("Pasar al agente", "Give to the agent"), run: () => void tellAgent(`${t("La confirmación", "The commit")} ${one.id.slice(0, 10)} («${one.subject}») `) }] : []),
     ...(first && undoable ? ["-" as const, { label: t("Deshacer esta confirmación…", "Undo this commit…"), run: () => void undo(one) }] : []),
   ];
