@@ -23,7 +23,7 @@ jobs:
     name: ${{ matrix.target }}
     runs-on: >-
       ${{ fromJSON('{
-        "aarch64-apple-darwin": "macos-15", "x86_64-apple-darwin": "macos-15-intel",
+        "aarch64-apple-darwin": "macos-15", "x86_64-apple-darwin": "macos-15",
         "aarch64-pc-windows-msvc": "windows-11-arm", "x86_64-pc-windows-msvc": "windows-2025",
         "aarch64-unknown-linux-gnu": "ubuntu-22.04-arm", "x86_64-unknown-linux-gnu": "ubuntu-22.04"
       }')[matrix.target] }}
@@ -31,7 +31,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Cada destino se compila en su propia arquitectura. Los de Linux, en lo más antiguo en que tienen que abrir:
+        # Cada destino se compila en su propia arquitectura, menos el de Mac con Intel: GitHub apenas tiene de esos, y se
+        # compila y se abre (con Rosetta) en uno con chip de Apple. Los de Linux, en lo más antiguo en que tienen que abrir:
         # la biblioteca de C que piden es la de donde se compilan.
         target: ${{ fromJSON(inputs.release && '["aarch64-apple-darwin","x86_64-apple-darwin","aarch64-pc-windows-msvc","x86_64-pc-windows-msvc"]' || '["aarch64-apple-darwin","x86_64-apple-darwin","aarch64-pc-windows-msvc","x86_64-pc-windows-msvc","aarch64-unknown-linux-gnu","x86_64-unknown-linux-gnu"]') }}
     steps:
