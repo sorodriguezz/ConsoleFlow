@@ -78,7 +78,7 @@ describe("the row of what is left", () => {
     await app.eval((all) => window.__cf.settings.setState((s: any) => ({ settings: { ...s.settings, plans: all } })), [one("claude", "Claude Code", [0, 0], 3), one("codex", "Codex CLI", [60, 81], 3), one("agy", "Antigravity", [100, 30], 0.75)]);
     const seen = () => app.eval(() => {
       const inside = (it: Element) => { const [a, b] = [it.getBoundingClientRect(), document.querySelector(".sidebar")!.getBoundingClientRect()]; return a.width > 0 && a.left >= b.left && a.right <= b.right; };
-      return { says: [...document.querySelectorAll<HTMLElement>(".plan-left b")].map((it) => it.innerText), cut: [...document.querySelectorAll<HTMLElement>(".plan-left b")].some((it) => it.scrollWidth > it.clientWidth), inside: [...document.querySelectorAll(".plan-left")].every(inside), settings: inside(document.querySelector('.sidebar footer [aria-label="Ajustes"] svg')!), word: document.querySelector<HTMLElement>(".sidebar footer .new-agent span")!.offsetWidth > 40 };
+      return { says: [...document.querySelectorAll<HTMLElement>(".plan-left b")].map((it) => it.innerText.replace(/\s/g, "")), cut: [...document.querySelectorAll<HTMLElement>(".plan-left b")].some((it) => it.scrollWidth > it.clientWidth), inside: [...document.querySelectorAll(".plan-left")].every(inside), settings: inside(document.querySelector('.sidebar footer [aria-label="Ajustes"] svg')!), word: document.querySelector<HTMLElement>(".sidebar footer .new-agent span")!.offsetWidth > 40 };
     });
     for (const width of [160, 232, 420]) {
       await set(app, "sidebarWidth", width);
@@ -87,12 +87,14 @@ describe("the row of what is left", () => {
       if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, `limites-${width}.png`));
     }
     // The others fit too, from the narrowest one.
-    for (const look of ["parts", "fill", "rings", "numbers", "list"]) {
+    // Also with the wide letters some systems have.
+    for (const [look, face] of ["parts", "fill", "rings", "numbers", "list", "bars"].flatMap((look) => [[look, ""], [look, "Verdana"]])) {
       await set(app, "limitLook", look);
+      await app.eval((face) => document.documentElement.style.setProperty("--ui", face), face);
       for (const width of [160, 232]) {
         await set(app, "sidebarWidth", width);
         await sleep(600);
-        expect(await seen(), `${look} ${width}`).toMatchObject({ cut: false, inside: true, settings: true });
+        expect(await seen(), `${look} ${face} ${width}`).toMatchObject({ cut: false, inside: true, settings: true });
         if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, `limites-${look}-${width}.png`));
       }
     }

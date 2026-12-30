@@ -274,7 +274,8 @@
 .left.bad { --left: var(--over); --gone: color-mix(in srgb, var(--over) 35%, var(--card-active)); }
 .who-left { position: relative; display: grid; place-items: center; }
 .who-left > * { grid-area: 1 / 1; }
-.left b { overflow: hidden; color: var(--dim); font-size: 11.5px; font-weight: 550; font-variant-numeric: tabular-nums; letter-spacing: -.01em; text-align: right; white-space: nowrap; }
+/* Not inline: WebKitGTK keeps the room of the sign once it is hidden. */
+.left b { display: flex; justify-content: flex-end; overflow: hidden; color: var(--dim); font-size: 11.5px; font-weight: 550; font-variant-numeric: tabular-nums; letter-spacing: -.01em; text-align: right; white-space: nowrap; }
 .left b i { font-style: normal; }
 .plan-left:hover .left b { color: var(--text); }
 .left.warn b, .plan-left:hover .left.warn b { color: var(--warn); }
@@ -290,12 +291,13 @@
 .left .left-fill { position: absolute; z-index: -1; inset: 1px; overflow: hidden; border-radius: 6px; background: color-mix(in srgb, var(--gone) 45%, transparent); }
 .left .left-fill::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--part); background: color-mix(in srgb, var(--left) 34%, transparent); transition: width 500ms cubic-bezier(.2, 0, 0, 1); }
 .left.as-rings { gap: 2px; padding: 5px 5px 5px 4px; }
+.left.as-rings b { font-size: 11px; letter-spacing: -.03em; }
 @container (max-width: 66px) { .left.as-rings b i { display: none; } }
 .left .ring { width: 24px; height: 24px; fill: none; stroke: var(--gone); stroke-width: 2.4; }
 .left .ring .on { stroke: var(--left); stroke-linecap: round; transition: stroke-dasharray 500ms cubic-bezier(.2, 0, 0, 1); }
 .left.as-numbers { padding: 6px 7px; }
 .plan-box[data-look="list"] { grid-template-columns: 1fr; gap: 0; }
-.left.as-list { grid-template-columns: auto minmax(0, 1fr) 40px 36px; gap: 7px; padding: 6px 7px; }
+.left.as-list { grid-template-columns: auto minmax(0, 1fr) 40px 40px; gap: 7px; padding: 6px 7px; }
 .left.as-list .name { overflow: hidden; color: var(--dim); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .left.as-list .bar { grid-column: 3; grid-row: 1; }
 .left.as-list b { grid-column: 4; grid-row: 1; }
@@ -307,7 +309,7 @@
   .left.as-rings { grid-template-columns: 1fr; padding: 4px; }
   .left.as-rings b { display: none; }
 }
-@container (max-width: 160px) { .left.as-list { grid-template-columns: auto minmax(0, 1fr) 36px; } .left.as-list .bar { display: none; } .left.as-list b { grid-column: 3; } }
+@container (max-width: 160px) { .left.as-list { grid-template-columns: auto minmax(0, 1fr) 40px; } .left.as-list .bar { display: none; } .left.as-list b { grid-column: 3; } }
 /* As it is seen there, to choose it. */
 .limit-look { display: grid; align-items: center; height: 74px; padding: 0 9px; border-radius: 8px; background: var(--panel); font-weight: 400; text-align: left; }
 .limit-look .plan-box { margin: 0; }

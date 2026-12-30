@@ -142,7 +142,7 @@ progress { flex: 1; height: 4px; accent-color: var(--accent-fill); }
 .gallery button { display: grid; gap: 8px; padding: 5px 5px 8px; border: 1px solid transparent; border-radius: var(--card); background: var(--hover); color: var(--dim); font-size: 12.5px; text-align: center; transition: background-color var(--quick), border-color var(--quick), color var(--quick); }
 .gallery button:hover { background: var(--active); color: var(--text); }
 .gallery button[aria-checked="true"] { border-color: var(--accent); background: var(--chosen); color: var(--text); font-weight: 550; }
-.mini { display: grid; place-content: center; height: 54px; overflow: hidden; border-radius: 8px; font-size: 11px; font-weight: 400; line-height: 1.5; }
+.mini { display: grid; place-content: center; height: 54px; overflow: hidden; border-radius: 8px; font-size: 10.5px; font-weight: 400; line-height: 1.5; }
 .gallery.schemes { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .swatch { display: flex; height: 30px; overflow: hidden; border-radius: 8px; }
 .swatch i { flex: 1; }

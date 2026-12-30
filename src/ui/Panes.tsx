@@ -613,8 +613,14 @@ function Drop({ id }: { id: string }) {
   }, [id]);
   const look = useSettings((s) => s.settings.dropLook);
   const Icon = agent ? Paperclip : far ? Upload : TextCursorInput;
+  const own = useRef<HTMLDivElement>(null);
+  // Said over the terminal, and not looked for with `:has()`: WebKitGTK does not see it change.
+  useLayoutEffect(() => {
+    const body = own.current?.closest(".pane-body");
+    body?.toggleAttribute("data-blurred", over && look === "acrylic");
+  }, [over, look]);
   return (
-    <div className={`drop ${over ? "on" : ""}`} aria-hidden={!over}>
+    <div ref={own} className={`drop ${over ? "on" : ""}`} aria-hidden={!over}>
       {over && (
         <DropZone look={look} icon={<Icon size={24} strokeWidth={1.75} />}>
           {agent ? t("Suelta para adjuntar", "Drop to attach") : far ? t("Suelta para subirlo al servidor", "Drop to upload it to the server") : t("Suelta para escribir la ruta", "Drop to type the path")}
