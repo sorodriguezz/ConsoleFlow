@@ -116,6 +116,13 @@ puso cada terminal en una tarjeta sobre un fondo, y entre huecos, bordes y márg
 Ahora hay un solo fondo con la lista y las pestañas, y sobre él una sola hoja con todo lo que se trabaja, redondeada en sus
 cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta separa cada parte; es también lo que se arrastra, y se agarra desde un poco más allá.
 
+- **Una sola lista.** Con la barra lateral abierta no hay pestañas arriba: decían lo mismo, y con doce no cabía ni el nombre. Vuelven si
+  la barra se oculta o queda en iconos, que no dicen nombres. Lo que se hacía en ellas se hace en la fila: cerrar (también con el botón
+  central), cambiar el nombre y arrastrar para ordenar. `⌃Tab` y `⌘1`…`⌘9` siguen el orden que se ve. Tampoco queda
+  arriba el botón de una nueva: cada proyecto tiene el suyo, y está `⌘T`.
+- **Un proyecto se pliega** al pulsar su nombre, y así sigue otro día. Plegado dice cuántas sesiones tiene y qué pasa dentro: si algo
+  espera, trabaja o quedó sin leer. Abrir algo en él desde su fila lo despliega.
+- Las terminales de una misma pestaña dividida van unidas por una línea a su izquierda.
 - La terminal que tiene el teclado se distingue por una línea de color en su borde de arriba.
 - En una ventana estrecha (menos de 760 píxeles, o de 960 con el panel derecho) la barra lateral queda en iconos con su estado,
   y el nombre sale al pasar por encima. Antes ocupaba más de un tercio de la ventana, o desaparecía.
@@ -165,8 +172,14 @@ conserva sus fines de línea; si otro programa lo cambió mientras tanto, se pre
   borra solo el enlace.
 - Una imagen se reconoce por su contenido, no por su nombre, y ocupa una pestaña como cualquier archivo.
 - Una página HTML se ve en un marco aislado: no ejecuta scripts ni pide nada a la red. Para eso está «Abrir en el navegador».
+- Si tiene scripts, «Ejecutar» los pone en marcha ahí mismo, hasta cerrar la aplicación. El marco no tiene origen, no llega a la ventana
+  y sigue sin red: los scripts del proyecto se ponen dentro, y los de otro servidor se quitan (`page.rs`). Se pregunta porque una
+  página que no termina detiene la ventana. En Windows no se ofrece: Tauri da a cada marco la llave de las órdenes de la aplicación.
 - Markdown, HTML, CSV y SVG se ven con formato, como código o ambos; se recuerda lo último elegido. Quien va a una línea ve el código.
   Las imágenes de fuera del proyecto no se cargan: queda su texto.
+- El panel sigue a la terminal que está delante. En un repositorio se ve entero, con la carpeta de la terminal desplegada y señalada; fuera de uno, solo la carpeta en la que está. Buscar, crear y lanzar un agente parten de lo que se ve.
+- Cambiar de carpeta no cierra nada: lo abierto junto a una terminal se va con ella, con sus cambios sin guardar, y se guarda donde estaba. Si es de otro proyecto, se lee su ruta completa.
+- Un archivo se abre una sola vez, aunque se llegue a él desde dos carpetas: dos copias se pisarían al guardar.
 
 ## 18. Una terminal, no un chat
 
@@ -197,6 +210,11 @@ signo quieto no basta, porque también son viñetas; a los 1,6 segundos sin señ
 - Solo se mira mientras hay un agente en esa terminal y llega texto. No se guarda ni sale de ahí nada de lo leído.
 - Depende de cómo se dibuje cada programa: si uno cambia su indicador, se deja de ver que trabaja, y nada más se rompe.
 - De esta forma no se sabe si pide permiso ni qué cambió; eso sigue siendo solo de los hooks.
+- Si para después de contestar a un mensaje, por corta que sea la respuesta, o de trabajar más de tres segundos, y su terminal no está delante, deja un aviso, igual que los que tienen hooks. Se espera
+  un segundo y medio, porque una pausa no es el final.
+- Lo que terminó y nadie ha visto queda **sin leer**: una luz recorre el borde de su fila (o de su pestaña), que se queda encendido, y su
+  nombre va en negrita. La marca es la fila entera, sin punto en el icono. No sale un mensaje abajo: la fila ya dice cuál es. Tiene seis
+  diseños, uno de ellos sin animación, y se elige si sigue en movimiento hasta abrirla y de qué color es (Ajustes › Animaciones). Con otra aplicación delante avisa el sistema. Se quita al tener esa terminal delante. Si vuelve a trabajar, manda que trabaja.
 
 ## 21. Lo que se escribe llega una vez
 
@@ -325,7 +343,7 @@ por su lado, uno maximizado crece desde donde estaba, las barras salen por su bo
   escrito en `title`, que solo se vacía mientras el puntero está encima.
 - Lo que cambia por su cuenta no se anima: ni la salida de un programa, ni un título, ni el arranque.
 - Con «Reducir movimiento» en el sistema, o en Ajustes › Animaciones, no se mueve nada.
-- Lo que se ve al adjuntar, al terminar un agente y al cambiar el tamaño de los paneles (la línea por un lado y las flechas por otro) tiene seis diseños cada uno (`Looks.tsx`, `looks.css`). La
+- Lo que se ve al adjuntar, al terminar un agente y al cambiar el tamaño de los paneles (la línea por un lado y las flechas por otro) tiene seis diseños cada uno (`Looks.tsx`, `looks.css`), y todo se puede dejar sin animación. La
   muestra es la misma pieza que se usa de verdad, en pequeño. Están quietas hasta que se señalan: todas a la vez no se podrían mirar.
 - Los ajustes van en grupos: lo de toda la aplicación, Aspecto, Trabajo y Agentes. Todo lo que se mueve está en Animaciones; «Consumo» solo
   aparece si hay un agente que lo diga.
@@ -378,6 +396,10 @@ coinciden, con su número, y al elegir una se va a ella.
 
 Con un agente, lo que se queda arriba es tu mensaje, también mientras responde, y al subir, el que llevó a lo que se ve. Se busca en lo
 que dibujó, por su marca (`❯`, `›` o `>`) contra el borde. Uno a pantalla completa ya lo muestra él, y ahí no se pone otro.
+
+A su derecha hay dos flechas, al anterior y al siguiente (`⌘↑` y `⌘↓`), si hay varios y alguno no se ve. A pantalla completa lo que
+pasó solo lo tiene el agente: se mueve con su rueda, mirando lo que dibuja, y se pulsa su fila de arriba, que lleva a ese mensaje
+(`hop.ts`). Salen cuando esa fila se ha visto una vez; el agente que no la pone no las tiene. Una tecla o la rueda lo detienen.
 
 ## 37. Los archivos de un servidor, por la misma conexión
 
@@ -435,7 +457,7 @@ una carpeta de ConsoleFlow; la principal es la de siempre, sin variable, y no se
 - **Portapapeles.** Un programa puede dejar texto (OSC 52), también desde un servidor. Si pregunta qué hay, no se le contesta: puede ser
   una clave.
 - **Progreso, campana y avisos.** OSC 9;4 es una barra en la terminal, en su pestaña y en el Dock. La campana ilumina la terminal y marca
-  la pestaña que no se ve. Se entienden los avisos de iTerm (9), rxvt (777) y kitty (99).
+  la que no se ve. Se entienden los avisos de iTerm (9), rxvt (777) y kitty (99).
 - **Colores de un comando.** Van encima del texto. Si un programa escribe otra cosa en esas celdas, se quitan.
 - **Enlaces.** Uno partido por el borde es uno solo, aunque el salto lo haya puesto el programa.
 - **Arrastrar entre terminales.** Una ruta, una imagen, una dirección o lo seleccionado. Dentro de su terminal el puntero sigue seleccionando;

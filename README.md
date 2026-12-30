@@ -1,167 +1,169 @@
+<div align="center">
+
+<img src="assets/icon.svg" width="96" alt="">
+
 # ConsoleFlow
 
-Una terminal de escritorio para trabajar con varios proyectos y varios agentes a la vez. Abre directamente en tu shell,
-con tu carpeta y tu rama. No pide cuenta, no envía estadísticas y no necesita ninguna IA para usarse a diario.
+**A terminal for working on several projects, with several AI agents, without losing track of any.**
 
-![Tres terminales en una ventana](docs/img/terminal-oscuro.png)
+[Download](https://github.com/sorodriguezz/ConsoleFlow/releases/latest) · [What it offers](#what-it-offers) · [Install](#install) · **English** · [Español](README.es.md)
 
-*Los proyectos, agentes y consumos de estas imágenes son inventados; la aplicación es la real.*
+</div>
 
-## Qué hace
+![Two terminals and an agent in one window](docs/img/en/terminal.png)
 
-**Es tu terminal.** Pestañas, divisiones en las dos direcciones, búsqueda, enlaces, ratón y programas de pantalla
-completa. Cada comando queda marcado con su resultado y su duración: puedes saltar entre ellos, plegarlos, copiar solo la
-salida, filtrar sus líneas o pasarle el último error al agente. En una salida larga, el comando que la imprimió se queda arriba. Al volver a abrir recuperas carpetas, divisiones y lo que mostraba cada terminal, y no se repite ningún comando.
+It opens in your usual terminal, with your folder and your branch. There is no account to create, it sends no statistics, and
+you need no AI to use it every day.
 
-**Te ayuda mientras escribes.** Sugiere en gris lo último que ejecutaste y empieza igual (`→` lo acepta), ofrece con `Tab` lo que
-sigue en `git`, `docker`, `npm` y otros, colorea el comando y, si te equivocas, propone el correcto. Nunca ejecuta nada por ti.
-Guarda los comandos que repites, con huecos como `{{puerto=8080}}`, y escribe en varias terminales a la vez.
+*The projects, agents and figures in these pictures are made up; the app is the real one.*
 
-**El prompt, sin instalar nada más.** Carpeta, rama, cambios, lo que tardó y lo que falló, en doce estilos y dieciséis juegos
-de colores, uno de ellos el tuyo. Se elige mirando y se ordena arrastrando, en Ajustes → Prompt. Si ya tienes el tuyo (oh-my-posh, Starship o
-uno propio) no lo toca, y nunca cambia tus archivos de configuración.
+## What it offers
 
-![Elegir el prompt](docs/img/prompt-oscuro.png)
-
-**Tiene el proyecto al lado.** El panel de la derecha muestra los archivos, y se editan junto a la terminal, con colores
-y aviso si otro programa cambió el archivo mientras tanto. La búsqueda encuentra archivos y carpetas, también los ocultos,
-y con `⌥⌘F` busca dentro de ellos.
-
-![Un archivo del proyecto junto a la terminal](docs/img/editor-oscuro.png)
-
-**El editor sabe de tu lenguaje.** Si tienes instalado su servidor (`typescript-language-server`, `pyright`, `rust-analyzer`,
-`gopls`, `clangd`…), marca los errores, completa, va a la definición, dice dónde se usa un nombre y lo cambia en todo el proyecto.
-Pregunta antes de usarlo en cada proyecto. Los que faltan, con su comando para instalarlos, están en Ajustes → Editor.
-
-**Y Git, sin salir de ahí.** En «Cambios» ves qué cambió línea por línea, eliges qué entra, confirmas, subes, bajas y
-cambias de rama. También ves qué archivos tocó cada agente. En «Historial» está lo que hizo cada confirmación, de todo o de un
-solo archivo, y puedes deshacer la última mientras no la hayas subido.
-
-**Revisas a tu agente como a un compañero.** Pulsa el número de una línea del cambio, escribe qué debería ser distinto y
-pásale todos los comentarios juntos. Quedan escritos en su mensaje; tú decides cuándo enviarlos.
-
-![Los cambios del proyecto, listos para confirmar](docs/img/cambios-oscuro.png)
-
-**Cada agente en su propia copia, de principio a fin.** Inicia un agente en una copia aparte del proyecto, revisa todo lo
-que hizo frente a la rama principal, intégralo, abre un PR (GitHub, GitLab, Bitbucket o Azure DevOps) y quita la copia
-cuando termines. Si dos ramas chocan, no se toca nada.
-
-**Sigues donde ibas.** Al reabrir la aplicación, cada agente te ofrece continuar la conversación que tenía o empezar otra.
-
-**Solo muestra lo que tienes.** Sin agentes instalados no hay botones de agentes ni de consumo; sin Git, no hay «Cambios».
-Al instalar uno, aparece solo.
-
-**Trae Git si no lo tienes.** Si el equipo no tiene Git, ofrece descargarlo de GitHub a su propia carpeta. Lo comprueba
-antes de usarlo y se quita desde Ajustes → Agentes y Git.
-
-**Tus servidores, a un clic.** Escribe `usuario@servidor` o elige uno de tu `~/.ssh/config`, y guárdalo con su puerto, su clave,
-sus túneles o el equipo por el que se pasa. Quedan en la barra lateral, junto a tus proyectos. Suelta un archivo sobre la
-sesión para subirlo, y bájalo desde su menú. Si se corta, vuelves con un botón. En el panel de la
-derecha están los archivos y los cambios de Git del servidor, y se editan como los de tu equipo. Usa el `ssh` de tu equipo y no guarda contraseñas.
-Con `tmux` en el servidor, lo que corre allí puede seguir aunque se corte la conexión, y al volver lo encuentras igual.
-
-**Te avisa cuando un agente te necesita.** La barra lateral muestra la rama de cada proyecto y, por sesión, qué hace o qué
-hizo por última vez y en qué puerto escucha tu servidor. Si un agente pide permiso, `⌘⇧J` te lleva
-ahí desde cualquier parte. Ves la acción exacta, la carpeta y el cambio, y decides.
-
-![Claude Code pide permiso para ejecutar un comando](docs/img/permiso-oscuro.png)
-
-**Muestra cuánto queda de tus suscripciones.** Los límites de Claude, Codex y Antigravity, cuándo se renuevan, y la
-actividad por día, hora y modelo. Se lo pregunta a cada programa; no lee sus credenciales.
-
-![Consumo de las suscripciones](docs/img/consumo-claro.png)
-
-**Adjunta y mira lo que adjuntas.** Pega una captura o arrastra un archivo sobre un agente: entra en el mensaje que estás
-escribiendo, igual que en su propia terminal, y debajo queda una miniatura. Pasa por encima para verla grande; con
-su ✕ la quitas también del mensaje, y si borras su `[Image #1]` se va sola. Una vez enviada, pasa por encima de ese texto o
-púlsalo para volver a verla. No se envía nada hasta que tú pulsas Intro.
-
-![Una captura adjunta al mensaje para un agente](docs/img/adjuntar-claro.png)
-
-**Te dice cuándo hay algo nuevo.** Una vez al día mira si salió otra versión de ConsoleFlow o de los agentes que tengas
-instalados, y solo de esos. Con «Actualizar», ConsoleFlow se descarga, se instala y vuelve a abrirse; si hay algo en marcha,
-pregunta antes. Sin que lo pulses no instala nada. Se apaga en Ajustes → General.
-
-**Cierra la ventana y todo sigue.** Las terminales y los agentes continúan en segundo plano, y te avisa si uno te necesita.
-En Mac vuelves desde el Dock; en Windows, desde el icono junto al reloj. En Linux la ventana se minimiza. Si prefieres
-que cerrar sea salir, se cambia en Ajustes → General.
-
-**Reabre lo que cerraste.** `⌘⇧T` trae la última terminal, y «Terminales cerradas», junto a Ajustes, las demás, también otro día: en su carpeta y con lo
-que mostraba, sin ejecutar nada otra vez.
-
-**Guarda tus prompts.** Con huecos para lo que cambia, como `{{archivo}}`. Se quedan escritos en el mensaje del agente y los envías tú.
-
-**Programa lo que se repite.** Un comando, algo en un servidor (con `tmux` o sin él) o un agente con su tarea: una vez, a una hora o cada tantos
-segundos, minutos u horas. Corre en segundo plano, con su terminal para verlo cuando quieras, y te avisa si falla. ConsoleFlow tiene que estar
-abierto, aunque sea con la ventana cerrada.
-
-**Usa claves sin enseñarlas.** Guarda una clave o una contraseña en el llavero del sistema y dale al agente solo su nombre. Cada comando
-que la pide te muestra qué va a ejecutar, y si el valor aparece en la salida se ve como `••••`.
-
-**Dicta en vez de escribir, en Mac.** El micrófono junto a los avisos, o `⌘⇧U`, escribe lo que dices en la terminal, en el agente o en el campo donde
-estés. Lo reconoce macOS en tu equipo, tu voz no sale de él, y eliges con qué micrófono. Nunca pulsa Intro.
-
-**A tu gusto.** Temas oscuros, claros, Amoled y neón, y puedes poner el fondo de uno con los colores de otro. Seis fuentes incluidas, además de
-las de tu equipo. También alto contraste, y colores por aplicación o por proyecto.
-
-En inglés y en español: se abre en
-inglés, y se cambia en Settings → General → Language.
-
-## Instalar
-
-Descarga el instalador de tu equipo desde [la última versión](https://github.com/sorodriguezz/ConsoleFlow/releases/latest):
-
-| Equipo | Archivo |
+| | |
 |---|---|
-| Mac con chip de Apple | `macos_arm64.dmg` |
-| Mac con Intel | `macos_x64.dmg` |
+| 🖼️ **[Share pictures](#share-pictures-between-terminals)** | Drag them from one terminal to another |
+| 🤖 **[Agents](#your-agents-at-a-glance)** | See who is working, who finished unseen and who needs you |
+| 🕘 **[History](#a-history-that-remembers)** | Commands, conversations and closed terminals |
+| ✨ **[Animations](#animations-to-your-taste)** | When typing, attaching, resizing and finishing |
+| 🎨 **[Themes](#make-it-yours)** | 40 themes, a neon glow and a prompt in twelve styles |
+| 📁 **[Files and Git](#your-project-beside-you)** | Edit, review and commit beside the terminal |
+| 📊 **[Usage](#how-much-you-have-left)** | How much is left of your subscriptions |
+| ⏰ **[Scheduled](#leave-things-scheduled)** | Commands and agents that run by themselves |
+
+### Share pictures between terminals
+
+Paste a screenshot or drop a file on an agent and it goes into the message you are writing, with a thumbnail below. Does another
+agent need it too? **Drag the thumbnail to its terminal** or to its name in the sidebar. The same goes for a path, a
+link or any text you have selected.
+
+Point at a thumbnail to see it large. Nothing is sent until you press Enter.
+
+![A picture on its way from one agent to another](docs/img/en/share.png)
+
+### Your agents at a glance
+
+Claude Code, Codex, OpenCode, Antigravity, Gemini or one of your own, each in its terminal. The sidebar groups them by project
+and shows which one is working. Fold the projects you are not looking at, and drag the terminals to put them in order.
+
+**If one finishes while you look at something else, its row lights up** and says "Unread" until you open it.
+
+![The looks to mark what you have not read](docs/img/en/unread.png)
+
+Is the conversation long? Two arrows beside your message take you to the previous one and the next. In a terminal, they go from
+command to command.
+
+When Claude Code asks for permission, you see exactly what it wants to do and where, and you answer from wherever you are. You can
+also give an agent its own copy of the project, so that two of them do not get in each other's way, and review its work before
+you keep it.
+
+![Claude Code asks for permission to run a command](docs/img/en/permission.png)
+
+### A history that remembers
+
+- **Your commands**, by project: what you ran, how many times, and whether it failed last time. You turn it on in Settings.
+- **Your conversations** with Claude Code, Codex and Antigravity: pick an earlier one and carry on.
+- **Your terminals**: close one by mistake and `⌘⇧T` brings it back, with what it showed. It works another day too.
+- **Your whole window**: on reopening the app, your folders, your panes and their text are there. No command runs again.
+
+![The history of commands of a project](docs/img/en/history.png)
+
+### Animations to your taste
+
+A comet goes round the window when an agent finishes. Or confetti falls, or a tide rises. You choose:
+
+- **When typing**: fire, sparks, stars, confetti, a wave or a trail of light on each letter.
+- **When an agent finishes**: six ways of lighting up the window.
+- **What you have not read**: a light, an aurora, a shine, a heartbeat or a neon bar on its row.
+- **When attaching** a file or a picture: six effects over the terminal.
+- **When resizing** the panes: lines of light, laser or rainbow.
+
+Prefer calm? Each one can be turned off by itself, or all of them reduced with one setting. The app follows your system's.
+
+![The window lights up when an agent finishes](docs/img/en/finished.png)
+
+### Make it yours
+
+40 dark, light, Amoled and neon themes, and you can put the background of one with the colours of another. There are six fonts
+included besides your own, high contrast, and a colour for each project.
+
+![Choosing a theme](docs/img/en/themes.png)
+
+The line where you type is yours as well: twelve styles that show your folder, your branch and what failed. If you already have
+your own, it stays as it is.
+
+![Choosing the prompt](docs/img/en/prompt.png)
+
+### Your project, beside you
+
+Open files and edit them next to the terminal. The panel shows the folder you are in and follows every `cd`, without closing what you have open. Search by name or by what is inside. Pictures, PDFs, tables and formatted
+documents can be seen without leaving. So can HTML pages and, on Mac, you can run their scripts, isolated and with no network.
+
+![A file of the project beside the terminal](docs/img/en/editor.png)
+
+See what changed line by line, commit it, push it and switch branches. You can also write comments on an agent's changes and hand
+them over together, as you would with a colleague.
+
+![The changes of the project, ready to commit](docs/img/en/changes.png)
+
+### How much you have left
+
+The limits of Claude, Codex and Antigravity, and when they renew. For Claude and Codex, also your activity by day, hour and model.
+
+![Usage of the subscriptions](docs/img/en/usage.png)
+
+### Leave things scheduled
+
+A backup every six hours, an agent that reviews the changes of the day, a check of your server. They run in the background and you
+are told if something fails. ConsoleFlow has to be open, even if its window is closed.
+
+![Scheduled tasks](docs/img/en/scheduled.png)
+
+### And also
+
+- **Help while you type**: it suggests what comes next and offers a fix when you get a command wrong. It never runs anything for you.
+- **Saved commands and prompts**, with blanks for what changes each time.
+- **Dictation** on Mac: speak instead of typing. Your voice does not leave your computer.
+- **Protected keys**: an agent can use a password without seeing it.
+- **Your servers** in the sidebar, one click away, with their files.
+- **Type in several terminals at once.**
+- **Close the window and everything goes on**, with a notice if an agent needs you.
+- **One-button updates**, and only when you press it.
+- **In English and in Spanish.**
+
+## Install
+
+Download the one for your computer from the [latest version](https://github.com/sorodriguezz/ConsoleFlow/releases/latest):
+
+| Computer | File |
+|---|---|
+| Mac with an Apple chip | `macos_arm64.dmg` |
+| Mac with Intel | `macos_x64.dmg` |
 | Windows | `windows_x64-setup.exe` |
-| Windows en ARM | `windows_arm64-setup.exe` |
+| Windows on ARM | `windows_arm64-setup.exe` |
 
-Todavía no está firmada con una cuenta de Apple ni de Microsoft, así que el sistema pregunta la primera vez. En Mac: Ajustes
-del Sistema → Privacidad y seguridad → «Abrir igualmente». En Windows: «Más información» → «Ejecutar de todas formas».
+The app is not signed with an Apple or Microsoft account yet, so your system asks the first time:
 
-## Primeros pasos
+- **Mac**: System Settings → Privacy & Security → "Open Anyway".
+- **Windows**: "More info" → "Run anyway".
 
-| Para | macOS | Windows y Linux |
+## To get started
+
+| To | Mac | Windows |
 |---|---|---|
-| Buscar cualquier acción | `⌘K` | `Ctrl+Shift+K` |
-| Dividir a la derecha | `⌘D` | `Ctrl+Shift+D` |
-| Dividir hacia abajo | `⌘⇧D` | `Ctrl+Shift+S` |
-| Iniciar un agente | `⌘⇧L` | `Ctrl+Shift+L` |
-| Ir a la siguiente solicitud | `⌘⇧J` | `Ctrl+Shift+X` |
-| Ver los archivos | `⌘⇧M` | `Ctrl+Shift+M` |
-| Ver los cambios y Git | `⌘⇧G` | `Ctrl+Shift+G` |
-| Buscar dentro de los archivos | `⌥⌘F` | `Alt+Shift+F` |
-| Mis comandos | `⌘⇧S` | `Alt+Shift+S` |
-| Mis prompts | `⌥⌘P` | `Alt+Shift+P` |
-| Reabrir la última terminal cerrada | `⌘⇧T` | `Ctrl+Shift+Z` |
-| Escribir en todas las terminales | `⌥⌘I` | `Alt+Shift+I` |
-| Ir a la definición, dónde se usa, cambiar el nombre | `F12`, `⇧F12`, `F2` | `F12`, `Shift+F12`, `F2` |
-| Seleccionar en el comando (con `⌥`, por palabras) | `⇧` + flechas | `Shift` + flechas |
-| Llevar el cursor a otra parte de lo que escribes | clic | clic |
-| Borrar lo que seleccionaste, también con el ratón | `⌫` | `Retroceso` |
-| Adjuntar un archivo | `⌘⇧A` | `Ctrl+Shift+A` |
-| Dictar: un toque, o mantenerlo mientras hablas | `⌘⇧U` | — |
+| Find any action | `⌘K` | `Ctrl+Shift+K` |
+| Divide the window | `⌘D` | `Ctrl+Shift+D` |
+| Start an agent | `⌘⇧L` | `Ctrl+Shift+L` |
+| Go to the agent that needs you | `⌘⇧J` | `Ctrl+Shift+X` |
+| Attach a file | `⌘⇧A` | `Ctrl+Shift+A` |
+| See the files | `⌘⇧M` | `Ctrl+Shift+M` |
+| See the changes | `⌘⇧G` | `Ctrl+Shift+G` |
+| Reopen what you closed | `⌘⇧T` | `Ctrl+Shift+Z` |
 
-Se cambian en Ajustes → Atajos, menos los del editor (`F12`, `F2`).
+You can change them in Settings → Shortcuts.
 
-Para abrir una terminal con otro shell (Bash, PowerShell…), pulsa la flecha junto al `+` de las pestañas o de un proyecto. Desde
-ahí también se cambia el que se abre siempre, y se conecta con un servidor.
+---
 
-## Bueno saberlo
+Want to know what works with each agent, or to build the app yourself? See [capabilities](docs/CAPACIDADES.md) and
+[development](docs/DESARROLLO.md), both in Spanish.
 
-- De los permisos que pide un agente y de lo que cambia solo avisa Claude Code, y solo si lo abres con «Nuevo agente». De
-  los demás se ve cuándo trabajan y cuándo terminan.
-- Subir y bajar usan la sesión de Git que ya tengas en el equipo. Si el servidor pide una contraseña, hazlo una vez en la
-  terminal.
-- Cerrar la ventana no detiene nada; **salir** (`⌘Q`) sí, y también apagar o reiniciar el equipo. Antes de salir pregunta si
-  hay algo en marcha.
-- Con un servidor se habla por SSH. No hay Telnet ni puerto serie. En su sesión no se marcan los comandos ni hay sugerencias, y sus
-  archivos no tienen la ayuda del lenguaje. Desde Windows, ver sus archivos necesita que entres con una clave SSH, no con contraseña.
-- Lo que borras en Archivos va a la Papelera. En un servidor no hay: ahí se borra del todo, y se avisa antes.
-
-Qué ofrece cada agente está en [CAPACIDADES.md](docs/CAPACIDADES.md). Si quieres compilarla o colaborar, empieza por
-[DESARROLLO.md](docs/DESARROLLO.md).
-
-Licencia [MIT](LICENSE).
+[MIT](LICENSE) licence.

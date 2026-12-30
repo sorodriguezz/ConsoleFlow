@@ -139,12 +139,14 @@ describe("what a program says of itself", () => {
     expect(await view()).toBeNull();
   });
   it("that it rang: a light, and a mark in its tab when nobody sees it", async () => {
+    // Whoever is at the machine may be in another window, and what rings behind it is not seen.
+    await app.eval(() => window.__cf.workspace.setState({ windowFocused: true }));
     await run(app, "printf '\\a'", id);
     await app.until("the light", (id) => document.querySelector(`[data-pane="${id}"] .rang`) !== null, id);
-    expect(await app.eval(() => document.querySelector(".tab .who.rang"))).toBeNull();
+    expect(await app.eval(() => document.querySelector(".sidebar .who.rang"))).toBeNull();
     await app.type("sleep 1; printf '\\a'\r", id);
     await newTab(app);
-    await app.until("the mark", () => document.querySelector(".tab:not(.active) .who.rang") !== null);
+    await app.until("the mark", () => document.querySelector(".sidebar .session:not(.active) .who.rang") !== null);
   });
 });
 

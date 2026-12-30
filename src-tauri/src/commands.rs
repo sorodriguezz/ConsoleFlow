@@ -725,8 +725,8 @@ pub async fn list_folder(db: State<'_, Db>, root: String, path: String) -> Resul
 
 /// The lines of its files that have a text.
 #[tauri::command]
-pub async fn search_text(db: State<'_, Db>, root: String, text: String) -> Result<files::Hits> {
-    in_project(&db, root, move |root| files::search(root, &text)).await
+pub async fn search_text(db: State<'_, Db>, root: String, dir: String, text: String) -> Result<files::Hits> {
+    in_project(&db, root, move |root| files::search_in(root, &dir, &text)).await
 }
 
 #[tauri::command]

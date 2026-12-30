@@ -67,6 +67,9 @@ enum Ask {
         text: String,
         offered: bool,
     },
+    Sharpest {
+        id: u64,
+    },
     Resize {
         id: u64,
         width: f64,
@@ -181,6 +184,13 @@ fn answer(app: &tauri::AppHandle, window: &WebviewWindow, ask: Ask) {
         Ask::Menu { id, item } => {
             crate::menu::chosen(app, &item);
             say(json!({ "id": id, "ok": true, "value": null }));
+        }
+        Ask::Sharpest { id } => {
+            // Where a picture has the most points: with two screens, the window opens in either.
+            let all = window.available_monitors().unwrap_or_default();
+            let best = all.iter().max_by(|a, b| a.scale_factor().total_cmp(&b.scale_factor()));
+            let done = best.is_some_and(|one| window.set_position(*one.position()).is_ok());
+            say(json!({ "id": id, "ok": done, "value": null }));
         }
         Ask::Resize { id, width, height } => {
             let done = window.set_size(tauri::LogicalSize::new(width, height));

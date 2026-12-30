@@ -8,10 +8,10 @@ import { type App, closeAll, launch } from "./driver";
 import { eventually, newTab, front, panes, perform, run, set, sleep } from "./page";
 
 /**
- * The pictures of the README, and the look at three sizes and both themes. Everything in them is made
- * up: the projects, the agents and the usage.   pnpm pictures
+ * The look at three sizes and both themes. Everything in it is made up: the projects, the agents and the usage. The
+ * pictures of the README are in `readme.test.ts`.   SHOTS=<folder>
  */
-const out = process.env.CONSOLEFLOW_PICTURES && resolve(process.env.CONSOLEFLOW_PICTURES);
+const out = process.env.SHOTS && resolve(process.env.SHOTS);
 const work = realpathSync(mkdtempSync("/tmp/cf-"));
 const claude = fileURLToPath(new URL("../services/claude.mjs", import.meta.url));
 let app: App;
@@ -188,7 +188,7 @@ describe("pictures", () => {
 
   it("a file of the project, beside the terminal", async () => {
     await set(app, "inspector", false);
-    await app.click(/^tienda/, { within: ".sidebar-list" });
+    await app.click(/./, { within: '.sidebar section[aria-label="tienda"] li' });
     await app.shows(/╰─❯/, await newTab(app));
     await run(app, "git --no-pager log --oneline --color=always");
     await app.eval((path) => { const s = window.__cf.workspace.getState(); return window.__cf.openFile(s.panes[s.tabs.find((tab: { id: string }) => tab.id === s.active).focused], path); }, join(work, "tienda", "src", "pago.ts"));

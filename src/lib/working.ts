@@ -4,7 +4,7 @@
 const TITLE = /^\s*[\u2801-\u28ff✦]/u;
 export const titleSpins = (title: string) => TITLE.test(title);
 /** The title without what turns in front of it: the app has its own mark for that. */
-export const plainTitle = (title: string) => title.replace(/^\s*[\u2801-\u28ff✦✳◇]\s*/u, "");
+export const plainTitle = (title: string) => title.replace(/^\s*[\u2801-\u28ff✦✳◇◐◓◑◒]\s*/u, "");
 
 /** The one of Antigravity and others: braille, and then what it is doing. */
 const BRAILLE = /^[\s│┃|]*([\u2801-\u28ff]+)\s*\S/u;

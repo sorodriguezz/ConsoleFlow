@@ -194,8 +194,7 @@ describe("agents at work", () => {
     copyFileSync(quiet, program);
     const id = await newTab(app);
     await app.shows(/%/, id);
-    const row = () => app.eval((name) => [...document.querySelectorAll(".sidebar .session.agent")].map((one) => ({ text: one.textContent ?? "", working: !!one.querySelector(".who.working") })).find((one) => one.text.includes(name)) ?? null, name);
-    const tab = () => app.eval(() => !!document.querySelector('[role="tab"][aria-selected="true"] .who.working'));
+    const row = () => app.eval((id) => { const one = document.querySelector(`[data-session="${id}"] .session.agent`); return one && { text: one.textContent ?? "", working: !!one.querySelector(".who.working") }; }, id);
     await app.type(`${program}\r`, id);
     await app.shows("agente callado", id);
     await eventually("its row", async () => (await row()) !== null);
@@ -205,12 +204,75 @@ describe("agents at work", () => {
     await sleep(900);
     expect(await row()).toMatchObject({ working: false });
     await app.type("hola\r", id);
-    await eventually("at work", async () => (await row())?.working && (await row())?.text.includes("Trabajando") && (await tab()));
+    await eventually("at work", async () => (await row())?.working && (await row())?.text.includes("Trabajando"));
     await app.type("basta\r", id);
     await app.shows("¡Hola!", id);
-    await eventually("at rest", async () => !(await row())?.working && !(await tab()));
+    await eventually("at rest", async () => !(await row())?.working);
     expect((await row())?.text).not.toMatch(/[\u2801-\u28ff]/u);
     await app.type("fin\r", id);
     await eventually("gone", async () => (await row()) === null);
+  });
+
+  // Nothing but its screen says that it stopped: `claude` typed in a shell is like this too.
+  it.each(["codex", "agy"])("%s that finished where nobody was looking stays unread until it is opened", async (name) => {
+    const program = join(work, name);
+    copyFileSync(quiet, program);
+    // Whoever is at the machine may be in another window, and what ends behind it is not seen.
+    const inFront = () => app.eval(() => window.__cf.workspace.setState({ windowFocused: true }));
+    const id = await newTab(app);
+    await app.shows(/%/, id);
+    const look = () => app.eval((id) => {
+      const row = document.querySelector(`[data-session="${id}"] .session`)!;
+      const { tabs, active } = window.__cf.workspace.getState();
+      const tab = tabs.find((one: { focused: string }) => one.focused === id);
+      return { unread: !!row.closest(".entry.unread") && !!row.querySelector(".who.done") && row.textContent!.includes("Sin leer"), working: !!row.querySelector(".who.working"), front: tab.id === active };
+    }, id);
+    await app.type(`${program}\r`, id);
+    await app.shows("agente callado", id);
+    // In front, its end is seen as it happens.
+    await app.type("hola\r", id);
+    await eventually("at work", async () => (await look()).working);
+    await sleep(3300);
+    await app.type("basta\r", id);
+    await eventually("at rest", async () => !(await look()).working);
+    await sleep(2500);
+    await inFront();
+    await sleep(300);
+    expect(await look()).toEqual({ unread: false, working: false, front: true });
+    // From another tab, it is not.
+    await app.type("hola\r", id);
+    await eventually("at work again", async () => (await look()).working);
+    await newTab(app);
+    await sleep(3300);
+    await app.type("basta\r", id);
+    await eventually("unread", async () => (await look()).unread);
+    expect(await look()).toEqual({ unread: true, working: false, front: false });
+    // Its row says it, and not a message over the rest.
+    expect(await app.eval(() => document.querySelector(".toasts")?.textContent ?? "")).not.toMatch(/terminó/);
+    if (process.env.SHOTS) {
+      await set(app, "theme", name === "agy" ? "dark" : "light");
+      for (const at of [0, 1]) {
+        await app.snapshot(join(process.env.SHOTS, `sin-leer-${name}-${at}.png`));
+        await sleep(3000);
+      }
+    }
+    // Working again is what counts, and its new end is news again.
+    await app.type("hola\r", id);
+    await eventually("busy", async () => (await look()).working && !(await look()).unread);
+    await app.type("basta\r", id);
+    await eventually("unread again", async () => (await look()).unread);
+    await app.eval((id) => document.querySelector<HTMLElement>(`[data-session="${id}"] .session`)!.click(), id);
+    await eventually("read", async () => {
+      await inFront();
+      const now = await look();
+      return now.front && !now.unread;
+    });
+    // An answer of a moment is news too, if something was asked.
+    await newTab(app);
+    await app.type("hola\r", id);
+    await eventually("a moment", async () => (await look()).working);
+    await app.type("basta\r", id);
+    await eventually("unread, though short", async () => (await look()).unread);
+    await app.type("fin\r", id);
   });
 });

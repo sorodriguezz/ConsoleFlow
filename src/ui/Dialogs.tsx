@@ -11,7 +11,7 @@ import { settings, useSettings } from "../state/settings";
 import { accountsNow, accountsOf, currentOf, hasMany } from "../state/whose";
 import { newerApp, newerOf, RELEASES, updateApp } from "../state/versions";
 import {
-  activePane, activeProject, busyAgents, type Dialog, detectAgents, openDialog, openSaved, openTab, rootOf, splitPane, takesTask, useWorkspace,
+  activePane, activeProject, busyAgents, type Dialog, detectAgents, folderInFront, openDialog, openSaved, openTab, splitPane, takesTask, useWorkspace,
 } from "../state/workspace";
 import { AccountPicker, AddAccount } from "./Accounts";
 import { Button, Field, Modal } from "./bits";
@@ -310,7 +310,8 @@ function LaunchAgent({ root, first = "" }: { root?: string; first?: string }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const project = activeProject();
-  const folder = root ?? rootOf(project);
+  const [here] = useState(folderInFront);
+  const folder = root ?? here;
   const prompts = promptsOf(useSettings((s) => s.settings.prompts), root ? useWorkspace.getState().projects.find((one) => one.path === root)?.id : project?.id);
   const pane = activePane();
   const git = useWorkspace((s) => (pane ? s.git[pane.id] : null));
@@ -319,7 +320,7 @@ function LaunchAgent({ root, first = "" }: { root?: string; first?: string }) {
   const there = clis?.filter((cli) => cli.path) ?? [];
   const chosen = there.find((cli) => cli.id === id) ?? there[0];
   // Two that would change the same files, if they start in the same folder.
-  const beside = busyAgents().filter((one) => useWorkspace.getState().projects.find((p) => p.id === one.projectId)?.path === folder);
+  const beside = busyAgents().filter((one) => useWorkspace.getState().projects.find((p) => p.id === one.projectId)?.path === folder || one.cwd === folder);
   const repo = hasGit() && (root ? true : git?.info.root === folder);
   const start = async () => {
     if (!chosen?.path) return;

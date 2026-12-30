@@ -2,7 +2,7 @@ import { type App, PATIENCE } from "./driver.ts";
 
 /** What the page leaves for the suites, and only in the builds they drive. */
 // biome-ignore lint: the stores as they are, without their types on this side
-export type Cf = { terms: Map<string, any>; perform: (action: string) => void; setLanguage: (language: string, locale: string) => string; workspace: any; settings: any; notices: any; jobs: any; given: any; voice: any; ipc: any; cameBack: (focused: boolean) => void; openFile: (pane: any, text: string) => Promise<void>; attachPaths: (pane: any, paths: string[]) => Promise<void> };
+export type Cf = { terms: Map<string, any>; perform: (action: string) => void; setLanguage: (language: string, locale: string) => string; workspace: any; settings: any; notices: any; jobs: any; given: any; voice: any; ipc: any; cameBack: (focused: boolean) => void; openFile: (pane: any, text: string) => Promise<void>; openTab: (opening: { cwd?: string }) => Promise<string>; attachPaths: (pane: any, paths: string[]) => Promise<void>; editor: any };
 declare global {
   interface Window {
     __cf: Cf;

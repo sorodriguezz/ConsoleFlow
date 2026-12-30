@@ -1,11 +1,12 @@
-import { Copy, Regex, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Copy, Regex, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { t } from "../lib/i18n";
 import { count } from "../lib/format";
 import { leaving } from "../lib/motion";
 import { useSettings } from "../state/settings";
 import { copied, useWorkspace } from "../state/workspace";
-import { termOf } from "../term/term";
+import { ASKED, termOf } from "../term/term";
+import { keyFor } from "./actions";
 import { Button, IconButton } from "./bits";
 import { openMenu } from "./Menu";
 import { blockEntries, mark, outcome } from "./Panes";
@@ -19,7 +20,7 @@ export function Above({ id }: { id: string }) {
   const sticky = useSettings((s) => s.settings.sticky);
   if (asked && sticky)
     return (
-      <div ref={leaving("fade")} className="above asked-for" style={{ height: termOf(id).coverOf(24) }}>
+      <div ref={leaving("fade")} className="above asked-for" style={{ height: termOf(id).coverOf(ASKED) }}>
         <button type="button" title={`${asked.slice(0, 600)}\n\n${t("Clic: ir a este mensaje", "Click: go to this message")}`} onClick={() => (termOf(id).goToAsked(), termOf(id).focus())}>
           <i />
           <code>{asked}</code>
@@ -43,6 +44,27 @@ export function Above({ id }: { id: string }) {
         <code>{above.command.split("\n")[0]}</code>
         <small>{outcome(above)}</small>
       </button>
+    </div>
+  );
+}
+
+/** To the command or message before and after, at the right of the one that is in sight. */
+export function Hops({ id }: { id: string }) {
+  const { hops, asked, above } = useTerm(id);
+  const sticky = useSettings((s) => s.settings.sticky);
+  if (!hops || !sticky) return null;
+  const agent = termOf(id).talks;
+  // The keys go back to the terminal, and with the pointer they never leave it.
+  const go = (direction: -1 | 1) => (termOf(id).hop(direction), termOf(id).focus());
+  return (
+    // In what is over the terminal, or in its first row.
+    <div ref={leaving("fade")} className="hops" role="group" aria-label={t("Ir a otro comando o mensaje", "Go to another command or message")} style={{ height: asked ? termOf(id).coverOf(ASKED) : above ? 28 : termOf(id).coverOf(1) + 2 }} onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()}>
+      <IconButton label={agent ? t("Mensaje anterior", "Previous message") : t("Comando anterior", "Previous command")} shortcut={keyFor("block.previous")} disabled={hops === "down"} onClick={() => go(-1)}>
+        <ChevronUp size={14} />
+      </IconButton>
+      <IconButton label={agent ? t("Mensaje siguiente", "Next message") : t("Comando siguiente", "Next command")} shortcut={keyFor("block.next")} disabled={hops === "up"} onClick={() => go(1)}>
+        <ChevronDown size={14} />
+      </IconButton>
     </div>
   );
 }

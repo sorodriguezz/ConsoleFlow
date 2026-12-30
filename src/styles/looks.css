@@ -38,6 +38,9 @@
 .drop-zone[data-look="float"] i { width: 38px; height: 38px; border-radius: 11px; }
 @keyframes drop-float { from { transform: translateY(5px); } to { transform: translateY(-5px); } }
 
+.drop-zone[data-look="none"] { background: color-mix(in srgb, var(--accent) 8%, color-mix(in srgb, var(--bg) 82%, transparent)); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.drop.on:has([data-look="none"]), .drop-zone[data-look="none"] .drop-card i { animation: none; }
+
 .drop-dashes { position: absolute; inset: 0; width: 100%; height: 100%; }
 .drop-dashes rect { x: 1px; y: 1px; width: calc(100% - 2px); height: calc(100% - 2px); rx: 11px; fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 9 7; animation: drop-dashes 700ms linear infinite; }
 @keyframes drop-dashes { to { stroke-dashoffset: -16; } }
@@ -89,6 +92,7 @@
 .look-try [data-look="confetti"] { --still: .7s; }
 .look-try .drop-zone[data-look="ripple"] { --still: 2.3s; }
 :is(button:hover, button:focus-visible) > .look-try :is(.edge-run, .drop-ring, .drop-card, .drop-dashes rect, .flash-corner, .flash-ring, .flash-paper), :is(button:hover, button:focus-visible) > .look-try :is(.drop-zone, .flash)::before { animation-play-state: running; }
+.gallery button:has(> .look-none) { grid-column: 1 / -1; padding: 9px; }
 /* The line goes from one side to the other, as when it is dragged. */
 .look-divider { position: absolute; inset: 0 auto 0 50%; display: flex; animation: look-drag 1.5s ease-in-out infinite alternate paused; animation-delay: -.75s; }
 @keyframes look-drag { from { transform: translateX(-22px); } to { transform: translateX(22px); } }
@@ -105,3 +109,69 @@
 :is(button:hover, button:focus-visible) > .look-try .divider-tips path { animation-play-state: running; }
 .of-divider .look-lines { grid-template-columns: 1fr 1fr; column-gap: 30px; }
 @media (max-width: 760px) { .look-try { height: 76px; } }
+
+/* It ended and nobody has seen it: the whole of its row or its tab is marked until somebody does, and its name is in bold. What
+   moves does it when it happens, or until it is read. */
+.unread { --lit: var(--ok); --other: var(--accent); --runs: 1; }
+.unread[data-tint="accent"] { --lit: var(--accent); --other: color-mix(in srgb, var(--accent) 55%, var(--text)); }
+.unread[data-keeps] { --runs: infinite; }
+:is(.entry, .tab).unread { border-radius: var(--control); }
+:is(.entry, .tab).unread :is(.session, .project, button[role="tab"]) .name { color: var(--text); font-weight: 700; }
+.unread .says.done { color: var(--lit); }
+.unread::before, .unread::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+
+/* Its colour goes behind the words. */
+:is(.entry, .tab, .look-row).unread { isolation: isolate; }
+.unread[data-unread="aurora"]::before, .unread[data-unread="bar"]::after { z-index: -1; }
+.unread > .mark-ground { z-index: -2; }
+
+/* A light goes round three times, and the edge stays lit. */
+.unread[data-unread="orbit"] { background: linear-gradient(100deg, color-mix(in srgb, var(--lit) 20%, transparent), color-mix(in srgb, var(--other) 9%, transparent) 55%, transparent); }
+.unread[data-unread="orbit"]::before, .unread[data-unread="orbit"]::after { padding: 1.5px; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.unread[data-unread="orbit"]::before { background: linear-gradient(100deg, var(--lit), color-mix(in srgb, var(--other) 35%, transparent) 60%, transparent); opacity: .7; }
+.unread[data-unread="orbit"]::after { padding: 2px; background: conic-gradient(from var(--turn), transparent 0 52%, var(--other) 74%, var(--lit) 90%, #fff 99%, transparent); opacity: 0; animation: unread-run 2600ms cubic-bezier(.3, .1, .3, 1) var(--runs); }
+.unread[data-unread="orbit"][data-keeps]::after { opacity: 1; animation: edge-run 2.6s linear infinite; }
+@keyframes unread-run { 0% { --turn: 0deg; opacity: 0; } 8%, 80% { opacity: 1; } 100% { --turn: 1080deg; opacity: 0; } }
+
+/* Colours that flow into one another, all over it. */
+.unread[data-unread="aurora"]::before { background: linear-gradient(100deg, var(--lit), var(--accent), #b06bff, #ff6bb5, var(--lit)) 0 0 / 300% 100%; opacity: .3; animation: unread-flow 4s ease-in-out var(--runs); }
+.unread[data-unread="aurora"][data-tint="accent"]::before { background-image: linear-gradient(100deg, var(--accent), color-mix(in srgb, var(--accent) 25%, transparent), var(--other), color-mix(in srgb, var(--accent) 40%, transparent), var(--accent)); }
+.unread[data-unread="aurora"]::after { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lit) 45%, transparent); }
+@keyframes unread-flow { 50% { background-position: 100% 0; } }
+
+/* A glare crosses it, as over glass. */
+.unread[data-unread="shine"] { background: color-mix(in srgb, var(--lit) 13%, transparent); }
+.unread[data-unread="shine"]::before { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lit) 50%, transparent), inset 0 1px 0 color-mix(in srgb, white 22%, transparent); }
+.unread[data-unread="shine"]::after { background: linear-gradient(110deg, transparent 42%, color-mix(in srgb, var(--lit) 45%, transparent) 47%, color-mix(in srgb, white 70%, var(--lit)) 50%, color-mix(in srgb, var(--lit) 45%, transparent) 53%, transparent 58%) 130% 0 / 260% 100% no-repeat; opacity: .7; animation: unread-shine 1.7s cubic-bezier(.4, 0, .3, 1) 2; }
+.unread[data-unread="shine"][data-keeps]::after { animation: unread-shine 2.6s cubic-bezier(.4, 0, .3, 1) infinite; }
+@keyframes unread-shine { 0% { background-position: 130% 0; } 70%, 100% { background-position: -30% 0; } }
+
+/* Its light comes and goes, like something that is alive. */
+.unread[data-unread="breath"] { background: color-mix(in srgb, var(--lit) 9%, transparent); }
+.unread[data-unread="breath"]::before { box-shadow: inset 0 0 0 1.5px var(--lit), inset 0 0 16px color-mix(in srgb, var(--lit) 60%, transparent); opacity: .5; animation: unread-breath 1.5s ease-in-out 3; }
+.unread[data-unread="breath"][data-keeps]::before { animation-iteration-count: infinite; }
+@keyframes unread-breath { 0%, 100% { opacity: .3; } 30% { opacity: 1; } 45% { opacity: .55; } 60% { opacity: .95; } }
+
+/* A tube at its left, and what it lights. */
+.unread[data-unread="bar"]::before { right: auto; width: 3px; margin: 5px 0; border-radius: 2px; background: var(--lit); box-shadow: 0 0 9px var(--lit), 0 0 3px var(--lit); animation: unread-tube 900ms steps(1) var(--runs); }
+.unread[data-unread="bar"]::after { background: linear-gradient(90deg, color-mix(in srgb, var(--lit) 30%, transparent), transparent 65%); transform-origin: left; animation: unread-spread 900ms cubic-bezier(.2, .8, .3, 1); }
+.unread[data-unread="bar"][data-keeps]::before { animation-duration: 3.2s; }
+@keyframes unread-tube { 0% { opacity: .1; } 12% { opacity: 1; } 20% { opacity: .2; } 34% { opacity: 1; } 42% { opacity: .45; } 52%, 100% { opacity: 1; } }
+@keyframes unread-spread { from { transform: scaleX(0); opacity: 0; } }
+
+/* Lit, and still. */
+.unread[data-unread="none"] { background: linear-gradient(100deg, color-mix(in srgb, var(--lit) 24%, transparent), color-mix(in srgb, var(--lit) 8%, transparent)); }
+.unread[data-unread="none"]::before { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lit) 60%, transparent); }
+
+/* The same, small. */
+.of-unread .look-lines { display: none; }
+.look-rows { position: absolute; inset: 0 14px; display: grid; align-content: center; gap: 4px; }
+.look-row { position: relative; display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 8px; }
+.look-row s { width: 50%; height: 4px; border-radius: 2px; background: var(--text); opacity: .2; }
+.look-row.unread s { height: 5px; opacity: .75; }
+.look-row .who { width: 14px; height: 14px; border-radius: 4px; background: var(--active); }
+.look-try .unread::before, .look-try .unread::after { animation-play-state: paused !important; animation-iteration-count: infinite !important; animation-delay: -.9s; }
+:is(button:hover, button:focus-visible) > .look-try .unread::before, :is(button:hover, button:focus-visible) > .look-try .unread::after { animation-play-state: running !important; }
+.look-try .unread[data-unread="bar"]::after { animation: none; }
+.look-try .unread[data-unread="bar"]::before { animation-delay: -.6s; }
+.look-try .unread[data-unread="shine"]::after { animation-delay: -.42s; }

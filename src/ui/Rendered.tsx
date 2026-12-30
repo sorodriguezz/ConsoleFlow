@@ -5,10 +5,11 @@ import { bytes } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { renderMarkdown } from "../lib/markdown";
-import { baseName } from "../lib/platform";
+import { baseName, isWindows } from "../lib/platform";
 import { readFar } from "../lib/remote";
 import { absolute, fileError, missing, type OpenFile, openInEditor, within } from "../state/editor";
 import { toast } from "../state/workspace";
+import { Button } from "./bits";
 import { paintCode } from "./code";
 import { showFile } from "./files";
 import { Canvas, Picture } from "./Picture";
@@ -98,10 +99,10 @@ const asData = (blob: Blob) =>
     reader.readAsDataURL(blob);
   });
 
-/** The page with its styles and pictures inside: where it is shown it can ask for nothing. */
-async function wholePage(file: OpenFile, text: string): Promise<string> {
+/** The page with its styles and pictures inside: where it is shown it can ask for nothing. Its programs, only to run them. */
+async function wholePage(file: OpenFile, text: string, runs: boolean): Promise<string> {
   const page = new DOMParser().parseFromString(text, "text/html");
-  for (const one of page.querySelectorAll("script, base, meta[http-equiv], iframe, object, embed")) one.remove();
+  for (const one of page.querySelectorAll(`${runs ? "" : "script, "}base, meta[http-equiv], iframe, object, embed`)) one.remove();
   const { root } = file;
   await Promise.all([
     ...[...page.querySelectorAll<HTMLLinkElement>("link[rel~=stylesheet]")].map(async (link) => {
@@ -112,6 +113,13 @@ async function wholePage(file: OpenFile, text: string): Promise<string> {
       style.textContent = found.text;
       if (link.media) style.media = link.media;
       link.replaceWith(style);
+    }),
+    ...[...page.querySelectorAll<HTMLScriptElement>("script[src]")].map(async (script) => {
+      const inside = besideOf(file, script.getAttribute("src") ?? "");
+      const found = inside && (await ipc.fileRead(root, inside, null).catch(() => null));
+      if (!found) return script.remove();
+      script.removeAttribute("src");
+      script.textContent = found.text.replace(/<\/(script)/gi, "<\\/$1");
     }),
     ...[...page.querySelectorAll("img")].map(async (picture) => {
       picture.removeAttribute("srcset");
@@ -126,23 +134,63 @@ async function wholePage(file: OpenFile, text: string): Promise<string> {
   return `<!doctype html>${page.documentElement.outerHTML}`;
 }
 
-/** A page as it looks, still: without its programs, nor anything of another server. The browser has the rest. */
+/** On Windows a frame is given the key to the orders of the app (`page.rs`): there no page runs. */
+const canRun = () => !isWindows();
+/** The pages whose programs were asked for, until the app is closed. */
+const running = new Set<string>();
+
+/** A page as it looks, still, until its programs are asked for. Neither way does it get anything of another server: the
+ *  browser has the rest. */
 function Page({ file, text }: { file: OpenFile; text: string }) {
   const [page, setPage] = useState<string | null>(null);
+  const key = `${file.root}\n${file.path}`;
+  const [runs, setRuns] = useState(running.has(key));
   const first = useRef(true);
+  const given = useRef<string | null>(null);
   useEffect(() => {
     let old = false;
-    const timer = setTimeout(() => void wholePage(file, text).then((next) => !old && setPage(next)), first.current ? 0 : 350);
+    const timer = setTimeout(() => void wholePage(file, text, runs).then((next) => !old && setPage(next)), first.current ? 0 : 350);
     first.current = false;
     return () => {
       old = true;
       clearTimeout(timer);
     };
-  }, [file.root, file.path, text]);
+  }, [file.root, file.path, text, runs]);
   return (
     <div className="looks page">
-      {/<script[\s>]/i.test(text) && <p className="dim note">{t("Aquí no se ejecutan sus scripts. Ábrela en el navegador para verla completa.", "Its scripts do not run here. Open it in the browser to see all of it.")}</p>}
-      {page !== null && <iframe title={baseName(file.path)} sandbox="" srcDoc={page} />}
+      {!runs && /<script[\s>]/i.test(text) && (
+        <p className="dim note">
+          {canRun() ? t("Esta página tiene scripts y puede verse incompleta.", "This page has scripts, and may not be all there.") : t("Aquí no se ejecutan sus scripts. Ábrela en el navegador para verla completa.", "Its scripts do not run here. Open it in the browser to see all of it.")}
+          {canRun() && (
+            <Button
+              onClick={() => {
+                running.add(key);
+                setPage(null);
+                setRuns(true);
+              }}
+            >
+              {t("Ejecutar", "Run")}
+            </Button>
+          )}
+        </p>
+      )}
+      {page !== null &&
+        (runs ? (
+          <iframe
+            key={page}
+            title={baseName(file.path)}
+            sandbox="allow-scripts"
+            src="page://localhost/"
+            // Writing it there counts as loading it again.
+            onLoad={(e) => {
+              if (given.current === page) return;
+              given.current = page;
+              e.currentTarget.contentWindow?.postMessage(page, "*");
+            }}
+          />
+        ) : (
+          <iframe title={baseName(file.path)} sandbox="" srcDoc={page} />
+        ))}
     </div>
   );
 }

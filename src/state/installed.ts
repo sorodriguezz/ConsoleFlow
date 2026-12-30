@@ -22,6 +22,7 @@ export const hasMeter = () => some(METERED);
 export const hasLogs = () => some(LOGGED);
 export const hasTalks = () => some(TALKERS);
 const NAMES: Record<string, string> = { claude: "Claude Code", codex: "Codex", agy: "Antigravity", opencode: "OpenCode", gemini: "Gemini CLI" };
+export const agentName = (id: string) => NAMES[id] ?? id;
 /** Of those, the ones there are, in a sentence. */
 export const namesOf = (ids: string[]) => {
   const all = ids.filter((id) => settings().agentsHere.includes(id)).map((id) => NAMES[id]);

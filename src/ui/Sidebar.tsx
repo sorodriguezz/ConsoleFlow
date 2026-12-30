@@ -1,8 +1,8 @@
-import { ArchiveRestore, CalendarClock, ChevronDown, Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Server, Settings2, X } from "lucide-react";
+import { ArchiveRestore, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Server, Settings2, X } from "lucide-react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Project } from "../lib/contracts";
-import { brief, clock, until } from "../lib/format";
+import { brief, clock, count, until } from "../lib/format";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { leaving, useGlide } from "../lib/motion";
@@ -12,23 +12,25 @@ import { addressOf, type Remote } from "../lib/remote";
 import { ACCENTS, accentOf } from "../lib/theme";
 import { accentNames } from "./accents";
 import { amountOf, amountText, limitName, tightest } from "../lib/usage";
-import { brieflyOf, needsAnswer, useNotices } from "../state/attention";
+import { brieflyOf, isUnread, needsAnswer, useBells, useNotices } from "../state/attention";
 import { hasAgents, hasGit, hasMeter, hasTalks } from "../state/installed";
 import { agentOf } from "../state/plans";
 import { byName, connect, editRemote, forgetRemote } from "../state/remotes";
 import { type Settings, themeOf, useSettings } from "../state/settings";
 import { accountOf, currentOf, hasMany, initialsOf, nameOf } from "../state/whose";
+import { panesOf } from "../state/layout";
 import { newerApp, newerOf } from "../state/versions";
-import { activePane, activeProject, askText, canResume, closePane, focusPane, forgetProject, launch, openDialog, openTab, type Pane, paneTitle, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
+import { activePane, activeProject, askText, canResume, closePane, closeTab, focusPane, forgetProject, launch, moveTab, openDialog, openTab, type Pane, paneTitle, renameTab, restartPane, saveNow, setPrefs, splitPane, useWorkspace, workingSince } from "../state/workspace";
 import { keyFor, perform } from "./actions";
-import { Divider, IconButton, Mark, Segmented } from "./bits";
+import { Divider, IconButton, Mark, ProgressBar, Segmented } from "./bits";
 import { Lines } from "./Diff";
 import { profileEntries, remoteEntries } from "./entries";
 import { useDragged } from "./drag";
 import { Left } from "./Limits";
+import { useUnread } from "./Looks";
 import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu } from "./Menu";
-import { useTerm } from "./TopBar";
+import { useDoing, useTerm } from "./TopBar";
 import { AccountList } from "./Accounts";
 import { JobRows } from "./Jobs";
 import { PlanCard } from "./Usage";
@@ -38,6 +40,7 @@ export function Sidebar() {
   const compact = useCompact(useSettings((s) => s.settings.inspector));
   const projects = useWorkspace((s) => s.projects);
   const panes = useWorkspace((s) => s.panes);
+  const tabs = useWorkspace((s) => s.tabs);
   const here = useWorkspace((s) => (activePane(s)?.remote ? undefined : activeProject(s)?.id));
   const { open, recent } = useMemo(() => {
     const used = new Set(Object.values(panes).filter((pane) => !pane.remote && !pane.job).map((pane) => pane.projectId));
@@ -61,10 +64,15 @@ export function Sidebar() {
   const working = agents.filter((pane) => workingSince({ statuses, observed }, pane.id) !== null && !waiting.includes(pane));
   // With one agent there is nothing to choose from, and without the buttons nothing says that some are missing.
   const filtered = compact || agents.length < 2 || only === "all" ? null : only === "waiting" ? waiting : working;
+  // As they are in the tabs, for the keys that go from one to another to go down the list.
+  const places = tabs.flatMap((tab) => panesOf(tab.root));
+  const inside = (project: Project) => Object.values(panes).filter((pane) => pane.projectId === project.id && !pane.remote && !pane.job).sort((a, b) => places.indexOf(a.id) - places.indexOf(b.id));
+  // Folded, only its name is left. Not where that name is not seen, nor when something is looked for.
+  const folded = (project: Project) => !compact && !filtered && !!project.prefs.folded;
   const list = useRef<HTMLDivElement>(null);
   const saved = useSettings((s) => s.settings.remotes);
   const jobs = useSettings((s) => s.settings.jobs);
-  const order = [...open.map((one) => one.id), "|", ...Object.values(panes).map((one) => `${one.id}${one.projectId}`), "|", ...saved.map((one) => one.id), "|", ...jobs.map((one) => one.id), "|", ...recent.map((one) => one.id), only, compact].join();
+  const order = [...open.map((one) => `${one.id}${folded(one)}`), "|", ...places, "|", ...Object.values(panes).map((one) => `${one.id}${one.projectId}`), "|", ...saved.map((one) => one.id), "|", ...jobs.map((one) => one.id), "|", ...recent.map((one) => one.id), only, compact].join();
   useGlide(list, ".entry, h3", order, { opacity: 0, transform: "translateX(-8px)" });
   return (
     <>
@@ -102,14 +110,16 @@ export function Sidebar() {
           {filtered?.length === 0 && <p className="empty">{only === "waiting" ? t("Ninguno te espera.", "None is waiting for you.") : t("Ninguno está trabajando.", "None is working.")}</p>}
           {open.filter((project) => !filtered || filtered.some((pane) => pane.projectId === project.id)).map((project) => (
             <section key={project.id} aria-label={project.name}>
-              <ProjectRow project={project} active={project.id === here} />
-              <ul>
-                {Object.values(panes)
-                  .filter((pane) => pane.projectId === project.id && !pane.remote && !pane.job && (!filtered || filtered.includes(pane)))
-                  .map((pane) => (
-                    <SessionRow key={pane.id} pane={pane} compact={compact} />
-                  ))}
-              </ul>
+              <ProjectRow project={project} active={project.id === here} sessions={filtered ? undefined : inside(project).map((pane) => pane.id)} />
+              {!folded(project) && (
+                <ul>
+                  {inside(project)
+                    .filter((pane) => !filtered || filtered.includes(pane))
+                    .map((pane) => (
+                      <SessionRow key={pane.id} pane={pane} compact={compact} movable={!compact && !filtered} />
+                    ))}
+                </ul>
+              )}
             </section>
           ))}
           {!filtered && <Servers compact={compact} />}
@@ -150,7 +160,16 @@ export function Sidebar() {
   );
 }
 
-function ProjectRow({ project, active, recent = false }: { project: Project; active: boolean; recent?: boolean }) {
+/** With its `sessions` it folds and unfolds them, and folded it says what they are up to. */
+function ProjectRow({ project, active, recent = false, sessions }: { project: Project; active: boolean; recent?: boolean; sessions?: string[] }) {
+  const folded = !!sessions && !!project.prefs.folded;
+  const { state, label: doing } = useDoing(folded ? sessions : []);
+  const marked = useUnread(state === "done");
+  const fold = (folded: boolean, all = false) => {
+    for (const one of all ? useWorkspace.getState().projects : [project]) if (!!one.prefs.folded !== folded) setPrefs(one.id, { folded });
+  };
+  // What is opened in it is to be seen.
+  const start = (opening: Parameters<typeof openTab>[0]) => (fold(false), void openTab(opening));
   const waiting = useNotices((s) => s.all.filter((n) => n.state === "open" && n.projectId === project.id && needsAnswer(n)).length);
   // The sessions of a project are in its repository: any of them says on which branch it is.
   const git = useWorkspace((s) => Object.values(s.panes).filter((pane) => pane.projectId === project.id).map((pane) => s.git[pane.id]?.info).find((info) => info?.root === project.path));
@@ -163,7 +182,7 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
   const names = accentNames();
   const colorOf = (id: string) => accentOf(id, themeOf(useSettings.getState()));
   const entries = (): Entry[] => [
-    { label: t("Nueva pestaña aquí", "New tab here"), run: () => void openTab({ cwd: project.path }) },
+    { label: t("Nueva pestaña aquí", "New tab here"), run: () => start({ cwd: project.path }) },
     { label: t("Ver los archivos", "See the files"), run: () => (open(), useWorkspace.setState({ inspectorTab: "files" }), useSettings.getState().set("inspector", true)) },
     ...(hasAgents() ? [{ label: t("Iniciar un agente aquí…", "Start an agent here…"), run: () => openDialog({ type: "agent", root: project.path }) }] : []),
     ...(hasTalks() ? [{ label: t("Conversaciones anteriores…", "Past conversations…"), run: () => openDialog({ type: "talks", project: project.id }) }] : []),
@@ -172,6 +191,14 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
       run: () =>
         void askText({ title: t("Nombre del proyecto", "Project name"), label: t("Nombre", "Name"), value: project.name, action: t("Guardar", "Save") }).then((name) => name?.trim() && setPrefs(project.id, {}, name.trim())),
     },
+    ...(sessions
+      ? [
+          "-" as const,
+          { label: folded ? t("Desplegar", "Expand") : t("Plegar", "Collapse"), run: () => fold(!folded) },
+          { label: t("Plegar todos", "Collapse all"), run: () => fold(true, true) },
+          { label: t("Desplegar todos", "Expand all"), run: () => fold(false, true) },
+        ]
+      : []),
     "-",
     {
       label: t("Color", "Colour"),
@@ -191,18 +218,25 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
     },
   ];
   return (
-    <div className={`entry ${active ? "active" : ""}`}>
+    <div className={`entry ${active ? "active" : ""} ${folded ? "folded" : ""} ${state === "done" ? "unread" : ""}`} data-project={project.id} {...marked}>
       <button
         type="button"
         className={`project ${active ? "active" : ""} ${recent ? "recent" : ""}`}
         title={shortPath(project.path)}
-        onClick={open}
+        aria-expanded={sessions ? !folded : undefined}
+        onClick={sessions ? () => fold(!folded) : open}
         onContextMenu={(e) => {
           e.preventDefault();
           openMenu({ x: e.clientX, y: e.clientY }, entries());
         }}
       >
+        {sessions && (
+          <span className={`who folds ${state}`} title={doing || undefined}>
+            {folded ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+          </span>
+        )}
         <span className="name">{project.name}</span>
+        {folded && <span className="count" aria-label={[t(`${sessions.length} sesiones`, count(sessions.length, "session")), doing].filter(Boolean).join(", ")}>{sessions.length}</span>}
         {git && (
           <small className="on" title={git.changes > 0 ? t(`${git.branch}, con ${git.changes} sin confirmar`, `${git.branch}, ${git.changes} uncommitted`) : git.branch}>
             <GitBranch size={11} />
@@ -217,10 +251,10 @@ function ProjectRow({ project, active, recent = false }: { project: Project; act
         )}
       </button>
       <span className="entry-tools">
-        <IconButton label={t(`Nueva terminal en ${project.name}`, `New terminal in ${project.name}`)} onClick={() => void openTab({ cwd: project.path })}>
+        <IconButton label={t(`Nueva terminal en ${project.name}`, `New terminal in ${project.name}`)} onClick={() => start({ cwd: project.path })}>
           <Plus size={14} />
         </IconButton>
-        <IconButton label={t(`Elegir el shell para ${project.name}`, `Choose the shell for ${project.name}`)} onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ cwd: project.path, profile }), project.path))}>
+        <IconButton label={t(`Elegir el shell para ${project.name}`, `Choose the shell for ${project.name}`)} onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => start({ cwd: project.path, profile }), project.path))}>
           <ChevronDown size={13} />
         </IconButton>
         <IconButton label={t(`Más acciones de ${project.name}`, `More actions for ${project.name}`)} onClick={(e) => void menuBelow(e.currentTarget, entries())}>
@@ -293,9 +327,20 @@ function doingText([tool, target]: [string, string]): string {
   return target || tool.replace(/^mcp__/, "").replace(/__/g, ": ");
 }
 
-type Doing = "asks" | "failed" | "working" | "done" | "idle";
+type Doing = "asks" | "failed" | "working" | "done" | "rang" | "idle";
 /** Who it is, and under it what it is doing or did last. A shell that has not run anything takes one line. */
-function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
+function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: boolean; movable?: boolean }) {
+  const drag = useRef<{ y: number; moved: boolean } | null>(null);
+  const [shift, setShift] = useState(0);
+  const rang = useBells((s) => !!s[pane.id]?.unseen);
+  // The name given to a tab of one terminal is the name of that terminal.
+  const alone = useWorkspace((s) => s.tabs.find((tab) => tab.root.type === "pane" && tab.root.pane === pane.id));
+  // The ones of a split go together: each says it to the one that follows.
+  const joined = useWorkspace((s) => {
+    const ids = panesOf(s.tabs.find((tab) => panesOf(tab.root).includes(pane.id))?.root ?? { type: "pane", pane: pane.id }).filter((id) => s.panes[id]?.projectId === pane.projectId && !s.panes[id].remote);
+    const at = ids.indexOf(pane.id);
+    return ids.length < 2 || pane.remote ? "" : at === 0 ? "first" : at === ids.length - 1 ? "last" : "between";
+  });
   const view = useTerm(pane.id);
   const held = useDragged((s) => s?.over === pane.id);
   const status = useWorkspace((s) => s.statuses[pane.id]);
@@ -303,7 +348,7 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const front = useWorkspace((s) => s.tabs.find((tab) => tab.id === s.active)?.focused === pane.id);
   const notice = useNotices((s) => {
     const mine = s.all.filter((n) => n.state === "open" && n.sessionId === pane.id);
-    return mine.some(needsAnswer) ? "asks" : mine.some((n) => n.kind === "failed") ? "failed" : mine.some((n) => n.kind === "finished" || n.kind === "longCommand") ? "done" : null;
+    return mine.some(needsAnswer) ? "asks" : mine.some((n) => n.kind === "failed") ? "failed" : isUnread(mine, pane.id) ? "done" : null;
   });
   const asked = useNotices((s) => s.all.find((n) => n.state === "open" && n.sessionId === pane.id && needsAnswer(n)));
   const before = useNotices((s) => s.all.findLast((n) => n.sessionId === pane.id && n.state === "resolved"));
@@ -313,7 +358,10 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   const whose = useSettings((s) => (agent && !pane.remote && hasMany(agent, s.settings) ? nameOf(agent, accountOf(pane, agent, s.settings), s.settings) : null));
   const [, tick] = useReducer((n: number) => n + 1, 0);
   const over = view.phase === "exited" || view.phase === "failed";
-  const state: Doing = notice ?? (working !== null && !over ? "working" : status?.state === "failed" ? "failed" : "idle");
+  // At work again, what it finished before is no longer the news.
+  const busy = working !== null && !over;
+  const state: Doing = notice === "done" && busy ? "working" : notice ?? (busy ? "working" : status?.state === "failed" ? "failed" : rang ? "rang" : "idle");
+  const marked = useUnread(state === "done");
   useEffect(() => {
     if (!agent && !view.busy) return;
     const timer = setInterval(tick, state === "working" || (!agent && view.busy) ? 1000 : 30_000);
@@ -321,7 +369,7 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
   }, [agent, state, view.busy]);
   const project = useWorkspace((s) => s.projects.find((one) => one.id === pane.projectId)?.name);
   // Under its project, a shell sitting in the project's folder is told by which shell it is.
-  const title = paneTitle(pane, view.title);
+  const title = pane.title ?? alone?.title ?? paneTitle(pane, view.title);
   const name = title === project ? pane.profile.name : title;
   const last = agent ? undefined : (view.busy ?? view.blocks.at(-1));
   const far = pane.remote;
@@ -336,14 +384,16 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
         : state === "failed"
           ? t("Algo falló", "Something failed")
           : state === "done"
-            ? t("Listo", "Done")
+            ? t("Sin leer", "Unread")
             : before
               ? status ? brieflyOf(before) : `${brieflyOf(before)} · ${clock(before.createdAt)}`
               : status?.runId
                 ? t("A la espera de un mensaje", "Waiting for a message")
                 : t("En uso", "In use"));
   const resumes = view.phase === "restored" && canResume(pane);
-  const label = agent && !pane.agent && !pane.title ? view.busy?.command.split("\n")[0] : name;
+  // An agent typed in a shell goes by what it says it is doing, and until it says something, by what was typed.
+  const named = name !== pane.profile.name && name !== paneTitle(pane, "") && !/^[~/]/.test(name);
+  const label = agent && !pane.agent && !pane.title && !named ? view.busy?.command.split("\n")[0] : name;
   const start = view.phase === "restored" ? () => launch(pane, true, resumes) : over ? () => void restartPane(pane.id) : null;
   const beside = (dir: "row" | "column") => {
     focusPane(pane.id, false);
@@ -354,6 +404,7 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
     if (said === null || (!pane.title && said === label)) return;
     // Empty gives it back the name it had. It may have been closed meanwhile.
     useWorkspace.setState((s) => (s.panes[pane.id] ? { panes: { ...s.panes, [pane.id]: { ...s.panes[pane.id], title: said.trim() || null } } } : {}));
+    if (alone?.title) renameTab(alone.id, null);
     void saveNow();
   };
   const entries = (): Entry[] => [
@@ -375,27 +426,71 @@ function SessionRow({ pane, compact }: { pane: Pane; compact: boolean }) {
     "-",
     { label: agent ? t("Cerrar el agente", "Close agent") : t("Cerrar", "Close"), danger: true, run: () => void closePane(pane.id) },
   ];
+  /** Its tab goes to where it was left, among the ones of its project. */
+  const leave = (row: Element, y: number) => {
+    const { tabs } = useWorkspace.getState();
+    const tabOf = (id: string | undefined) => tabs.find((tab) => panesOf(tab.root).includes(id ?? ""));
+    const own = tabOf(pane.id);
+    const others = [...(row.closest("ul")?.querySelectorAll<HTMLElement>("[data-session]") ?? [])].filter((one) => tabOf(one.dataset.session) !== own);
+    if (!own || others.length === 0) return;
+    const next = others.find((one) => one.getBoundingClientRect().top + one.offsetHeight / 2 > y);
+    const rest = tabs.filter((tab) => tab !== own);
+    const near = tabOf((next ?? others[others.length - 1]).dataset.session);
+    if (near) moveTab(own.id, rest.indexOf(near) + (next ? 0 : 1));
+  };
   const since = working ?? (status ? status.lastActivity : (view.busy?.startedAt ?? null));
   const tall = agent !== null || last !== undefined;
   const heard = ports && ports.length > 0 && <span className="ports" title={ports.map((port) => t(`Servidor en localhost:${port}`, `Server on localhost:${port}`)).join("\n")}>{ports.slice(0, 2).map((port) => `:${port}`).join(" ")}{ports.length > 2 ? "…" : ""}</span>;
   return (
     <li
-      data-session={pane.id} className={`${held ? "taking " : ""}entry ${front ? "active" : ""}`}>
+      data-session={pane.id}
+      {...marked}
+      className={`${held ? "taking " : ""}${shift ? "dragging " : ""}entry ${front ? "active" : ""} ${state === "done" ? "unread" : ""}`}
+      style={shift ? { transform: `translateY(${shift}px)` } : undefined}
+    >
       {front && <Mark group="sessions" />}
+      {joined && !compact && <i className={`joined ${joined}`} title={t("En la misma pestaña", "In the same tab")} />}
+      {view.progress && <ProgressBar progress={view.progress} />}
       <button
         type="button"
         className={`session ${front ? "active" : ""} ${agent ? "agent" : ""} ${tall ? "tall" : ""}`}
         aria-current={front}
         aria-label={compact ? label : undefined}
         title={compact ? [label, agent ? says : last?.command.split("\n")[0]].filter(Boolean).join(" · ") : status?.task || last?.command || far?.at || undefined}
-        onClick={() => focusPane(pane.id)}
+        onPointerDown={(e) => {
+          drag.current = movable && e.button === 0 ? { y: e.clientY, moved: false } : null;
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current) return;
+          const by = e.clientY - drag.current.y;
+          if (!drag.current.moved && Math.abs(by) < 6) return;
+          if (!drag.current.moved) e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current.moved = true;
+          setShift(by);
+        }}
+        onPointerUp={(e) => {
+          setShift(0);
+          if (drag.current?.moved) leave(e.currentTarget, e.clientY);
+          else drag.current = null;
+        }}
+        onPointerCancel={() => {
+          drag.current = null;
+          setShift(0);
+        }}
+        // With the button in the middle, as in a tab.
+        onAuxClick={(e) => e.button === 1 && void (alone ? closeTab(alone.id) : closePane(pane.id))}
+        onClick={() => {
+          // What was dragged is not also pressed.
+          if (!drag.current?.moved) focusPane(pane.id);
+          drag.current = null;
+        }}
         onDoubleClick={() => void rename()}
         onContextMenu={(e) => {
           e.preventDefault();
           openMenu({ x: e.clientX, y: e.clientY }, entries());
         }}
       >
-        <span className={`who ${agent || notice ? state : ""} ${agent ? "" : far && view.phase === "running" ? "live" : "shell"}`}>
+        <span className={`who ${agent || notice || state === "rang" ? state : ""} ${agent ? "" : far && view.phase === "running" ? "live" : "shell"}`}>
           <PaneMark pane={pane} size={tall ? 16 : 14} />
         </span>
         <span className="name">{label}</span>

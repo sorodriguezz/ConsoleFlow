@@ -2,32 +2,31 @@ import { CircleX, Code, Columns2, Eye, FolderOpen, Globe, Maximize2, Minimize2, 
 import { useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
-import { baseName, isMac, isWindows } from "../lib/platform";
+import { baseName, isMac, isWindows, shortPath, within } from "../lib/platform";
 import { readFar } from "../lib/remote";
-import { absolute, bringUp, closeFile, closeFiles, keepMine, load, look, type OpenFile, saveFile, takeTheirs, textOf, bodies, useEditor } from "../state/editor";
+import { absolute, beside, bringUp, closeFile, closeFiles, fileInFront, keepMine, load, look, type OpenFile, saveFile, takeTheirs, textOf, bodies, useEditor } from "../state/editor";
 import { faceNow, useSettings } from "../state/settings";
 import { toast, useWorkspace } from "../state/workspace";
 import { keyFor } from "./actions";
 import { Button, IconButton, Segmented } from "./bits";
 import { type At, chosen, find, go, mount, put, speak } from "./code";
-import { canTell, giveAgent, showInFolder, tellAgent } from "./files";
+import { agentPane, canTell, giveAgent, showInFolder, tellAgent } from "./files";
 import { again, help, nextProblem, useHelp } from "./help";
 import { type Entry, openMenu } from "./Menu";
 import { looksLike, PictureFile, Rendered } from "./Rendered";
 
-/** The files of a project, to be read and changed beside its terminals. */
-export default function Editor({ root }: { root: string }) {
-  const all = useEditor((s) => s.files);
-  const active = useEditor((s) => s.active[root]);
-  const { large, jump, asCode } = useEditor();
-  const files = all.filter((one) => one.root === root);
-  const file = files.find((one) => one.id === active);
+/** The files of a project, to be read and changed beside its terminals, and the ones that a terminal brought from another. */
+export default function Editor({ root, pane }: { root: string; pane: string | undefined }) {
+  const open = useEditor();
+  const { large, jump, asCode } = open;
+  const { files, file } = beside(root, pane, open);
+  const active = file?.id;
   const { fontSize, rendered } = useSettings((s) => s.settings);
   const [says, setSays] = useState("");
   const [at, setAt] = useState<At>({ line: 1, column: 1, chosen: 0, errors: 0, warnings: 0 });
   const host = useRef<HTMLDivElement>(null);
   const readable = file !== undefined;
-  const far = readFar(root) !== null;
+  const far = readFar(file?.root ?? root) !== null;
   const looks = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const picture = file?.picture === true;
@@ -96,8 +95,8 @@ export default function Editor({ root }: { root: string }) {
   }, [active]);
   useEffect(() => {
     const seek = () => {
-      const { active, asCode } = useEditor.getState();
-      const id = active[root];
+      const { asCode } = useEditor.getState();
+      const id = fileInFront()?.id;
       if (!id || !host.current || host.current.hidden) return;
       // It is looked for in the text.
       if (host.current.classList.contains("away") && asCode !== id) useEditor.setState({ asCode: id });
@@ -105,12 +104,14 @@ export default function Editor({ root }: { root: string }) {
     };
     window.addEventListener("cf:find-in-file", seek);
     return () => window.removeEventListener("cf:find-in-file", seek);
-  }, [root]);
+  }, []);
 
   if (!file) return null;
   const attach = () => {
     const part = mode === "view" || picture ? null : chosen();
-    if (part) tellAgent(`${file.path}:${part.from}-${part.to}\n${part.text}\n`);
+    // As the agent finds it from where it is.
+    const name = far ? file.path : (within(agentPane()?.cwd ?? file.root, absolute(file)) ?? absolute(file));
+    if (part) tellAgent(`${name}:${part.from}-${part.to}\n${part.text}\n`);
     else giveAgent([absolute(file)]);
   };
   return (
@@ -127,7 +128,7 @@ export default function Editor({ root }: { root: string }) {
       </header>
       <div className="editor-where">
         <span className="name" title={absolute(file)}>
-          {file.path}
+          {file.root === root ? file.path : shortPath(absolute(file))}
         </span>
         {!picture && <Problems id={file.id} at={at} />}
         {picture ? <small>{says}</small> : mode !== "view" && <small>{at.chosen > 0 ? t(`${at.chosen} elegidos`, `${at.chosen} selected`) : `${at.line}:${at.column}`}</small>}
@@ -146,7 +147,7 @@ export default function Editor({ root }: { root: string }) {
         )}
         {file.readOnly && !picture && <small>{t("Solo lectura", "Read only")}</small>}
         {drawn === "page" && !far && (
-          <IconButton label={t("Abrir en el navegador", "Open in the browser")} onClick={() => void (file.dirty ? saveFile(file.id) : Promise.resolve(true)).then((saved) => (saved ? ipc.fileBrowse(root, file.path) : undefined)).catch((error) => toast(errorText(error)))}>
+          <IconButton label={t("Abrir en el navegador", "Open in the browser")} onClick={() => void (file.dirty ? saveFile(file.id) : Promise.resolve(true)).then((saved) => (saved ? ipc.fileBrowse(file.root, file.path) : undefined)).catch((error) => toast(errorText(error)))}>
             <Globe size={14} />
           </IconButton>
         )}
@@ -269,7 +270,7 @@ function FileTab({ file, front, files, at }: { file: OpenFile; front: boolean; f
         role="tab"
         aria-selected={front}
         tabIndex={front ? 0 : -1}
-        title={file.path}
+        title={shortPath(absolute(file))}
         onClick={() => bringUp(file.id)}
         onAuxClick={(e) => e.button === 1 && void closeFile(file.id)}
         onKeyDown={(e) => {
@@ -285,7 +286,7 @@ function FileTab({ file, front, files, at }: { file: OpenFile; front: boolean; f
         }}
       >
         <span className="name">{name}</span>
-        {twin && <small className="name">{file.path.split("/").at(-2) ?? ""}</small>}
+        {twin && <small className="name">{absolute(file).split(/[\\/]/).at(-2) ?? ""}</small>}
         {file.dirty && <span className="sr">{t("sin guardar", "unsaved")}</span>}
       </button>
       <button type="button" className="close" aria-label={t(`Cerrar ${name}`, `Close ${name}`)} onClick={() => void closeFile(file.id)}>

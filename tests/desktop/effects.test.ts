@@ -62,12 +62,49 @@ describe("the animations", () => {
         await app.until("again", () => document.querySelector(".of-flash"));
       }
     }
+    await app.click("Sin animación", { within: '[aria-label="Animación al terminar"]' });
+    expect(await setting("flash")).toBe(false);
+    await app.click("Borde", { within: '[aria-label="Animación al terminar"]' });
+    expect([await setting("flash"), await setting("flashLook")]).toEqual([true, "edge"]);
+    await app.click("Sin animación", { within: '[aria-label="Animación al adjuntar"]' });
+    expect(await setting("dropLook")).toBe("none");
+    await app.click("Acrílico", { within: '[aria-label="Animación al adjuntar"]' });
     await shot("animaciones");
     if (process.env.SHOTS) for (const [i, kind] of [".of-divider", ".of-arrows", ".of-drop", ".of-flash"].entries()) {
       await app.eval((kind) => document.querySelectorAll(kind)[3].scrollIntoView({ block: "center" }), kind);
       await sleep(300);
       await shot(`animaciones-${i}`);
     }
+  });
+
+  it("what was not read is marked as it was chosen, in its colour, and still or moving", async () => {
+    await shut();
+    const id = await front(app);
+    const report = () => app.eval(async (id) => { const { workspace, ipc } = window.__cf; workspace.setState({ windowFocused: false }); await ipc.noticeReport({ projectId: workspace.getState().panes[id].projectId, sessionId: id, runId: crypto.randomUUID(), requestId: null, origin: "claude" }, "finished", "observed", "claude", null); }, id);
+    const mark = () => app.eval((id) => { const one = document.querySelector<HTMLElement>(`[data-session="${id}"]`)!; return [one.matches(".unread"), one.dataset.unread, one.dataset.keeps, one.dataset.tint].join(); }, id);
+    await report();
+    await eventually("the one there is", async () => (await mark()) === "true,orbit,,");
+    for (const [name, look] of [["Aurora", "aurora"], ["Reflejo", "shine"], ["Latido", "breath"], ["Barra de neón", "bar"], ["Sin animación", "none"], ["Luz que recorre", "orbit"]]) {
+      await open("effects");
+      await app.click(name, { within: '[aria-label="Marca de lo que no has leído"]' });
+      expect(await setting("unreadLook")).toBe(look);
+      await eventually(look, async () => (await mark()) === `true,${look},,`);
+      if (!process.env.SHOTS) continue;
+      if (look === "aurora") (await app.eval(() => document.querySelectorAll(".of-unread")[3].scrollIntoView({ block: "center" })), await sleep(300), await shot("sin-leer-elegir"));
+      await shut();
+      await sleep(200);
+      await app.eval(() => { for (const one of document.getAnimations()) if ((one.effect as KeyframeEffect).target?.closest(".unread")) { one.pause(); one.currentTime = 700; } });
+      await shot(`marca-${look}`);
+    }
+    await set(app, "unreadKeeps", true);
+    await set(app, "unreadAccent", true);
+    await eventually("both", async () => (await mark()) === "true,orbit,true,accent");
+    expect(await app.eval((id) => getComputedStyle(document.querySelector(`[data-session="${id}"]`)!, "::after").animationIterationCount, id)).toBe("infinite");
+    await set(app, "unreadKeeps", false);
+    await set(app, "unreadAccent", false);
+    await app.eval(() => window.__cf.cameBack(true));
+    await eventually("read", async () => (await mark()).startsWith("false,,"));
+    await open("effects");
   });
 
   it("with less motion there is none to choose of what is not seen", async () => {
@@ -86,7 +123,7 @@ describe("the animations", () => {
     await run(app, `cd '${there}' && git init -q . && ls -la`, id);
     await perform(app, "view.files");
     await app.until("the list", () => [...document.querySelectorAll('.tree [role="treeitem"]')].some((one) => one.textContent?.includes("nota.txt")));
-    for (const look of ["orbit", "ripple", "scan", "float", "dashes", "acrylic"]) {
+    for (const look of ["orbit", "ripple", "scan", "float", "dashes", "none", "acrylic"]) {
       await set(app, "dropLook", look);
       await app.eval(() => {
         const row = [...document.querySelectorAll<HTMLElement>('.tree [role="treeitem"]')].find((one) => one.textContent?.includes("nota.txt"))!;
@@ -98,6 +135,7 @@ describe("the animations", () => {
       await app.until("it", () => document.querySelector(".pane.focused .drop.on .drop-zone"));
       const seen = await app.eval(() => { const [zone, card, slot] = [".drop.on .drop-zone", ".drop.on .drop-card", ".pane.focused .term-slot"].map((one) => document.querySelector<HTMLElement>(one)!); const [a, b] = [zone, card].map((one) => one.getBoundingClientRect()); return { look: zone.dataset.look, wide: a.width > 300 && a.height > 200, middle: Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < 2, blurred: getComputedStyle(slot).filter !== "none" }; });
       expect(seen).toEqual({ look, wide: true, middle: true, blurred: look === "acrylic" });
+      if (look === "none") expect(await app.eval(() => document.getAnimations().filter((one) => (one.effect as KeyframeEffect).target?.closest(".drop")).length)).toBe(0);
       if (process.env.SHOTS) (await sleep(700), await shot(`soltar-${look}`));
       await app.eval(() => window.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, clientX: 2, clientY: 2 })));
       await app.until("nothing", () => !document.querySelector(".drop.on"));

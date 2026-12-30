@@ -12,7 +12,7 @@ import { byName, editRemote } from "../state/remotes";
 import { firstLine, removeJob, runJob, saveJob, stopJob, toggleJob, useJobs } from "../state/schedule";
 import { settings, useSettings } from "../state/settings";
 import { accountsOf } from "../state/whose";
-import { activeProject, detectAgents, focusPane, openDialog, rootOf, takesTask, toast, useWorkspace } from "../state/workspace";
+import { activeProject, detectAgents, folderInFront, focusPane, openDialog, takesTask, toast, useWorkspace } from "../state/workspace";
 import { AccountPicker } from "./Accounts";
 import { Button, Field, IconButton, Item, Modal, Segmented, Stepper, Switch } from "./bits";
 import { AgentMark } from "./Marks";
@@ -194,7 +194,7 @@ export function JobForm({ job }: { job: Partial<Job> }) {
   const [agent, setAgent] = useState(what?.kind === "agent" ? what.agent : "");
   const [task, setTask] = useState(what?.kind === "agent" ? what.task : "");
   const [account, setAccount] = useState(what?.kind === "agent" ? what.account : "");
-  const [cwd, setCwd] = useState(job.cwd ?? rootOf(project));
+  const [cwd, setCwd] = useState(job.cwd ?? folderInFront());
   const [how, setHow] = useState<When["kind"]>(when?.kind ?? "daily");
   const [soon] = useState(() => (when?.kind === "once" ? when.at : Date.now() + 3_600_000));
   const [day, setDay] = useState(dayOf(soon));

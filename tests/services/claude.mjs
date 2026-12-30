@@ -9,6 +9,7 @@
 //   pegar               from now on, what is pasted arrives marked, as in the real one
 //   cuenta <n>          repeats the message as the real one does, and answers with that many lines
 //   grita               prints something that looks like a question, and is not
+// For the pictures of the README, `FAKE_STORY` says what it answers to each message, and which of the above it then does.
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -41,6 +42,7 @@ const at = process.argv.indexOf("--settings");
 const hooks = at > 0 ? JSON.parse(process.argv[at + 1]).hooks : {};
 let turn = 0;
 const waiting = [];
+const story = JSON.parse(process.env.FAKE_STORY ?? "{}");
 
 async function tell(event, body, signal) {
   const hook = hooks[event]?.[0]?.hooks?.[0];
@@ -51,10 +53,10 @@ async function tell(event, body, signal) {
   return text ? JSON.parse(text) : null;
 }
 async function ask(command) {
-  const input = { tool_name: "Bash", tool_input: { command, description: "Prueba" } };
+  const input = { tool_name: "Bash", tool_input: { command, description: story.about ?? "Prueba" } };
   const stop = new AbortController();
   const typed = new Promise((resolve) => waiting.push(resolve));
-  console.log(`¿Permitir ${command}? 1 sí · 2 no`);
+  console.log(story.ask?.replace("$", command) ?? `¿Permitir ${command}? 1 sí · 2 no`);
   const far = tell("PermissionRequest", input, stop.signal).then((said) => said?.hookSpecificOutput?.decision?.behavior ?? new Promise(() => {}), () => new Promise(() => {}));
   const answer = await Promise.race([far.then((behavior) => ({ behavior, by: "app" })), typed.then((behavior) => ({ behavior, by: "cli" }))]);
   waiting.shift();
@@ -63,12 +65,14 @@ async function ask(command) {
   if (answer.behavior === "allow") await tell("PostToolUse", input);
 }
 
-console.log("claude de prueba");
+console.log(story.hello ?? "claude de prueba");
 if (other) console.log("con otra cuenta");
 const again = process.argv.indexOf("--resume");
 if (again > 0) console.log(`retoma ${process.argv[again + 1]}`);
 createInterface({ input: process.stdin }).on("line", async (line) => {
-  const [word, ...rest] = line.replace(/\x1b\[20[01]~/g, "").trim().split(" ");
+  const told = story.lines?.[line.trim()];
+  if (told) console.log(told.say);
+  const [word, ...rest] = (told?.does ?? line).replace(/\x1b\[20[01]~/g, "").trim().split(" ");
   const text = rest.join(" ");
   if (word === "1" || word === "2") return waiting[0]?.(word === "1" ? "allow" : "deny");
   if (word === "pegar") return process.stdout.write("\x1b[?2004hlisto\n");

@@ -9,8 +9,8 @@ import { settings, useSettings } from "../state/settings";
 import { toggleTogether } from "../state/together";
 import { toggleVoice, voiceKey } from "../state/voice";
 import {
-  activePane, activeTab, closePane, closeWindow, equalizePanes, type InspectorTab, openDialog, openTab, requestQuit, restartPane, reopen, rootInFront, saveLayoutAs,
-  selectTab, splitPane, stepPane, stepTab, toast, toggleMaximize, useWorkspace, listeners,
+  activePane, activeTab, closePane, closeWindow, equalizePanes, folderInFront, type InspectorTab, openDialog, openTab, requestQuit, restartPane, reopen, rootInFront, saveLayoutAs,
+  selectTab, splitPane, stepPane, stepTab, tabsInOrder, toast, toggleMaximize, useWorkspace, listeners,
 } from "../state/workspace";
 import { terms } from "../term/term";
 import { attachPaths, openFile, tellAgent } from "./files";
@@ -52,8 +52,8 @@ export const actionName = (action: Action): string =>
     "zoom.reset": t("Tamaño normal", "Actual size"),
     "terminal.find": t("Buscar en la terminal", "Find in terminal"),
     "terminal.clear": t("Limpiar la terminal", "Clear terminal"),
-    "block.previous": t("Bloque anterior", "Previous block"),
-    "block.next": t("Bloque siguiente", "Next block"),
+    "block.previous": t("Comando o mensaje anterior", "Previous command or message"),
+    "block.next": t("Comando o mensaje siguiente", "Next command or message"),
     "block.previousFailed": t("Error anterior", "Previous error"),
     "block.attachError": t("Pasar el último error al agente", "Give the last error to the agent"),
     "block.filter": t("Filtrar la última salida…", "Filter the last output…"),
@@ -182,9 +182,9 @@ export function perform(action: Action) {
     case "terminal.clear":
       return term()?.xterm.clear();
     case "block.previous":
-      return void term()?.step(-1);
+      return term()?.hop(-1);
     case "block.next":
-      return void term()?.step(1);
+      return term()?.hop(1);
     case "block.previousFailed":
       return void term()?.step(-1, true);
     case "block.attachError":
@@ -204,7 +204,7 @@ export function perform(action: Action) {
       });
     case "file.find":
     case "file.search":
-      if (!rootInFront() || rootInFront() === platform.home) toast(t("Abre la carpeta de un proyecto para buscar en ella.", "Open the folder of a project to search in it."));
+      if (!rootInFront() || (!activePane()?.remote && [platform.home, "/"].includes(folderInFront()))) toast(t("Abre la carpeta de un proyecto para buscar en ella.", "Open the folder of a project to search in it."));
       useWorkspace.setState({ inspectorTab: "files", looksFor: action === "file.search" ? "text" : "names" });
       s.inspector || set("inspector", true);
       return void requestAnimationFrame(() => requestAnimationFrame(() => document.querySelector<HTMLInputElement>(".find-file")?.select()));
@@ -261,7 +261,7 @@ function tabOf(event: KeyboardEvent): (() => void) | undefined {
   const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
   // A key somebody gave to an action is that action's.
   if (!digit || actionOf(event) || event.type !== "keydown" || event.ctrlKey || event.shiftKey || (isMac() ? !event.metaKey || event.altKey : !event.altKey || event.metaKey)) return;
-  const { tabs } = useWorkspace.getState();
+  const tabs = tabsInOrder();
   const tab = digit === "9" ? tabs.at(-1) : tabs[Number(digit) - 1];
   return tab && (() => selectTab(tab.id));
 }

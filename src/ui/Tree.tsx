@@ -1,13 +1,13 @@
-import { ChevronRight, Ellipsis, FilePlus2, FileText as FileIcon, Folder, FolderPlus, TextSearch, X } from "lucide-react";
+import { ChevronRight, Ellipsis, FilePlus2, FileText as FileIcon, Folder, FolderPlus, SquareTerminal, TextSearch, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import type { Changed, Entry as Item, Found, Hit } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { baseName, isMac, isWindows, platform, shortPath } from "../lib/platform";
+import { baseName, isMac, isWindows, platform, shortPath, within } from "../lib/platform";
 import { readFar } from "../lib/remote";
-import { absolute, drop, fileError, openIn, openInEditor, renamed, useEditor } from "../state/editor";
-import { activePane, activeProject, askText, confirm, openTab, refreshGit, rootInFront, toast, useWorkspace } from "../state/workspace";
+import { absolute, beside, drop, fileError, openIn, openInEditor, renamed, useEditor } from "../state/editor";
+import { activePane, activeProject, askText, confirm, openTab, placeInFront, refreshGit, rootInFront, toast, useWorkspace } from "../state/workspace";
 import { download, upload } from "../state/remotes";
 import { IconButton } from "./bits";
 import { FarFolder, NoFar, useFar } from "./Far";
@@ -36,7 +36,8 @@ async function read(root: string, dir: string) {
     if (useTree.getState().failed[key] !== why) useTree.setState((s) => ({ failed: { ...s.failed, [key]: why }, seen: { ...s.seen, [key]: [] } }));
   }
 }
-const refresh = (root: string) => Promise.all(["", ...(useTree.getState().open[root] ?? [])].map((dir) => read(root, dir)));
+/** The folder that is shown, and what is unfolded in it. */
+const refresh = (root: string, top = placeInFront().dir) => Promise.all([top, ...(useTree.getState().open[root] ?? []).filter((dir) => !top || dir.startsWith(`${top}/`))].map((dir) => read(root, dir)));
 /** While it is being looked at: agents and commands make files too. Each folder of a server is a question to it. */
 const EVERY = (root: string) => (!readFar(root) ? 3000 : isWindows() ? 60_000 : 9000);
 function unfold(root: string, dir: string, on: boolean) {
@@ -69,26 +70,37 @@ export function Files() {
   const there = readFar(root);
   const { open: unfolded, seen, failed } = useTree();
   const git = useWorkspace((s) => s.git[activePane(s)?.remote?.via ?? activePane(s)?.id ?? ""]);
-  const front = useEditor((s) => s.files.find((one) => one.id === s.active[root])?.path);
+  const dir = useWorkspace((s) => placeInFront(s).dir);
+  const stands = useWorkspace((s) => placeInFront(s).at);
+  const front = useEditor((s) => {
+    const { file } = beside(root, pane?.id, s);
+    return !file ? undefined : file.root === root ? file.path : there || readFar(file.root) ? undefined : (within(root, absolute(file)) ?? undefined);
+  });
   const [query, setQuery] = useState("");
   const [found, setFound] = useState<Found[] | null>(null);
   const inside = useWorkspace((s) => s.looksFor === "text");
   const [here, setHere] = useState("");
   const list = useRef<HTMLDivElement>(null);
-  const isHome = there ? there.dir === far?.home || there.dir === "/" : root === platform.home;
+  const isHome = there ? there.dir === far?.home || there.dir === "/" : [platform.home, "/"].includes(absolute({ root, path: dir }).replace(/(.)\/$/, "$1"));
 
   useEffect(() => {
     if (!root) return;
     setQuery("");
-    void refresh(root);
+    void refresh(root, dir);
     const timer = setInterval(() => {
       if (document.hidden) return;
-      void refresh(root);
+      void refresh(root, dir);
       const pane = activePane();
       if (pane && !pane.remote) void refreshGit(pane.id);
     }, EVERY(root));
     return () => clearInterval(timer);
-  }, [root]);
+  }, [root, dir]);
+  // In a repository the terminal is followed inside its tree.
+  useEffect(() => {
+    if (!stands) return;
+    reveal(root, join(stands, "x"));
+    setHere(stands);
+  }, [root, stands]);
   useEffect(() => {
     if (!front) return;
     reveal(root, front);
@@ -97,12 +109,12 @@ export function Files() {
   useEffect(() => {
     if (!query.trim() || !root || inside) return setFound(null);
     let old = false;
-    const timer = setTimeout(() => void ipc.findFiles(root, query, MOST).then((all) => !old && setFound(all), () => !old && setFound([])), 80);
+    const timer = setTimeout(() => void ipc.findFiles(dir ? absolute({ root, path: dir }) : root, query, MOST).then((all) => !old && setFound(all.map((one) => ({ ...one, path: join(dir, one.path) }))), () => !old && setFound([])), 80);
     return () => {
       old = true;
       clearTimeout(timer);
     };
-  }, [root, query, inside]);
+  }, [root, dir, query, inside]);
   useEffect(() => {
     if (here) list.current?.querySelector('[data-here="true"]')?.scrollIntoView({ block: "nearest" });
   }, [here]);
@@ -116,9 +128,9 @@ export function Files() {
         if (one.isDir && unfolded[root]?.includes(path)) add(path, level + 1, dim || one.ignored);
       }
     };
-    add("", 1, false);
+    add(dir, 1, false);
     return all;
-  }, [root, seen, unfolded]);
+  }, [root, dir, seen, unfolded]);
   const { states, touched } = useMemo(() => {
     const states = new Map(git?.info.root === root ? git.files.map((one) => [one.path, one.state]) : []);
     const touched = new Set<string>();
@@ -246,19 +258,19 @@ export function Files() {
     setHere(to.path);
     requestAnimationFrame(() => list.current?.querySelector<HTMLElement>('[data-here="true"]')?.focus());
   };
-  const problem = failed[at(root, "")];
+  const problem = failed[at(root, dir)];
   return (
     <>
       <div className="files-head">
-        <span className="name" title={there ? there.dir : shortPath(root)}>
-          {there ? baseName(there.dir) || "/" : project.name}
+        <span className="name" title={there ? there.dir : shortPath(dir ? absolute({ root, path: dir }) : root)}>
+          {there ? baseName(there.dir) || "/" : dir ? baseName(dir) : project.name}
           {there && <small> {pane.title ?? pane.profile.name}</small>}
         </span>
         {there && <FarFolder pane={pane} />}
-        <IconButton label={t("Nuevo archivo", "New file")} onClick={() => void make("", false)}>
+        <IconButton label={t("Nuevo archivo", "New file")} onClick={() => void make(dir, false)}>
           <FilePlus2 size={14} />
         </IconButton>
-        <IconButton label={t("Nueva carpeta", "New folder")} onClick={() => void make("", true)}>
+        <IconButton label={t("Nueva carpeta", "New folder")} onClick={() => void make(dir, true)}>
           <FolderPlus size={14} />
         </IconButton>
       </div>
@@ -302,10 +314,10 @@ export function Files() {
           </IconButton>
         </div>
       )}
-      {inside && query.trim() && !isHome && <Inside root={root} query={query} />}
+      {inside && query.trim() && !isHome && <Inside root={root} dir={dir} query={query} />}
       <div ref={list} hidden={inside && query.trim() !== "" && !isHome} className="file-list tree" role="tree" aria-label={t(`Archivos de ${there ? pane.profile.name : project.name}`, `Files of ${there ? pane.profile.name : project.name}`)}>
         {problem && <p className="empty">{problem}</p>}
-        {!problem && shown.length === 0 && seen[at(root, "")] && <p className="empty">{found ? t("Nada se llama así en este proyecto.", "Nothing is called that in this project.") : t("Esta carpeta está vacía.", "This folder is empty.")}</p>}
+        {!problem && shown.length === 0 && seen[at(root, dir)] && <p className="empty">{found ? t("Nada se llama así en este proyecto.", "Nothing is called that in this project.") : t("Esta carpeta está vacía.", "This folder is empty.")}</p>}
         {shown.map((row, i) => {
           const isOpen = row.isDir && unfolded[root]?.includes(row.path);
           const state = row.isDir ? undefined : states.get(row.path);
@@ -344,7 +356,8 @@ export function Files() {
               >
                 {row.isDir && found ? <Folder size={14} /> : row.isDir ? <ChevronRight size={14} className={isOpen ? "open" : ""} /> : <FileIcon size={14} />}
                 <span className="name">{row.name}</span>
-                {found && <small className="name">{above(row.path)}</small>}
+                {found && <small className="name">{above(row.path).slice(dir ? dir.length + 1 : 0)}</small>}
+                {!found && row.path === stands && <SquareTerminal size={12} className="stands" aria-label={t("Aquí está la terminal", "The terminal is here")} />}
                 {state && <small className="mark">{MARK[state]}</small>}
               </button>
               <span className="entry-tools">
@@ -362,17 +375,17 @@ export function Files() {
 }
 
 /** The lines that have what is looked for, under their file. */
-function Inside({ root, query }: { root: string; query: string }) {
+function Inside({ root, dir, query }: { root: string; dir: string; query: string }) {
   const [found, setFound] = useState<{ all: Hit[]; cut: boolean } | null>(null);
   const [folded, setFolded] = useState<string[]>([]);
   useEffect(() => {
     let old = false;
-    const timer = setTimeout(() => void ipc.searchText(root, query).then((hits) => !old && setFound(hits), () => !old && setFound({ all: [], cut: false })), 200);
+    const timer = setTimeout(() => void ipc.searchText(root, dir, query).then((hits) => !old && setFound({ ...hits, all: hits.all.map((one) => ({ ...one, path: join(dir, one.path) })) }), () => !old && setFound({ all: [], cut: false })), 200);
     return () => {
       old = true;
       clearTimeout(timer);
     };
-  }, [root, query]);
+  }, [root, dir, query]);
   const files = useMemo(() => {
     const by = new Map<string, Hit[]>();
     for (const hit of found?.all ?? []) by.set(hit.path, [...(by.get(hit.path) ?? []), hit]);
@@ -408,7 +421,7 @@ function Inside({ root, query }: { root: string; query: string }) {
             <button type="button" className="file" title={path} aria-expanded={open} onClick={() => setFolded(open ? [...folded, path] : folded.filter((one) => one !== path))}>
               <ChevronRight size={14} className={open ? "open" : ""} />
               <span className="name">{baseName(path)}</span>
-              <small className="name">{above(path)}</small>
+              <small className="name">{above(path).slice(dir ? dir.length + 1 : 0)}</small>
               <small className="mark">{hits.length}</small>
             </button>
             {open &&

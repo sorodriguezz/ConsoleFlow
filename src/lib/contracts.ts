@@ -57,6 +57,8 @@ export interface Project {
 export interface ProjectPrefs {
   accent?: string;
   history?: boolean;
+  /** Its sessions are put away under its name, in the sidebar. */
+  folded?: boolean;
   inspectorWidth?: number;
 }
 export interface Suggestion {

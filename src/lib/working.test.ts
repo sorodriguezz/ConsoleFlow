@@ -5,7 +5,7 @@ describe("whether an agent is at work", () => {
   test("by its title", () => {
     expect(["⠇ tienda", "⠂ Arregla el pago", "✦  Working… (tienda)"].map(titleSpins)).toEqual([true, true, true]);
     expect(["✳ Claude Code", "Saluda | tienda", "◇  Ready (tienda)", "", "tienda ⠇"].map(titleSpins)).toEqual([false, false, false, false, false]);
-    expect(["⠇ tienda", "✳ Claude Code", "Saluda | tienda"].map(plainTitle)).toEqual(["tienda", "Claude Code", "Saluda | tienda"]);
+    expect(["⠇ tienda", "✳ Claude Code", "◐ Arregla el pago", "Saluda | tienda"].map(plainTitle)).toEqual(["tienda", "Claude Code", "Arregla el pago", "Saluda | tienda"]);
   });
   test("by what turns on its screen", () => {
     expect(spinner(["> como me llamo", "⣷ Generating...", "esc to cancel"])).toBe("⣷");

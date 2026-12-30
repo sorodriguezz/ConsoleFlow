@@ -194,6 +194,11 @@
 .above.asked-for i { background: var(--accent); }
 .above.asked-for small { color: var(--dim); }
 .above code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* To the ones before and after, at its right. */
+.hops { position: absolute; z-index: 3; top: 0; right: 14px; display: flex; align-items: center; border-radius: 0 0 var(--inner) var(--inner); background: var(--raised); }
+.hops .icon { width: 26px; height: 100%; border-radius: var(--inner); }
+.pane-body > .above ~ .hops { background: none; }
+.pane-body:has(> .hops) > .above button { padding-right: 76px; }
 
 .filtered > header { gap: 6px; }
 .filtered > header label { margin: 0 6px; }

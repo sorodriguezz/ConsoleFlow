@@ -3,17 +3,19 @@ import { useRef, useState, useSyncExternalStore } from "react";
 import { useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { isMac } from "../lib/platform";
-import { needsAnswer, useBells, useNotices } from "../state/attention";
+import { isUnread, needsAnswer, useBells, useNotices } from "../state/attention";
 import { type Tab, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
-import { closeTab, moveTab, openTab, paneTitle, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
+import { closeTab, listsAll, moveTab, openTab, paneTitle, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { IconButton, Mark, ProgressBar } from "./bits";
 import { PaneMark } from "./Marks";
+import { useUnread } from "./Looks";
 import { menuBelow, openMenu } from "./Menu";
 import { profileEntries } from "./entries";
+import { useCompact } from "../lib/room";
 import { VoiceButton } from "./Voice";
 
 export const useTerm = (id: string) => {
@@ -21,15 +23,17 @@ export const useTerm = (id: string) => {
   return useSyncExternalStore(term.subscribe, term.snapshot);
 };
 
-/** What a tab's sessions are up to, in one mark: what waits for the user goes first. */
-function useTabState(tab: Tab): { state: "asks" | "failed" | "working" | "rang" | "idle"; label: string } {
-  const ids = panesOf(tab.root);
+/** What some sessions are up to, in one mark: what waits for the user goes first. */
+export function useDoing(ids: string[]): { state: "asks" | "failed" | "done" | "working" | "rang" | "idle"; label: string } {
   const asks = useNotices((s) => s.all.some((n) => n.state === "open" && needsAnswer(n) && ids.includes(n.sessionId)));
   const failed = useNotices((s) => s.all.some((n) => n.state === "open" && n.kind === "failed" && ids.includes(n.sessionId)));
   const working = useWorkspace((s) => ids.some((id) => workingSince(s, id) !== null));
+  const news = useNotices((s) => ids.filter((id) => isUnread(s.all, id)).join(" "));
+  const unread = useWorkspace((s) => news !== "" && news.split(" ").some((id) => workingSince(s, id) === null));
   const rang = useBells((s) => ids.some((id) => s[id]?.unseen));
   if (asks) return { state: "asks", label: t("espera tu respuesta", "waiting for you") };
   if (failed) return { state: "failed", label: t("algo falló", "something failed") };
+  if (unread) return { state: "done", label: t("sin leer", "unread") };
   if (working) return { state: "working", label: t("trabajando", "working") };
   if (rang) return { state: "rang", label: t("sonó", "it rang") };
   return { state: "idle", label: "" };
@@ -39,7 +43,8 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
   const active = useWorkspace((s) => s.active === tab.id);
   const pane = useWorkspace((s) => s.panes[tab.focused]);
   const view = useTerm(tab.focused);
-  const { state, label } = useTabState(tab);
+  const { state, label } = useDoing(panesOf(tab.root));
+  const marked = useUnread(state === "done");
   const agent = agentOf(pane);
   const count = panesOf(tab.root).length;
   const drag = useRef<{ x: number; moved: boolean } | null>(null);
@@ -48,8 +53,9 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
   const rename = async () => renameTab(tab.id, await askText({ title: t("Nombre de la pestaña", "Tab name"), label: t("Nombre", "Name"), value: tab.title ?? "", action: t("Guardar", "Save") }));
   return (
     <div
-      className={`tab ${active ? "active" : ""} ${shift ? "dragging" : ""}`}
+      className={`tab ${active ? "active" : ""} ${state === "done" ? "unread" : ""} ${shift ? "dragging" : ""}`}
       data-tab={tab.id}
+      {...marked}
       style={shift ? { transform: `translateX(${shift}px)` } : undefined}
       onPointerDown={(e) => {
         if (e.button === 1) return void closeTab(tab.id);
@@ -126,6 +132,8 @@ export function TopBar() {
   const notices = useNotices((s) => s.all);
   const showing = useWorkspace((s) => s.noticesOpen);
   const { sidebar, inspector } = useSettings((s) => s.settings);
+  // The names are said once: with the sidebar open they are there.
+  const beside = listsAll({ sidebar, inspector }, useCompact(inspector));
   const open = notices.filter((n) => n.state === "open");
   const asks = open.filter(needsAnswer).length;
   return (
@@ -133,25 +141,27 @@ export function TopBar() {
       <IconButton label={t("Panel lateral", "Sidebar")} shortcut={keyFor("view.sidebar")} active={sidebar} onClick={() => perform("view.sidebar")}>
         <PanelLeft size={16} />
       </IconButton>
-      <div ref={row} className="tabs" role="tablist" aria-label={t("Pestañas", "Tabs")}>
-        {tabs.map((tab, at) => (
-          <TabButton key={tab.id} tab={tab} at={at} />
-        ))}
-        <IconButton
-          label={t("Nueva pestaña", "New tab")}
-          shortcut={keyFor("tab.new")}
-          onClick={() => void openTab()}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ profile })));
-          }}
-        >
-          <Plus size={16} />
-        </IconButton>
-        <IconButton label={t("Nueva terminal con otro shell", "New terminal with another shell")} className="narrow" onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ profile })))}>
-          <ChevronDown size={13} />
-        </IconButton>
-      </div>
+      {!beside && (
+        <div ref={row} className="tabs" role="tablist" aria-label={t("Pestañas", "Tabs")}>
+          {tabs.map((tab, at) => (
+            <TabButton key={tab.id} tab={tab} at={at} />
+          ))}
+          <IconButton
+            label={t("Nueva pestaña", "New tab")}
+            shortcut={keyFor("tab.new")}
+            onClick={() => void openTab()}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ profile })));
+            }}
+          >
+            <Plus size={16} />
+          </IconButton>
+          <IconButton label={t("Nueva terminal con otro shell", "New terminal with another shell")} className="narrow" onClick={(e) => void menuBelow(e.currentTarget, profileEntries((profile) => void openTab({ profile })))}>
+            <ChevronDown size={13} />
+          </IconButton>
+        </div>
+      )}
       <div className="spacer" data-tauri-drag-region />
       <button type="button" className="search" aria-label={t("Paleta de comandos", "Command palette")} title={`${t("Paleta de comandos", "Command palette")}  ${keyFor("app.palette")}`} onClick={() => perform("app.palette")}>
         <Search size={13} />

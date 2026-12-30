@@ -244,6 +244,14 @@ const AFTER: usize = 200;
 /// The last search asked for: the ones before it give up.
 static LAST: AtomicUsize = AtomicUsize::new(0);
 
+/// The same in one of its folders. What is found is told from there.
+pub fn search_in(root: &Path, dir: &str, text: &str) -> Result<Hits, String> {
+    if dir.is_empty() {
+        return search(root, text);
+    }
+    search(&inside(root, dir)?, text)
+}
+
 /// The lines that have that text, as it is written, in the files of the project that Git does not ignore. Capitals
 /// count only when there are some in it.
 pub fn search(root: &Path, text: &str) -> Result<Hits, String> {

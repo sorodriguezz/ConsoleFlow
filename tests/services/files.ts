@@ -34,3 +34,36 @@ export function png(width: number, height: number, color: (x: number, y: number)
   head.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), piece("IHDR", head), piece("IDAT", deflateSync(rows)), piece("IEND", Buffer.alloc(0))]);
 }
+
+/** One picture that moves, for ever, out of several of the same size and kind. The first one is what is seen where it cannot. */
+export function apng(frames: Buffer[], ms: number): Buffer {
+  const chunks = (file: Buffer) => {
+    const found: { name: string; data: Buffer }[] = [];
+    for (let at = 8; at < file.length; ) {
+      const size = file.readUInt32BE(at);
+      found.push({ name: file.toString("latin1", at + 4, at + 8), data: file.subarray(at + 8, at + 8 + size) });
+      at += size + 12;
+    }
+    return found;
+  };
+  const numbers = (...all: number[]) => {
+    const data = Buffer.alloc(all.length * 4);
+    all.forEach((one, i) => data.writeUInt32BE(one, i * 4));
+    return data;
+  };
+  const chunk = (name: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    return Buffer.concat([numbers(data.length), body, numbers(crc32(body))]);
+  };
+  const head = chunks(frames[0]).find((one) => one.name === "IHDR")!.data;
+  const out = [frames[0].subarray(0, 8), chunk("IHDR", head), chunk("acTL", numbers(frames.length, 0))];
+  let order = 0;
+  frames.forEach((frame, i) => {
+    const all = chunks(frame);
+    if (!all.find((one) => one.name === "IHDR")!.data.equals(head)) throw new Error(`frame ${i} is not like the first one`);
+    // Where it goes, how long it stays in thousandths, and that it takes the place of the one before.
+    out.push(chunk("fcTL", Buffer.concat([numbers(order++, head.readUInt32BE(0), head.readUInt32BE(4), 0, 0), Buffer.from([ms >> 8, ms & 255, 1000 >> 8, 1000 & 255, 0, 0])])));
+    for (const { data } of all.filter((one) => one.name === "IDAT")) out.push(i === 0 ? chunk("IDAT", data) : chunk("fdAT", Buffer.concat([numbers(order++), data])));
+  });
+  return Buffer.concat([...out, chunk("IEND", Buffer.alloc(0))]);
+}

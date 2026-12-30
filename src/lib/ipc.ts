@@ -92,7 +92,7 @@ export const ipc = {
   /** Whether its branch went with it. */
   gitWorktreeRemove: (root: string) => invoke<boolean>("git_worktree_remove", { root }),
   resolvePath: (cwd: string, text: string) => invoke<{ path: string; isDir: boolean; line: number | null } | null>("resolve_path", { cwd, text }),
-  searchText: (root: string, text: string) => invoke<{ all: C.Hit[]; cut: boolean }>("search_text", { root, text }),
+  searchText: (root: string, dir: string, text: string) => invoke<{ all: C.Hit[]; cut: boolean }>("search_text", { root, dir, text }),
   findFiles: (root: string, query: string, limit: number) => invoke<C.Found[]>("find_files", { root, query, limit }),
 
   listFolder: (root: string, path: string) => invoke<C.Entry[]>("list_folder", { root, path }),

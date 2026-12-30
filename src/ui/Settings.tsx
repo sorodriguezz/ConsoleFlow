@@ -20,7 +20,7 @@ import { type Entry, menuBelow } from "./Menu";
 import { prepare } from "./Panes";
 import { FontField } from "./Fonts";
 import { LimitLooks } from "./Limits";
-import { ArrowLooks, DropLooks, FlashLooks, LineLooks } from "./Looks";
+import { ArrowLooks, DropLooks, FlashLooks, LineLooks, UnreadLooks } from "./Looks";
 import { moves } from "../lib/motion";
 import { showFlash } from "../state/attention";
 import { TypingField } from "./TypingField";
@@ -358,16 +358,28 @@ function Effects() {
         <p className="dim">{still ? t("Se ve sobre la terminal al arrastrar algo encima. Con el movimiento reducido queda quieta.", "It is seen over the terminal when something is dragged there. With reduced motion it stays still.") : t("Se ve sobre la terminal al arrastrar algo encima. Pasa el ratón por una para verla moverse.", "It is seen over the terminal when something is dragged there. Point at one to see it move.")}</p>
         <DropLooks />
       </section>
-      <Group title={t("Cuando un agente termina", "When an agent finishes")}>
-        <Switch label={t("Destello en la ventana", "Flash over the window")} note={none ?? t("Una luz breve, aunque estés en otra terminal. Respeta el horario de silencio.", "A brief light, even if you are in another terminal. It keeps to the quiet hours.")} checked={values.flash} onChange={(on) => set("flash", on)} />
-        {values.flash && !still && (
+      <section className="group">
+        <h3>{t("Cuando un agente termina", "When an agent finishes")}</h3>
+        <p className="dim">{none ?? t("Una luz breve en la ventana, aunque estés en otra terminal. Respeta el horario de silencio. Al elegir una, la ves.", "A brief light over the window, even if you are in another terminal. It keeps to the quiet hours. Choosing one shows it.")}</p>
+        {!still && <FlashLooks />}
+      </section>
+      {values.flash && !still && (
+        <Group>
           <Item label={t("Verlo en esta ventana", "See it in this window")}>
             <Button onClick={showFlash}>{t("Probar", "Try it")}</Button>
           </Item>
-        )}
+        </Group>
+      )}
+      <section className="group">
+        <h3>{t("Lo que terminó y no has leído", "What finished and you have not read")}</h3>
+        <p className="dim">{still ? t("Marca su fila en la barra lateral, o su pestaña, hasta que la abres. Con el movimiento reducido queda quieta.", "It marks its row in the sidebar, or its tab, until you open it. With reduced motion it stays still.") : t("Marca su fila en la barra lateral, o su pestaña, hasta que la abres. Pasa el ratón por una para verla moverse.", "It marks its row in the sidebar, or its tab, until you open it. Point at one to see it move.")}</p>
+        <UnreadLooks />
+      </section>
+      <Group>
+        <Switch disabled={still || values.unreadLook === "none"} label={t("Seguir en movimiento hasta que lo abras", "Keep moving until you open it")} note={t("Apagado, se mueve solo al terminar y luego queda encendida.", "Off, it only moves when it finishes and then stays lit.")} checked={values.unreadKeeps} onChange={(on) => set("unreadKeeps", on)} />
+        <Switch label={t("Con el color de la aplicación", "In the colour of the app")} note={t("Apagado, es verde.", "Off, it is green.")} checked={values.unreadAccent} onChange={(on) => set("unreadAccent", on)} />
       </Group>
-      {values.flash && !still && <FlashLooks />}
-      <Reset keys={["motion", "typeEffect", "typeLevel", "dividerLook", "arrowLook", "dropLook", "flash", "flashLook"]} />
+      <Reset keys={["motion", "typeEffect", "typeLevel", "dividerLook", "arrowLook", "dropLook", "flash", "flashLook", "unreadLook", "unreadKeeps", "unreadAccent"]} />
     </>
   );
 }
@@ -385,7 +397,7 @@ function Commands() {
       </Group>
       <Group title={t("Moverse entre comandos", "Moving between commands")}>
         <Switch label={t("Índice de bloques", "Block index")} note={t("Una marca por comando al borde de la terminal.", "A mark per command at the edge of the terminal.")} checked={values.blocks} onChange={(on) => set("blocks", on)} />
-        <Switch label={t("Comando o mensaje a la vista", "Command or message in sight")} note={t("Arriba queda el comando de una salida larga al subir por ella, y con un agente, tu último mensaje.", "The command of a long output stays at the top while you go up it, and with an agent, your last message.")} checked={values.sticky} onChange={(on) => set("sticky", on)} />
+        <Switch label={t("Comando o mensaje a la vista", "Command or message in sight")} note={t("Arriba queda el comando de una salida larga al subir por ella, y con un agente, tu último mensaje. A su derecha, dos flechas van al anterior y al siguiente.", "The command of a long output stays at the top while you go up it, and with an agent, your last message. At its right, two arrows go to the previous and the next one.")} checked={values.sticky} onChange={(on) => set("sticky", on)} />
       </Group>
       <Reset keys={["suggest", "complete", "colorize", "correct", "clickMoves", "blocks", "sticky"]} />
     </>
@@ -778,7 +790,10 @@ function NoticesPart() {
         <Item label={t("Destello cuando un agente termina", "Flash when an agent finishes")} note={values.flash ? t("Encendido. Su animación se elige en Animaciones.", "On. Its animation is chosen in Animations.") : t("Apagado.", "Off.")}>
           <Button onClick={() => openDialog({ type: "settings", section: "effects" })}>{t("Cambiar", "Change")}</Button>
         </Item>
-        <Switch label={t("Campana visible", "Visible bell")} note={t("La terminal se ilumina cuando su programa toca la campana, y su pestaña queda marcada si no la ves.", "The terminal lights up when its program rings, and its tab stays marked if you do not see it.")} checked={values.bell} onChange={(on) => set("bell", on)} />
+        <Item label={t("Marca de lo que no has leído", "Mark of what you have not read")} note={t("Su diseño, su color y si sigue en movimiento se eligen en Animaciones.", "Its look, its colour and whether it keeps moving are chosen in Animations.")}>
+          <Button onClick={() => openDialog({ type: "settings", section: "effects" })}>{t("Elegir", "Choose")}</Button>
+        </Item>
+        <Switch label={t("Campana visible", "Visible bell")} note={t("La terminal se ilumina cuando su programa toca la campana, y queda marcada en la lista si no la ves.", "The terminal lights up when its program rings, and it stays marked in the list if you do not see it.")} checked={values.bell} onChange={(on) => set("bell", on)} />
         <Switch label={isMac() ? t("Saltar en el Dock", "Bounce in the Dock") : t("Llamar desde la barra de tareas", "Call from the task bar")} note={t("Si estás en otra aplicación y algo te espera, termina o suena.", "If you are in another app and something waits, finishes or rings.")} checked={values.bounce} onChange={(on) => set("bounce", on)} />
       </Group>
       <Group title={t("Comandos largos", "Long commands")}>

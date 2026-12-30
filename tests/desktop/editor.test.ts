@@ -271,6 +271,39 @@ it("a PDF, a page and a table are seen in their tab, and a page runs nothing", a
   expect(await page()).toContain('src="data:image/png');
   expect(await page()).not.toMatch(/<script|example\.com/);
   expect(await app.eval(() => ({ sandbox: document.querySelector(".editor iframe")!.getAttribute("sandbox"), bad: "malo" in window }))).toEqual({ sandbox: "", bad: false });
+  if (process.platform !== "win32") {
+    // Asked to, it runs, with what is beside it, and reaches neither the window, nor the app, nor the network.
+    writeFileSync(file("suma.js"), "window.suma = 2 + 3;");
+    writeFileSync(file("viva.html"), `<h1>Viva</h1><script src="suma.js"></script><script src="https://example.com/x.js"></script><script>
+      (async () => {
+        const can = async (what) => { try { return (await what()) ?? "yes"; } catch { return "no"; } };
+        localStorage.setItem("a", "1");
+        document.body.append("dibujado");
+        parent.postMessage({ live: {
+          suma: window.suma, kept: localStorage.getItem("a"), drawn: document.body.textContent.includes("dibujado"),
+          app: typeof window.__TAURI_INTERNALS__, window: await can(() => parent.document.title),
+          net: await can(async () => void (await fetch("http://127.0.0.1:1440/"))), orders: await can(async () => void (await fetch("ipc://localhost/boot", { method: "POST" }))),
+        } }, "*");
+      })();
+    </script>`);
+    await app.eval(() => addEventListener("message", ({ data }) => data?.live && ((window as unknown as { live: unknown }).live = data.live)));
+    await press("viva.html");
+    await app.until("the offer", () => document.querySelector(".editor .page iframe[srcdoc]") !== null && document.querySelector(".editor .note button") !== null);
+    await sleep(300);
+    expect(await app.eval(() => "live" in window)).toBe(false);
+    await app.click("Ejecutar", { within: ".editor .note" });
+    await app.until("it runs", () => "live" in window);
+    expect(await app.eval(() => [(window as unknown as { live: unknown }).live, document.querySelector(".editor iframe")!.getAttribute("sandbox")])).toEqual([{ suma: 5, kept: "1", drawn: true, app: "undefined", window: "no", net: "no", orders: "no" }, "allow-scripts"]);
+    expect(await app.eval(() => document.querySelector(".editor .note"))).toBeNull();
+    if (process.env.MINE) {
+      writeFileSync(file("barra.html"), readFileSync(process.env.MINE));
+      await press("barra.html");
+      await app.click("Ejecutar", { within: ".editor .note" });
+      await sleep(1000);
+      await app.snapshot(join(process.env.SHOTS!, "barra.png"));
+    }
+    await press("pagina.html");
+  }
   if (process.env.SHOTS) { await sleep(500); await app.snapshot(join(process.env.SHOTS, "page.png")); await press("manual.pdf"); await sleep(1200); await app.snapshot(join(process.env.SHOTS, "pdf.png")); }
 });
 it("a file and a folder are deleted, after asking, and what was open of them closes", async () => {

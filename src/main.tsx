@@ -16,7 +16,7 @@ import { startProgress } from "./state/progress";
 import { grabFrom } from "./ui/drag";
 import { openAsked } from "./ui/outside";
 import { cameBack, startAttention, useNotices } from "./state/attention";
-import { settleAll, useEditor } from "./state/editor";
+import { settleAll, startEditor, useEditor } from "./state/editor";
 import { offerGit } from "./state/git";
 import { forget, forgetAll, useGiven } from "./state/given";
 import { startAssist } from "./state/assist";
@@ -31,7 +31,7 @@ import { flushSettings, getFont, loadSettings, paint, paintPrompt, settings, use
 import { startTogether } from "./state/together";
 import { startVersions, watchUpdates } from "./state/versions";
 import { startVoiceKeys, useVoice } from "./state/voice";
-import { listeners, savedPanes, saveNow, startWorkspace, useWorkspace } from "./state/workspace";
+import { listeners, openTab, savedPanes, saveNow, startWorkspace, useWorkspace } from "./state/workspace";
 import { terms } from "./term/term";
 import { installKeys, perform } from "./ui/actions";
 import { App } from "./ui/App";
@@ -69,7 +69,10 @@ async function start() {
   installBrowserManners(textMenu);
   startTips();
   startVoiceKeys();
+  // Sent, or given up: what is written next has nothing with it. It goes first, and the rest go on from it.
+  listeners.input = (pane, data) => data === "\r" ? sendGiven(pane.id) : data === "\x03" && forget(pane.id);
   startAttention();
+  startEditor();
   startProgress();
   void watchFullScreen();
   startHistory();
@@ -77,8 +80,6 @@ async function start() {
   startPorts();
   watchUpdates();
   listeners.files = (pane, files) => void attachFiles(pane, files);
-  // Sent, or given up: what is written next has nothing with it.
-  listeners.input = (pane, data) => data === "\r" ? sendGiven(pane.id) : data === "\x03" && forget(pane.id);
   listeners.picture = (pane, number, which) => sentPicture(pane.id, number, which);
   listeners.held = grabFrom;
   listeners.peek = peekAt;
@@ -99,7 +100,7 @@ async function start() {
   await startWorkspace(boot.layouts, await readScreens(savedPanes(boot.layouts)));
   startJobs(boot.settings.jobTimes);
   // Only in the builds that `tests/desktop` drives: a release has no such thing.
-  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, jobs: useJobs, given: useGiven, voice: useVoice, ipc, cameBack, openFile, attachPaths } });
+  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, jobs: useJobs, given: useGiven, voice: useVoice, ipc, cameBack, openFile, openTab, attachPaths, editor: useEditor } });
   const root = document.getElementById("root");
   if (root)
     createRoot(root).render(

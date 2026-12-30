@@ -8,7 +8,7 @@ import { Field } from "./bits";
 import { Select } from "./Select";
 
 const names = (): Record<TypingEffect, string> => ({
-  none: t("Ninguno", "None"),
+  none: t("Sin animación", "No animation"),
   fire: t("Fuego", "Fire"),
   sparks: t("Chispas", "Sparks"),
   stars: t("Estrellas", "Stars"),

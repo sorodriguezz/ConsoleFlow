@@ -1,7 +1,7 @@
 {
   "name": "consoleflow",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.18.0",
@@ -17,7 +17,7 @@
     "desktop:build": "vite build && cargo build --manifest-path src-tauri/Cargo.toml --features test-bridge --target-dir src-tauri/target/bridge",
     "desktop:build:release": "vite build && cargo build --release --manifest-path src-tauri/Cargo.toml --features test-bridge --target-dir src-tauri/target/bridge",
     "test:desktop": "vitest run --config vitest.desktop.config.ts",
-    "pictures": "CONSOLEFLOW_PICTURES=docs/img vitest run --config vitest.desktop.config.ts pictures",
+    "pictures": "CONSOLEFLOW_PICTURES=docs/img vitest run --config vitest.desktop.config.ts readme",
     "bench": "node tests/bench/run.ts",
     "fmt": "cargo fmt --manifest-path src-tauri/Cargo.toml",
     "clippy": "cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings",

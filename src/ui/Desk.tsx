@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { t } from "../lib/i18n";
-import { restore, useEditor } from "../state/editor";
+import { beside, restore, useEditor } from "../state/editor";
 import { useSettings } from "../state/settings";
-import { rootInFront, useWorkspace } from "../state/workspace";
+import { activePane, rootInFront, useWorkspace } from "../state/workspace";
 import { Divider } from "./bits";
 import { Panes } from "./Panes";
 
@@ -12,7 +12,8 @@ const Editor = lazy(() => import("./Editor"));
 export function Desk() {
   const root = useWorkspace((s) => rootInFront(s) || undefined);
   const focus = useWorkspace((s) => s.focusMode);
-  const any = useEditor((s) => root !== undefined && s.active[root] !== undefined);
+  const pane = useWorkspace((s) => activePane(s)?.id);
+  const any = useEditor((s) => root !== undefined && beside(root, pane, s).file !== undefined);
   const large = useEditor((s) => s.large) && any;
   const share = useSettings((s) => s.settings.editorShare);
   const box = useRef<HTMLDivElement>(null);
@@ -52,7 +53,7 @@ export function Desk() {
       {editing && (
         <div className="desk-editor" style={{ flex: large ? "1 1 0" : `${share} 1 0` }}>
           <Suspense fallback={<section className="editor" />}>
-            <Editor root={root} />
+            <Editor root={root} pane={pane} />
           </Suspense>
         </div>
       )}

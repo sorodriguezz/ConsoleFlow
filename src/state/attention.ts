@@ -4,7 +4,7 @@ import { create } from "zustand";
 import type { AgentStatus, Notice } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
-import { coversTerminals } from "./editor";
+import { coversTerminals, useEditor } from "./editor";
 import { type FlashLook, type Settings, settings } from "./settings";
 import { focusPane, listeners, noteConversation, projectOf, toast, useWorkspace, visiblePanes } from "./workspace";
 
@@ -56,6 +56,9 @@ export function brieflyOf(n: Notice): string {
       return t("Terminó", "Finished");
   }
 }
+
+/** Whether something of a session has not been read: it ended, or left a notice, and nobody has been there since. */
+export const isUnread = (all: Notice[], id: string) => all.some((n) => n.state === "open" && n.sessionId === id && !needsAnswer(n));
 
 /** The question, or why it failed. Only inside the app, or outside if the user asked for the detail. */
 export function detailOf(n: Notice): string {
@@ -116,6 +119,9 @@ function bounce() {
   if (s.bounce && !isQuiet(s, new Date()) && !useWorkspace.getState().windowFocused) void getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
 }
 const heard = () => {
+  // News is read by having its terminal in front, however it got there.
+  const news = new Set(useNotices.getState().all.filter((n) => n.state === "open" && !needsAnswer(n)).map((n) => n.sessionId));
+  for (const id of news) if (inFront(id)) void ipc.noticesSeen(id);
   const now = useBells.getState();
   const seen = Object.keys(now).filter((id) => now[id].unseen && inFront(id));
   if (seen.length > 0) useBells.setState(Object.fromEntries(seen.map((id) => [id, { ...now[id], unseen: false }])));
@@ -133,7 +139,8 @@ async function arrived(n: Notice) {
   if (!s.notify || isQuiet(s, new Date())) return;
   const { title, body } = notificationText(n, projectOf(n.projectId)?.name ?? "", s.notifyDetail);
   const shown = !useWorkspace.getState().windowFocused && (await ipc.notifyNative(n.id, title, body, s.sound).catch(() => false));
-  if (!shown) toast(describe(n), { label: t("Ir", "Go"), run: () => void goTo(n.id) });
+  // What ended lights up its row and its tab: no words over the rest for that.
+  if (!shown && n.kind !== "finished" && n.kind !== "longCommand") toast(describe(n), { label: t("Ir", "Go"), run: () => void goTo(n.id) });
 }
 
 /** What ended meanwhile in the panes that are in sight is seen on coming back. A request stays until it is answered. */
@@ -193,6 +200,8 @@ export function startAttention() {
     report(pane, crypto.randomUUID(), "info", "untrusted", text, null, "terminal");
   };
   useWorkspace.subscribe(heard);
+  // Putting the editor away leaves the terminals in sight.
+  useEditor.subscribe(heard);
   listeners.bell = (pane) => {
     ring(pane.id);
     if (!pane.agent || useWorkspace.getState().statuses[pane.id]) return;
@@ -207,10 +216,29 @@ export function startAttention() {
       report(pane, `exit-${Date.now()}`, failed ? "failed" : "finished", "observed", pane.profile.name, null, pane.agent as string);
     });
   };
-  // The ones that say nothing by themselves are seen to stop. A moment of work is not a task.
+  // When something was last sent to each agent, once it was already there.
+  const sent = new Map<string, number>();
+  const input = listeners.input;
+  listeners.input = (pane, data) => {
+    input(pane, data);
+    if (data.includes("\r") && pane.id in useWorkspace.getState().observed) sent.set(pane.id, Date.now());
+  };
+  /** The answer to what was sent is a task, however short. By itself, a moment of work is not: it is how they start. */
+  const isTask = (id: string, since: number) => Date.now() - since > 3000 || since - (sent.get(id) ?? 0) < 5000;
+  // The ones that say nothing by themselves are seen to stop. A pause is not the end.
+  const stopped = async (id: string, since: number) => {
+    const { observed, statuses, panes } = useWorkspace.getState();
+    const pane = panes[id];
+    if (!pane || observed[id] !== null || statuses[id]) return;
+    // It rang or left a notice at its end: that is the news already. What is scheduled gives its own.
+    if (pane.job || useNotices.getState().all.some((n) => n.state === "open" && n.sessionId === id && n.createdAt >= since)) return flash();
+    const [{ agentOf }, { agentName }] = await Promise.all([import("./plans"), import("./installed")]);
+    const agent = agentOf(pane);
+    report(pane, `stopped-${Date.now()}`, "finished", "observed", agent ? agentName(agent) : pane.profile.name, null, agent ?? "terminal");
+  };
   useWorkspace.subscribe((now, before) => {
     if (now.observed === before.observed) return;
-    for (const [id, since] of Object.entries(before.observed)) if (since !== null && now.observed[id] === null && !now.statuses[id] && Date.now() - since > 3000) flash();
+    for (const [id, since] of Object.entries(before.observed)) if (since !== null && now.observed[id] === null && !now.statuses[id] && isTask(id, since)) setTimeout(() => void stopped(id, since), 1500);
   });
   const finished = listeners.finished;
   listeners.finished = (pane, block) => {

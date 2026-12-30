@@ -22,7 +22,9 @@ export interface Account {
 
 export type DividerLook = "light" | "laser" | "flow" | "rainbow" | "dots" | "plain";
 export type ArrowLook = "arrow" | "double" | "solid" | "pill" | "circles" | "none";
-export type DropLook = "acrylic" | "orbit" | "ripple" | "scan" | "float" | "dashes";
+export type DropLook = "acrylic" | "orbit" | "ripple" | "scan" | "float" | "dashes" | "none";
+/** How the row of what ended is marked until it is read. */
+export type UnreadLook = "orbit" | "aurora" | "shine" | "breath" | "bar" | "none";
 export type FlashLook = "edge" | "comet" | "corners" | "tide" | "ripple" | "confetti";
 export type LimitLook = "bars" | "parts" | "fill" | "rings" | "numbers" | "list";
 export interface Settings {
@@ -123,6 +125,11 @@ export interface Settings {
   /** The window lights up for a moment when an agent finishes. */
   flash: boolean;
   flashLook: FlashLook;
+  unreadLook: UnreadLook;
+  /** Its light goes on until it is read, and not only when it happens. */
+  unreadKeeps: boolean;
+  /** In the colour of the app, and not in green. */
+  unreadAccent: boolean;
   /** What is seen over a terminal while something is held there. */
   dropLook: DropLook;
   /** The line between two panes, while it is dragged. */
@@ -222,6 +229,9 @@ export const DEFAULTS: Settings = {
   accountNow: {},
   flash: true,
   flashLook: "edge",
+  unreadLook: "orbit",
+  unreadKeeps: false,
+  unreadAccent: false,
   dropLook: "acrylic",
   dividerLook: "light",
   arrowLook: "arrow",

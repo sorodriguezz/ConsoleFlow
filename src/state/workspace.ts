@@ -2,7 +2,8 @@ import { create } from "zustand";
 import type { AgentStatus, Attachment, Changed, Cli, GitInfo, Profile, Project, ProjectPrefs, Secret, Snippet } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
-import { baseName, platform } from "../lib/platform";
+import { baseName, platform, samePath, within } from "../lib/platform";
+import { isCompact } from "../lib/room";
 import { addressOf, OURS, readArgs, type Remote, sshArgs, wrongWith } from "../lib/remote";
 import type { Job } from "../lib/schedule";
 import type { SessionSays } from "../term/osc";
@@ -180,6 +181,21 @@ export const rootInFront = (s = get()): string => {
   const pane = activePane(s);
   return pane?.remote ? (s.far[pane.remote.via ?? pane.id]?.root ?? "") : (projectOf(pane?.projectId, s)?.path ?? "");
 };
+/** Where the terminal in front is, inside that folder. In a repository all of it is shown, and `at` is only pointed out;
+ *  anywhere else only the folder it is in is shown, `dir`. */
+export function placeInFront(s = get()): { dir: string; at: string } {
+  const pane = activePane(s);
+  const root = projectOf(pane?.projectId, s)?.path;
+  const inside = pane && !pane.remote && root ? (within(root, pane.cwd) ?? "") : "";
+  if (!pane || /(^|\/)\.git(\/|$)/.test(inside)) return { dir: "", at: "" };
+  // `null` is that there is no repository; until Git answers, nothing is known and nothing is moved.
+  return s.git[pane.id] === null ? { dir: inside, at: "" } : { dir: "", at: inside };
+}
+/** That folder, whole: where something new begins. */
+export function folderInFront(): string {
+  const [root, { dir }] = [rootOf(activeProject()), placeInFront()];
+  return !dir ? root : root.includes("\\") ? `${root}\\${dir.replaceAll("/", "\\")}` : `${root.replace(/\/$/, "")}/${dir}`;
+}
 /** The folder an agent or a search works on: the repository, or the project itself. */
 export const rootOf = (project: Project | undefined) => project?.path ?? platform.home;
 export const visiblePanes = (s = get()): string[] => {
@@ -474,12 +490,21 @@ function wire(id: string) {
   });
 }
 
+/** The project of a folder that is in no repository: the closest one that is known and has it, or else itself. */
+async function folderFor(path: string): Promise<string | null> {
+  if (/[\\/]\.git([\\/]|$)/.test(path)) return null;
+  const has = (one: Project) => (samePath(one.path, path) ? "" : within(one.path, path));
+  const [closest] = get().projects.filter((one) => has(one) !== null).sort((a, b) => b.path.length - a.path.length);
+  if (!closest) return path;
+  // Through a link it may be somewhere else, and from the project it could not be read.
+  return ipc.listFolder(closest.path, has(closest) as string).then(() => closest.path, (error) => (errorText(error) === "OUTSIDE" ? path : closest.path));
+}
 async function moved(id: string, path: string) {
   const change = (next: Partial<Pane>) => set((s) => (s.panes[id] ? { panes: { ...s.panes, [id]: { ...s.panes[id], ...next } } } : {}));
   // The folder is saved now: Git may take long to answer, and the program may not last that long.
   change({ cwd: path });
   settle();
-  const root = (await refreshGit(id, path))?.info.root;
+  const root = (await refreshGit(id, path))?.info.root ?? (await folderFor(path));
   const pane = get().panes[id];
   if (!root || !pane || pane.cwd !== path || projectOf(pane.projectId)?.path === root) return;
   const { id: projectId } = await learnProject(root);
@@ -511,7 +536,7 @@ export async function refreshGit(id: string, path = terms.get(id)?.snapshot().cw
   asking.set(id, turn);
   const found = await ipc.gitStatus(path).catch(() => null);
   const next = found ? { info: found[0], files: found[1] } : null;
-  if (asking.get(id) === turn && JSON.stringify(get().git[id] ?? null) !== JSON.stringify(next)) set((s) => ({ git: { ...s.git, [id]: next } }));
+  if (asking.get(id) === turn && get().panes[id] && JSON.stringify(get().git[id]) !== JSON.stringify(next)) set((s) => ({ git: { ...s.git, [id]: next } }));
   return next;
 }
 
@@ -726,8 +751,21 @@ export function selectTab(id: string) {
   const tab = get().tabs.find((one) => one.id === id);
   if (tab) focusPane(tab.focused);
 }
+/** The sidebar with its names is the list of what is open. Without it, or made of marks alone, the tabs are. */
+export const listsAll = (s: { sidebar: boolean; inspector: boolean }, compact = isCompact(s.inspector)) => s.sidebar && !compact;
+/** The tabs in the order they are seen: by project beside, and the servers after them. */
+export function tabsInOrder(): Tab[] {
+  const { tabs, panes, projects, focusMode } = get();
+  if (focusMode || !listsAll(settings())) return tabs;
+  const place = (tab: Tab) => {
+    const pane = panes[panesOf(tab.root)[0]];
+    return { far: Number(!!pane?.remote || !!pane?.job), name: (!pane?.remote && projects.find((one) => one.id === pane?.projectId)?.name) || "" };
+  };
+  return tabs.map((tab) => ({ tab, at: place(tab) })).sort((a, b) => a.at.far - b.at.far || a.at.name.localeCompare(b.at.name)).map(({ tab }) => tab);
+}
 export function stepTab(by: 1 | -1) {
-  const { tabs, active } = get();
+  const { active } = get();
+  const tabs = tabsInOrder();
   const at = tabs.findIndex((tab) => tab.id === active);
   if (tabs.length > 1) selectTab(tabs[(at + by + tabs.length) % tabs.length].id);
 }

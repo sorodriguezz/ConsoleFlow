@@ -2,11 +2,13 @@ import { create } from "zustand";
 import type { FileText } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
-import { baseName } from "../lib/platform";
+import { baseName, samePath, within } from "../lib/platform";
 import { readFar } from "../lib/remote";
 import { settings, useSettings } from "./settings";
 import { terms } from "../term/term";
 import { activePane, choose, refreshAllGit, rootInFront, toast, useWorkspace } from "./workspace";
+
+export { within };
 
 /** A file open in the editor. Its text lives with the editor itself (`ui/code.ts`), not here. */
 export interface OpenFile {
@@ -31,8 +33,10 @@ export interface Body {
 }
 interface Store {
   files: OpenFile[];
-  /** The one in front, by project. */
+  /** The one in front, by project. It may be of another one, that came along with a terminal. */
   active: Record<string, string>;
+  /** Of other projects, by terminal: what was open beside it when it went to another folder stays with it. */
+  along: Record<string, string[]>;
   /** Over the terminals instead of beside them. */
   large: boolean;
   /** Where to go in a file that was just opened, and that it wants the keyboard. */
@@ -41,7 +45,7 @@ interface Store {
   asCode: string | null;
 }
 
-export const useEditor = create<Store>(() => ({ files: [], active: {}, large: false, jump: null, asCode: null }));
+export const useEditor = create<Store>(() => ({ files: [], active: {}, along: {}, large: false, jump: null, asCode: null }));
 const get = useEditor.getState;
 const set = useEditor.setState;
 export const bodies = new Map<string, Body>();
@@ -57,8 +61,34 @@ export const fileOf = (id: string | undefined) => get().files.find((one) => one.
 export const markDirty = (id: string, dirty: boolean) => fileOf(id)?.dirty !== dirty && change(id, { dirty });
 /** Its whole path, where it is: of a file of a server, the one it has there. */
 export const absolute = (file: Pick<OpenFile, "root" | "path">) => (readFar(file.root) ? `${readFar(file.root)?.dir.replace(/\/$/, "")}/${file.path}` : file.root.includes("\\") ? `${file.root}\\${file.path.replaceAll("/", "\\")}` : `${file.root.replace(/\/$/, "")}/${file.path}`);
-/** The file in front of the project in front. */
-export const fileInFront = () => fileOf(get().active[rootInFront()]);
+/** What is open beside a terminal: the files of its project and the ones that came along with it, and which is in front. */
+export function beside(root: string, pane: string | undefined, { files, active, along }: Store = get()): { files: OpenFile[]; file: OpenFile | undefined } {
+  const came = along[pane ?? ""] ?? [];
+  const mine = files.filter((one) => one.root === root || came.includes(one.id));
+  const chosen = mine.find((one) => one.id === active[root]);
+  // The one in front may be of a terminal that is in the same project and brought it.
+  return { files: mine, file: chosen ?? mine.find((one) => (active[root] ? one.root === root : came.includes(one.id))) ?? (active[root] ? mine[0] : undefined) };
+}
+export const fileInFront = () => beside(rootInFront(), activePane()?.id).file;
+/** The one that is that file, whichever project it was opened from: twice, each would write over the other. */
+const already = (root: string, path: string) => {
+  const whole = absolute({ root, path });
+  return get().files.find((one) => (one.root === root && one.path === path) || (!readFar(root) && !readFar(one.root) && samePath(absolute(one), whole)));
+};
+/** A terminal that goes to another project takes along what was open beside it. */
+export function startEditor() {
+  useWorkspace.subscribe((now, before) => {
+    if (now.panes === before.panes) return;
+    for (const [id, pane] of Object.entries(now.panes)) {
+      const was = before.panes[id];
+      if (!was || was.projectId === pane.projectId || pane.remote) continue;
+      const [from, to] = [was, pane].map((one) => now.projects.find((project) => project.id === one.projectId)?.path);
+      if (!from || !to) continue;
+      const { files, file } = beside(from, id);
+      if (file) set((s) => ({ along: { ...s.along, [id]: files.map((one) => one.id) }, active: { ...s.active, [to]: file.id } }));
+    }
+  });
+}
 /** The editor takes all the room, and there is no terminal in sight. */
 export const coversTerminals = () => get().large && !useWorkspace.getState().focusMode && fileInFront() !== undefined;
 
@@ -80,18 +110,6 @@ export function fileError(error: unknown, path: string): string {
   );
 }
 
-/** `path` inside `root`, if it is. */
-export function within(root: string, path: string): string | null {
-  const parts: string[] = [];
-  for (const part of path.replaceAll("\\", "/").split("/")) {
-    if (part === "..") parts.pop();
-    else if (part !== "." && (part !== "" || parts.length === 0)) parts.push(part);
-  }
-  const base = `${root.replaceAll("\\", "/").replace(/\/$/, "")}/`;
-  const whole = parts.join("/");
-  return whole.startsWith(base) && whole.length > base.length ? whole.slice(base.length) : null;
-}
-
 // --- Opening and closing ---------------------------------------------------------------------------
 
 function remember() {
@@ -102,7 +120,7 @@ function remember() {
     if (readFar(root)) continue;
     const mine = files.filter((one) => one.root === root);
     // A project that was not looked at today keeps what it had.
-    if (mine.length > 0) kept[root] = { open: mine.map((one) => one.path), active: fileOf(active[root])?.path ?? null };
+    if (mine.length > 0) kept[root] = { open: mine.map((one) => one.path), active: mine.find((one) => one.id === active[root])?.path ?? null };
     else if (restored.has(root)) delete kept[root];
   }
   useSettings.getState().set("editing", kept);
@@ -114,7 +132,7 @@ export function restore(root: string) {
   restored.add(root);
   const was = settings().editing[root];
   if (!Array.isArray(was?.open)) return;
-  const files = was.open.filter((path) => typeof path === "string" && !get().files.some((one) => one.root === root && one.path === path)).map(fresh(root));
+  const files = was.open.filter((path) => typeof path === "string" && !already(root, path)).map(fresh(root));
   if (files.length === 0) return;
   const front = files.find((one) => one.path === was.active) ?? files[0];
   set((s) => ({ files: [...files, ...s.files], active: { [root]: front.id, ...s.active } }));
@@ -153,9 +171,9 @@ async function isSeen(file: Pick<OpenFile, "root" | "path">, error: unknown): Pr
 }
 
 /** Opens it, or brings it to the front. Throws the reason when it is not something to edit. */
-export async function openInEditor(root: string, path: string, line: number | null = null) {
+export async function openInEditor(root: string, path: string, line: number | null = null): Promise<string | undefined> {
   restore(root);
-  let file = get().files.find((one) => one.root === root && one.path === path);
+  let file = already(root, path);
   if (!file) {
     const found = await readText(root, path).catch(async (error) => {
       if (await isSeen({ root, path }, error)) return "seen" as const;
@@ -163,7 +181,7 @@ export async function openInEditor(root: string, path: string, line: number | nu
     });
     if (!found) return;
     // It may have been asked for twice.
-    file = get().files.find((one) => one.root === root && one.path === path);
+    file = already(root, path);
     if (!file) {
       file = { ...fresh(root)(path), ...(found === "seen" ? { picture: true, readOnly: true } : { readOnly: found.readOnly }) };
       if (found !== "seen") known.set(file.id, found);
@@ -174,10 +192,11 @@ export async function openInEditor(root: string, path: string, line: number | nu
   // An agent may have just written it: the line is one of what is on the disk now.
   else if (line !== null) await look(file.id);
   bringUp(file.id, line);
+  return file.id;
 }
 /** Opens it without bringing it to the front. Its text comes with `load`. */
 export function openBehind(root: string, path: string): string {
-  const was = get().files.find((one) => one.root === root && one.path === path);
+  const was = already(root, path);
   if (was) return was.id;
   const file = fresh(root)(path);
   set((s) => ({ files: [...s.files, file] }));
@@ -188,25 +207,39 @@ export function bringUp(id: string, line: number | null = null) {
   const file = fileOf(id);
   if (!file) return;
   if (useWorkspace.getState().focusMode) useWorkspace.setState({ focusMode: false });
-  set((s) => ({ active: { ...s.active, [file.root]: id }, jump: { id, line }, asCode: line === null ? s.asCode : id }));
+  const [root, pane] = [rootInFront(), activePane()?.id ?? ""];
+  // Of another project, and asked for here: it is seen here.
+  if (root && file.root !== root && !get().along[pane]?.includes(id)) set((s) => ({ along: { ...s.along, [pane]: [...(s.along[pane] ?? []), id] } }));
+  set((s) => ({ active: { ...s.active, [file.root]: id, ...(root && { [root]: id }) }, jump: { id, line }, asCode: line === null ? s.asCode : id }));
   remember();
 }
 
 export function drop(id: string) {
   const file = fileOf(id);
   if (!file) return;
-  const mine = get().files.filter((one) => one.root === file.root);
-  const at = mine.findIndex((one) => one.id === id);
-  const next = mine[at + 1] ?? mine[at - 1];
+  const [front, pane] = [rootInFront(), activePane()?.id];
+  const nextIn = (root: string) => {
+    const { files } = root === front ? beside(root, pane) : { files: get().files.filter((one) => one.root === root) };
+    const at = files.findIndex((one) => one.id === id);
+    return at < 0 ? files[0] : (files[at + 1] ?? files[at - 1]);
+  };
+  const seen = fileInFront()?.id === id;
+  const active = { ...get().active };
+  for (const root of Object.keys(active)) {
+    if (active[root] !== id) continue;
+    const next = nextIn(root);
+    if (next) active[root] = next.id;
+    else delete active[root];
+  }
+  const next = seen ? active[front] : undefined;
   for (const map of [bodies, known, onDisk]) map.delete(id);
-  set((s) => {
-    const active = { ...s.active };
-    if (active[file.root] === id) {
-      if (next) active[file.root] = next.id;
-      else delete active[file.root];
-    }
-    return { files: s.files.filter((one) => one.id !== id), active, large: s.large && next !== undefined, jump: next && s.active[file.root] === id ? { id: next.id, line: null } : null };
-  });
+  set((s) => ({
+    files: s.files.filter((one) => one.id !== id),
+    active,
+    along: Object.fromEntries(Object.entries(s.along).map(([pane, ids]) => [pane, ids.filter((one) => one !== id)])),
+    large: s.large && (!seen || next !== undefined),
+    jump: next ? { id: next, line: null } : null,
+  }));
   remember();
 }
 
@@ -312,12 +345,21 @@ export function keepMine(id: string) {
   set({ jump: { id, line: null } });
 }
 
+/** What that open file is called from `root`, if it is there. */
+const calledIn = (root: string, one: OpenFile) => (one.root === root ? one.path : readFar(root) || readFar(one.root) ? null : within(root, absolute(one)));
 /** Those open that are that file, or are inside that folder. */
-export const openIn = (root: string, path: string) => get().files.filter((one) => one.root === root && (one.path === path || one.path.startsWith(`${path}/`)));
+export const openIn = (root: string, path: string) => get().files.filter((one) => ((name) => name === path || name?.startsWith(`${path}/`))(calledIn(root, one)));
 /** A file or a folder has another name: the open ones follow it. */
 export function renamed(root: string, from: string, to: string) {
   set((s) => ({
-    files: s.files.map((one) => (one.root !== root ? one : one.path === from ? { ...one, path: to } : one.path.startsWith(`${from}/`) ? { ...one, path: to + one.path.slice(from.length) } : one)),
+    files: s.files.map((one) => {
+      const name = calledIn(root, one);
+      if (name !== from && !name?.startsWith(`${from}/`)) return one;
+      const next = to + (name as string).slice(from.length);
+      if (one.root === root) return { ...one, path: next };
+      const path = within(one.root, absolute({ root, path: next }));
+      return path ? { ...one, path } : one;
+    }),
   }));
   remember();
 }

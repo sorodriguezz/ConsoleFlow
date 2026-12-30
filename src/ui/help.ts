@@ -409,8 +409,8 @@ async function goTo(root: string, uri: string, at: lsp.Position | number) {
   const front = idShown();
   const from = viewOf(front ?? "")?.state.selection.main.head;
   // One of a library is only looked at, unless it lives in the project.
-  if (!inside || !(await openInEditor(root, inside).then(() => true, () => false))) return void showFile(path, t(`No se pudo abrir ${path}.`, `${path} could not be opened.`), line);
-  const id = useEditor.getState().files.find((one) => one.root === root && one.path === inside)?.id;
+  const id = inside ? await openInEditor(root, inside).catch(() => undefined) : undefined;
+  if (!id) return void showFile(path, t(`No se pudo abrir ${path}.`, `${path} could not be opened.`), line);
   for (let left = 100; id && left > 0 && !viewOf(id); left--) await new Promise((next) => setTimeout(next, 30));
   const view = viewOf(id ?? "");
   if (!view) return;

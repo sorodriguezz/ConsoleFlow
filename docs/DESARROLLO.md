@@ -1,6 +1,6 @@
 # Desarrollo
 
-Cómo se compila, se prueba y se publica ConsoleFlow. Qué ofrece está en el [README](../README.md).
+Cómo se compila, se prueba y se publica ConsoleFlow. Qué ofrece está en el [README](../README.es.md).
 
 ## Preparar y probar
 
@@ -18,7 +18,7 @@ pnpm clippy && pnpm fmt:check && pnpm notices:check
 
 pnpm desktop:build        # la aplicación con el puente de pruebas
 pnpm test:desktop         # la aplicación de verdad, manejada desde fuera
-pnpm pictures             # las imágenes del README
+pnpm pictures             # las imágenes de los README, en inglés y en español (macOS, con una pantalla Retina)
 ```
 
 `pnpm tauri dev` guarda sus datos en su propia carpeta, `dev.sorodriguezz.consoleflow.dev`, al lado de la de la aplicación instalada,

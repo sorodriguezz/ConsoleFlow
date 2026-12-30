@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type App, closeAll, launch, newProfile } from "./driver";
-import { eventually, front, panes, perform, sleep } from "./page";
+import { eventually, front, panes, perform, set, sleep } from "./page";
 
 /** What stays on a server: an `ssh` that runs here what it would run there, and a `tmux` that only knows which sessions
  *  there are, each one a file. */
@@ -112,7 +112,10 @@ it("closing it leaves it there, and says it; the next one tells that it waits, a
 it("a tab that is closed and opened again is in the same session", async () => {
   const id = await front(app);
   const session = (await far()).find((one) => one.id === id)?.remote?.session;
+  // By its tab, which is there when the sidebar is not.
+  await set(app, "sidebar", false);
   await app.click("Cerrar Tienda");
+  await set(app, "sidebar", true);
   await said("Sigue en su servidor: Tienda.");
   await connected(1);
   await perform(app, "layout.restore");

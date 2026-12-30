@@ -23,7 +23,7 @@ import { editCommand } from "./Commands";
 import { editPrompt } from "./Prompts";
 import { AskedHere } from "./Secrets";
 import { isPossible } from "../state/installed";
-import { Above, Filter, Together } from "./Reading";
+import { Above, Filter, Hops, Together } from "./Reading";
 import { profileEntries, remoteEntries } from "./entries";
 import { DropZone } from "./Looks";
 import { PaneMark } from "./Marks";
@@ -181,6 +181,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         <Rang id={id} />
         {blocks && view.blocks.length > 0 && !view.alternate && !folded && <BlockIndex id={id} />}
         {!folded && !filtering && <Above id={id} />}
+        {!folded && !filtering && <Hops id={id} />}
         {folded && <Folded id={id} />}
         {filtering && <Filter key={filtering.block ?? ""} id={id} block={filtering.block} />}
         {finding && <Find id={id} />}

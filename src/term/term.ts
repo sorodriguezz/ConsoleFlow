@@ -15,6 +15,7 @@ import { canInterrupt, plainTitle, spinner, titleSpins } from "../lib/working";
 import { accentIn, DEFAULTS, faceNow, settings, shownTheme, typingShades, useSettings } from "../state/settings";
 import type { Attachment, Run } from "../lib/contracts";
 import { around, chosenIn, compare, mayAsk, placeIn, type Piece, type Screen, sentAt, sentText, steps, traceOf, writtenBefore } from "./message";
+import { headOf, hopDown, hopUp, type Inside, seenIn } from "./hop";
 import { type Progress, readClipboard, readCommand, readCwd, readNotification, readPieces, readProgress, readSession, type SessionSays } from "./osc";
 import { runsOf } from "./runs";
 import { Typing } from "./typing";
@@ -37,6 +38,7 @@ export interface Block {
   decoration: IDecoration | null;
 }
 
+export type Hops = "both" | "up" | "down" | null;
 /** `restored`: waits for the user to start it. */
 export type Phase = "starting" | "running" | "exited" | "failed" | "restored";
 export interface TermView {
@@ -57,6 +59,8 @@ export interface TermView {
   above: Block | null;
   /** The same with an agent: what it was told that led to what is seen, also while it is answering. */
   asked: string | null;
+  /** Where there are other commands or messages to go to, when there are several and not all are in sight. */
+  hops: Hops;
   /** How far its program says it is. */
   progress: Progress | null;
   /** What runs there stays on its server when the connection ends. */
@@ -137,6 +141,8 @@ interface Painted {
 /** Acknowledged in portions of this size: often enough not to stop the program, not once per write. */
 const ACK = 64 * 1024;
 const MAX_BLOCKS = 500;
+/** How tall, at least, is what stays over the terminal with the message of what is seen. */
+export const ASKED = 24;
 /** Lines of each terminal that are kept for the next time the app opens. */
 const KEPT = 3000;
 /** Without keys for this long the cursor stays still: drawing it was half of what the app used at rest. */
@@ -234,7 +240,7 @@ export class Term {
   promptAt = 0;
 
   constructor(readonly id: string) {
-    this.view = { phase: "starting", title: "", cwd: "", busy: null, blocks: [], integrated: false, exit: null, problem: null, alternate: false, scrolled: false, recalled: false, above: null, asked: null, progress: null, kept: false };
+    this.view = { phase: "starting", title: "", cwd: "", busy: null, blocks: [], integrated: false, exit: null, problem: null, alternate: false, scrolled: false, recalled: false, above: null, asked: null, hops: null, progress: null, kept: false };
     this.xterm = new Terminal({
       allowProposedApi: true,
       ...this.options(),
@@ -252,7 +258,7 @@ export class Term {
       this.fade();
       this.typed();
       this.burst();
-      if (this.agent) this.seekAsked();
+      this.seekAsked();
     });
     xterm.onData((data) => {
       this.awake();
@@ -265,7 +271,10 @@ export class Term {
       this.update({ title: plainTitle(title).replace(/\p{C}/gu, "").slice(0, 120) });
     });
     xterm.onBell(() => this.events.bell?.());
-    xterm.onResize(({ cols, rows }) => this.resized(cols, rows));
+    xterm.onResize(({ cols, rows }) => {
+      this.resized(cols, rows);
+      this.seekAsked();
+    });
     xterm.buffer.onBufferChange((buffer) => this.update({ alternate: buffer.type === "alternate" }));
     xterm.onScroll(() => this.scrolled());
     xterm.onSelectionChange(() => {
@@ -890,24 +899,29 @@ export class Term {
         ? (this.view.blocks.findLast((one) => (one.start.isDisposed || one.start.line < viewportY) && (one.end === null || (!one.end.isDisposed && one.end.line > viewportY + 1))) ?? null)
         : null;
     this.update({ scrolled, above });
-    if (this.agent) this.seekAsked();
+    this.seekAsked();
   }
   /** Once for all that arrives meanwhile: with an agent at work, each letter is a change. */
   private seekAsked() {
     this.reminds ??= setTimeout(() => {
       this.reminds = undefined;
-      if (!this.gone) this.update({ asked: this.agent ? (this.lastAsked()?.text ?? null) : null });
+      if (this.gone) return;
+      const asked = this.agent ? this.lastAsked() : null;
+      this.update({ asked: asked?.text ?? null, hops: this.hopsFrom(asked) });
     }, 120);
   }
   /** The nearest message over what is seen. One with the whole screen has its own way of showing it. */
-  private lastAsked(): { line: number; text: string } | null {
+  private lastAsked() {
+    return this.xterm.buffer.active.type === "alternate" ? null : this.sentFrom(this.xterm.buffer.active.viewportY - 1, -1);
+  }
+  /** The first message from that line on, that one included, going up or down. */
+  private sentFrom(from: number, by: -1 | 1): { line: number; text: string } | null {
     const buffer = this.xterm.buffer.active;
-    if (buffer.type === "alternate") return null;
     // In a shell, its own prompt may look the same: only since the agent began.
     const { busy } = this.view;
     const least = Math.max(busy && !busy.start.isDisposed ? busy.start.line + 1 : 0, buffer.viewportY - 20_000);
     const read = (y: number) => buffer.getLine(y)?.translateToString(true) ?? "";
-    for (let y = buffer.viewportY - 1; y >= least; y--) {
+    for (let y = by > 0 ? Math.max(from, least) : from; y >= least && y < buffer.length; y += by) {
       const line = buffer.getLine(y);
       // Looking at two cells is a small part of reading the line.
       if (!line || line.isWrapped || !mayAsk(line.getCell(0)?.getChars() ?? "", line.getCell(1)?.getChars() ?? "")) continue;
@@ -918,11 +932,115 @@ export class Term {
   }
   goToAsked() {
     const found = this.lastAsked();
-    if (!found) return;
-    this.xterm.scrollToLine(Math.max(0, found.line - 1));
+    if (found) this.goToSent(found.line);
+  }
+  private goToSent(line: number) {
+    // Under the one before it, which stays over the first rows.
+    this.xterm.scrollToLine(Math.max(0, line - this.rowsOver(ASKED)));
     const { active } = this.xterm.buffer;
-    const marker = this.xterm.registerMarker(found.line - active.baseY - active.cursorY);
+    const marker = this.xterm.registerMarker(line - active.baseY - active.cursorY);
     if (marker) this.flash(marker);
+  }
+
+  // --- From one command or message to another -------------------------------------------------------
+
+  /** The one going on inside an agent with the whole screen. Another one, or a key, takes its place. */
+  private hopping: object | null = null;
+  /** What was asked for meanwhile, up and down taken together: it goes after it. */
+  private queued = 0;
+  /** That agent leaves the message at the top: there is a way to go through them. */
+  private headed = false;
+  /** What was seen when the last one was reached, and whether there was none before. */
+  private landed: string | null = null;
+  private atFirst = false;
+  private presses = 0;
+  private get rowsIn(): string[] {
+    const { active } = this.xterm.buffer;
+    return Array.from({ length: this.xterm.rows }, (_, y) => active.getLine(active.baseY + y)?.translateToString(true) ?? "");
+  }
+  private hopsFrom(asked: { line: number } | null): Hops {
+    const { viewportY, baseY, type } = this.xterm.buffer.active;
+    const { rows } = this.xterm;
+    if (type === "alternate") {
+      if (!this.agent || this.xterm.modes.mouseTrackingMode === "none") return null;
+      const head = headOf(this.rowsIn[0]) !== null;
+      if (head) this.headed = true;
+      if (head && !this.hopping) this.atFirst = false;
+      // It takes its row away at the end, and before the first one.
+      return !this.headed ? null : head ? "both" : this.atFirst ? "down" : "up";
+    }
+    this.headed = this.atFirst = false;
+    this.landed = null;
+    const down = viewportY < baseY;
+    const said = (up: boolean): Hops => (up && down ? "both" : up ? "up" : down ? "down" : null);
+    if (this.agent) {
+      const seen = this.sentFrom(viewportY, 1);
+      if (asked) return seen || this.sentFrom(asked.line - 1, -1) ? said(true) : null;
+      const under = seen && this.sentFrom(Math.max(viewportY + rows, seen.line + 1), 1);
+      return under ? said(this.sentFrom(viewportY + this.rowsOver(ASKED) - 1, -1) !== null) : null;
+    }
+    const lines = this.view.blocks.flatMap(({ start }) => (start.isDisposed ? [] : [start.line]));
+    if (lines.length < 2 || lines.every((line) => line >= viewportY && line < viewportY + rows)) return null;
+    return said(lines.some((line) => line <= viewportY));
+  }
+  /** To the command before or after what is seen, or to the message, with an agent. */
+  hop(direction: -1 | 1) {
+    const { active } = this.xterm.buffer;
+    if (!this.agent) return void this.step(direction);
+    if (active.type === "alternate") return void this.hopInside(direction);
+    const found = this.sentFrom(active.viewportY + this.rowsOver(ASKED) + direction, direction);
+    if (found) this.goToSent(found.line);
+    else if (direction > 0) this.xterm.scrollToBottom();
+  }
+  /** What is gone through there is what an agent was told, and not commands. */
+  get talks() {
+    return this.agent;
+  }
+  private async hopInside(direction: -1 | 1) {
+    const { element } = this.xterm;
+    if (!element || this.xterm.modes.mouseTrackingMode === "none") return;
+    if (this.hopping) return void (this.queued += direction);
+    const turn = (this.hopping = {});
+    this.queued = 0;
+    const at = (x: number, y: number) => {
+      const screen = this.host.querySelector(".xterm-screen")!.getBoundingClientRect();
+      return { bubbles: true, cancelable: true, clientX: screen.left + screen.width * x, clientY: screen.top + (screen.height * (y + 0.5)) / this.xterm.rows };
+    };
+    const stopped = () => this.hopping !== turn || this.gone || this.xterm.buffer.active.type !== "alternate";
+    const inside: Inside = {
+      rows: () => this.rowsIn,
+      wheel: (steps) => {
+        for (let left = stopped() ? 0 : Math.abs(steps); left > 0; left--)
+          element.dispatchEvent(new WheelEvent("wheel", { ...at(0.5, this.xterm.rows / 3), bubbles: false, deltaMode: WheelEvent.DOM_DELTA_LINE, deltaY: Math.sign(steps) }));
+      },
+      press: () => {
+        if (stopped()) return;
+        // Twice in the same place is a double click, which chooses a word and goes nowhere.
+        const x = 0.1 + (this.presses++ % 8) * 0.08;
+        for (const type of ["mousedown", "mouseup"]) element.dispatchEvent(new MouseEvent(type, { ...at(x, 0), button: 0, buttons: type === "mousedown" ? 1 : 0, detail: 1 }));
+      },
+      stopped,
+    };
+    try {
+      if (direction > 0) {
+        await hopDown(inside);
+        this.atFirst = false;
+      } else this.atFirst = !(await hopUp(inside, this.landed)) && !stopped();
+      this.landed = seenIn(this.rowsIn);
+    } finally {
+      const next = stopped() ? 0 : Math.sign(this.queued);
+      const left = this.queued - next;
+      if (this.hopping === turn) this.hopping = null;
+      this.seekAsked();
+      if (next) {
+        void this.hopInside(next as -1 | 1);
+        this.queued = left;
+      }
+    }
+  }
+  private rowsOver(least: number): number {
+    const height = (this.host.querySelector(".xterm-screen")?.clientHeight ?? 0) / this.xterm.rows;
+    return height ? Math.max(1, Math.ceil(least / height)) : 1;
   }
   /** Where a row ends, not to cover half of one. */
   coverOf(least: number): number {
@@ -935,6 +1053,7 @@ export class Term {
   /** The wheel, for a program that has the whole screen or takes the mouse: one step for each line the fingers went over.
    *  The emulator says one for each event, however long, and with a trackpad it is a third of what was asked. */
   private wheel(event: WheelEvent): boolean {
+    if (event.isTrusted) this.hopping = null;
     const { mouseTrackingMode: mode } = this.xterm.modes;
     const taken = mode === "none" ? this.xterm.buffer.active.type === "alternate" : mode !== "x10";
     if (event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || event.shiftKey || !event.deltaY || !taken) return true;
@@ -1022,6 +1141,7 @@ export class Term {
   private key(event: KeyboardEvent): boolean {
     if (event.type === "keyup" && event.key === "Shift" && this.picking && settings().copyOnSelect) this.copySelected();
     if (event.type !== "keydown") return true;
+    this.hopping = null;
     // While a letter is being composed every key belongs to the input method.
     if (event.isComposing || event.keyCode === 229) return this.typing?.key(event) ?? true;
     if (this.events.key?.(event) || (this.from && this.events.offered?.(event))) {

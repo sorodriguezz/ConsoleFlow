@@ -82,10 +82,10 @@ it("in a small window what is worked on keeps its room, and nothing is lost: the
   const wide = (selector: string) => app.eval((selector) => (document.querySelector(selector) as HTMLElement | null)?.offsetWidth ?? 0, selector);
   await app.resize(1280, 800);
   await eventually("the whole sidebar", async () => (await wide(".sidebar")) > 200);
-  // The tabs begin over the sheet, which is round at its four corners and almost reaches the edges.
-  const edges = () => app.eval(() => { const box = document.querySelector(".sheet")!.getBoundingClientRect(); return { round: getComputedStyle(document.querySelector(".sheet")!).borderRadius, tabs: document.querySelector(".tab")!.getBoundingClientRect().left - box.left, right: innerWidth - box.right, bottom: innerHeight - box.bottom }; });
-  const { round, tabs, right, bottom } = await edges();
-  expect([round, Math.abs(tabs) < 8, right, bottom]).toEqual(["12px", true, 6, 6]);
+  // The sheet is round at its four corners and almost reaches the edges.
+  const edges = () => app.eval(() => { const box = document.querySelector(".sheet")!.getBoundingClientRect(); return { round: getComputedStyle(document.querySelector(".sheet")!).borderRadius, right: innerWidth - box.right, bottom: innerHeight - box.bottom }; });
+  const { round, right, bottom } = await edges();
+  expect([round, right, bottom]).toEqual(["12px", 6, 6]);
   const sessions = await app.eval(() => document.querySelectorAll(".sidebar .session").length);
   await app.resize(640, 420);
   await eventually("the marks", async () => (await wide(".sidebar")) < 60);
@@ -204,7 +204,7 @@ describe("with the keyboard", () => {
     const seen = await app.eval(async () => {
       const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
       const one = document.querySelector<HTMLElement>('.topbar [aria-label="Panel lateral"]')!;
-      const other = document.querySelector<HTMLElement>('.topbar [aria-label="Nueva pestaña"]')!;
+      const other = document.querySelector<HTMLElement>('.topbar [aria-label="Panel derecho"]')!;
       const tip = document.querySelector<HTMLElement>(".app-tip")!;
       const over = (it: Element) => it.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
       const says = () => (tip.hidden ? "" : [...tip.childNodes].map((part) => part.textContent).join("|"));
@@ -227,7 +227,7 @@ describe("with the keyboard", () => {
     });
     expect(seen).toMatchObject({ soon: "", own: "", inside: true, pressed: "", back: true });
     expect(seen.then).toMatch(/^Panel lateral\|\S+B$/);
-    expect(seen.next).toMatch(/^Nueva pestaña/);
+    expect(seen.next).toMatch(/^Panel derecho/);
     if (process.env.SHOTS) {
       await app.eval(() => void document.querySelector('.topbar [aria-label="Panel lateral"]')!.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" })));
       await sleep(800);
@@ -269,7 +269,10 @@ describe("with the keyboard", () => {
     const shell = () => app.eval(() => { const s = window.__cf.workspace.getState(); return s.panes[s.tabs.find((tab: { id: string }) => tab.id === s.active)?.focused]?.profile.name as string | undefined; });
     const start = await front(app);
     const opened = async (before: string) => { await eventually("the new one", async () => (await front(app)) !== before); expect(await shell()).toBe("Bash"); await perform(app, "pane.close"); };
+    // With the tabs, which are there when the sidebar is not.
+    await set(app, "sidebar", false);
     await app.click("Nueva terminal con otro shell");
+    await set(app, "sidebar", true);
     await app.until("the default one first", () => /por defecto$/.test(document.querySelector('[role="menu"] button')?.textContent ?? ""));
     await app.click("Bash", { within: '[role="menu"]' });
     await opened(start);
@@ -284,7 +287,10 @@ describe("with the keyboard", () => {
     await app.fill('[role="dialog"] input', "bash");
     await app.press("Enter");
     await opened(third);
+    // With the tabs, which are there when the sidebar is not.
+    await set(app, "sidebar", false);
     await app.click("Nueva terminal con otro shell");
+    await set(app, "sidebar", true);
     await app.click("Cambiar el shell por defecto…");
     await app.until("where it is changed", () => document.querySelector(".settings nav [aria-current]")?.textContent === "Terminal");
     await app.press("Escape");

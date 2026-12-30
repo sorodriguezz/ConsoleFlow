@@ -1,7 +1,7 @@
 import { Paperclip } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { t } from "../lib/i18n";
-import { type ArrowLook, type DividerLook, type DropLook, type FlashLook, typingShades, useSettings } from "../state/settings";
+import { type ArrowLook, type DividerLook, type DropLook, type FlashLook, typingShades, type UnreadLook, useSettings } from "../state/settings";
 import { showFlash } from "../state/attention";
 import { Arrows, DividerLine, Segmented } from "./bits";
 
@@ -64,15 +64,31 @@ const drops = (): [DropLook, string][] => [
   ["scan", t("Escáner", "Scanner")],
   ["float", t("Tarjeta flotante", "Floating card")],
   ["dashes", t("Línea punteada", "Dashed line")],
+  ["none", t("Sin animación", "No animation")],
 ];
-const flashes = (): [FlashLook, string][] => [
+const flashes = (): [FlashLook | "none", string][] => [
   ["edge", t("Borde", "Edge")],
   ["comet", t("Cometa", "Comet")],
   ["corners", t("Esquinas", "Corners")],
   ["tide", t("Marea", "Tide")],
   ["ripple", t("Onda", "Ripple")],
   ["confetti", t("Confeti", "Confetti")],
+  ["none", t("Sin animación", "No animation")],
 ];
+
+const unreads = (): [UnreadLook, string][] => [
+  ["orbit", t("Luz que recorre", "Running light")],
+  ["aurora", t("Aurora", "Aurora")],
+  ["shine", t("Reflejo", "Shine")],
+  ["breath", t("Latido", "Heartbeat")],
+  ["bar", t("Barra de neón", "Neon bar")],
+  ["none", t("Sin animación", "No animation")],
+];
+/** How what was not read is marked, for its row or its tab. Nothing when it is not. */
+export function useUnread(unread: boolean) {
+  const { unreadLook, unreadKeeps, unreadAccent } = useSettings((s) => s.settings);
+  return unread ? { "data-unread": unreadLook, "data-keeps": unreadKeeps || undefined, "data-tint": unreadAccent ? "accent" : undefined } : {};
+}
 
 /** A small window or terminal, still until it is pointed at: all of them moving at once could not be looked at. */
 const tried = (text: string, what: ReactNode, kind: string) => (
@@ -90,6 +106,9 @@ const tried = (text: string, what: ReactNode, kind: string) => (
   </Fragment>
 );
 
+/** The one that is alone under the rest: it has nothing to show. */
+const nothing = (text: string) => <span className="look-none">{text}</span>;
+
 export function DropLooks() {
   const look = useSettings((s) => s.settings.dropLook);
   const set = useSettings((s) => s.set);
@@ -99,7 +118,7 @@ export function DropLooks() {
       columns={3}
       label={t("Animación al adjuntar", "Animation when attaching")}
       value={look}
-      options={drops().map(([value, text]) => ({ value, text, body: tried(text, <DropZone look={value} icon={<Paperclip size={15} />} />, "of-drop") }))}
+      options={drops().map(([value, text]) => ({ value, text, body: value === "none" ? nothing(text) : tried(text, <DropZone look={value} icon={<Paperclip size={15} />} />, "of-drop") }))}
       onChange={(value) => set("dropLook", value)}
     />
   );
@@ -111,7 +130,7 @@ const lines = (): [DividerLook, string][] => [
   ["flow", t("Corriente", "Current")],
   ["rainbow", t("Arcoíris", "Rainbow")],
   ["dots", t("Puntos", "Dots")],
-  ["plain", t("Fina", "Thin")],
+  ["plain", t("Sin animación", "No animation")],
 ];
 const arrows = (): [ArrowLook, string][] => [
   ["arrow", t("Flechas", "Arrows")],
@@ -159,9 +178,47 @@ export function ArrowLooks() {
   );
 }
 
+/** Three rows of the sidebar, and the one in the middle has not been read. */
+const row = (
+  <span className="look-row">
+    <span className="who" />
+    <s />
+  </span>
+);
+export function UnreadLooks() {
+  const look = useSettings((s) => s.settings.unreadLook);
+  const accent = useSettings((s) => s.settings.unreadAccent);
+  const set = useSettings((s) => s.set);
+  return (
+    <Segmented
+      className="gallery"
+      columns={3}
+      label={t("Marca de lo que no has leído", "Mark of what you have not read")}
+      value={look}
+      options={unreads().map(([value, text]) => ({
+        value,
+        text,
+        body: tried(
+          text,
+          <span className="look-rows">
+            {row}
+            <span className="look-row entry unread" data-unread={value} data-tint={accent ? "accent" : undefined}>
+              <span className="who" />
+              <s />
+            </span>
+            {row}
+          </span>,
+          "of-unread",
+        ),
+      }))}
+      onChange={(value) => set("unreadLook", value)}
+    />
+  );
+}
+
 /** The one that is chosen is seen in the window itself. */
 export function FlashLooks() {
-  const look = useSettings((s) => s.settings.flashLook);
+  const look = useSettings(({ settings: { flash, flashLook } }) => (flash ? flashLook : "none"));
   const set = useSettings((s) => s.set);
   return (
     <Segmented
@@ -169,8 +226,10 @@ export function FlashLooks() {
       columns={3}
       label={t("Animación al terminar", "Animation on finishing")}
       value={look}
-      options={flashes().map(([value, text]) => ({ value, text, body: tried(text, <FlashLight look={value} />, "of-flash") }))}
+      options={flashes().map(([value, text]) => ({ value, text, body: value === "none" ? nothing(text) : tried(text, <FlashLight look={value} />, "of-flash") }))}
       onChange={(value) => {
+        set("flash", value !== "none");
+        if (value === "none") return;
         set("flashLook", value);
         showFlash();
       }}

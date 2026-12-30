@@ -119,6 +119,8 @@ export class App {
   icon = () => this.ask<boolean>("icon");
   /** Whether the window is anywhere to be seen. */
   seen = () => this.ask<boolean>("seen");
+  /** Takes the window to the screen with the most points, for the pictures (macOS). */
+  sharpest = () => this.ask<null>("sharpest");
   resize = (width: number, height: number) => this.ask<null>("resize", { width, height });
 
   /** Hears the backend's events from here, through a listener of the page's. */

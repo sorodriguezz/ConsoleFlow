@@ -20,10 +20,10 @@ function Sample({ theme, accent }: { theme: Theme; accent: string }) {
   const say = (color: string, text: string) => <i style={{ color }}>{text}</i>;
   return (
     <div role="img" aria-label={t("Así se ve", "What it looks like")} style={{ background: theme.ui.bg, color: theme.ui.text, fontFamily: fontFamily(), fontSize: 12.5 }}>
-      <span>{say(own, "~/web/tienda ")}{say(magenta, "main ")}{say(own, "❯ ")}{"pnpm test"}</span>
-      <span>{say(green, "✓ 12 pasaron  ")}{say(red, "✗ 1 falló  ")}{say(yellow, "⚠ 2 avisos")}</span>
-      <span>{say(cyan, "src/pago.ts")}{say(theme.ansi[8], ":24  ")}{say(blue, "http://localhost:5173")}</span>
-      <span>{say(own, "~/web/tienda ")}{say(magenta, "main ")}{say(own, "❯ ")}<b style={{ background: own }} /></span>
+      <span>{say(own, t("~/web/tienda ", "~/web/shop "))}{say(magenta, "main ")}{say(own, "❯ ")}{"pnpm test"}</span>
+      <span>{say(green, t("✓ 12 pasaron  ", "✓ 12 passed  "))}{say(red, t("✗ 1 falló  ", "✗ 1 failed  "))}{say(yellow, t("⚠ 2 avisos", "⚠ 2 warnings"))}</span>
+      <span>{say(cyan, t("src/pago.ts", "src/checkout.ts"))}{say(theme.ansi[8], ":24  ")}{say(blue, "http://localhost:5173")}</span>
+      <span>{say(own, t("~/web/tienda ", "~/web/shop "))}{say(magenta, "main ")}{say(own, "❯ ")}<b style={{ background: own }} /></span>
       <span className="sixteen" aria-hidden="true">{theme.ansi.map((color, at) => <i key={`${at}${color}`} style={{ background: color }} />)}</span>
     </div>
   );

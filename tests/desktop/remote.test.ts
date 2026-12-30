@@ -181,7 +181,7 @@ it("the palette finds the servers, and the menu of the shells leads to them", as
   await perform(app, "app.palette");
   await eventually("them", async () => (await options()).some((one) => one.startsWith("Conectar con Base")));
   await shut();
-  await app.click("Nueva terminal con otro shell");
+  await app.click(/^Elegir el shell para/, { within: ".sidebar" });
   await app.click("Conectar por SSH…");
   await app.until("the list", () => document.querySelector('.modal[aria-label="Conectar a un servidor por SSH"]') !== null);
   await shut();

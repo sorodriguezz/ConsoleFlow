@@ -39,7 +39,7 @@
 .editor-where .segmented button[aria-checked="true"] { background: var(--chosen); }
 .looks { flex: 1; min-width: 0; min-height: 0; }
 .page { display: flex; flex-direction: column; }
-.page .note { flex: none; padding: 2px 14px 8px; font-size: 12px; }
+.page .note { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; padding: 2px 14px 8px; font-size: 12px; }
 /* A page that says nothing of its ground is on white, as in a browser. */
 .page iframe { flex: 1; width: 100%; min-height: 0; border: 0; background: #fff; color-scheme: light; }
 .reading { overflow-y: auto; padding: 14px 28px 56px; }
@@ -167,6 +167,8 @@
 .file > svg { flex: none; color: var(--dim); opacity: .8; }
 .file > .name:not(small) { flex: 0 1 auto; }
 .file > small.name { flex: 0 1000 auto; }
+/* Where the terminal is. */
+.file > .stands { flex: none; color: var(--accent); }
 .file > .mark { flex: none; margin-left: auto; color: inherit; font-size: 11px; font-weight: 600; }
 .file:is(.modified, .renamed, .touched) { color: var(--warn); }
 .file:is(.added, .untracked) { color: var(--ok); }

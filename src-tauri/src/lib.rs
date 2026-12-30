@@ -21,6 +21,8 @@ mod net;
 mod notify;
 mod offers;
 mod outside;
+#[cfg(not(windows))]
+mod page;
 mod patch;
 mod paths;
 mod plans;
@@ -52,6 +54,8 @@ use tauri::{Emitter, Manager};
 fn is_app_page(url: &tauri::Url) -> bool {
     match url.scheme() {
         "tauri" | "about" | "blob" | "data" => true,
+        // Only ever a frame (`page.rs`).
+        "page" => cfg!(not(windows)),
         "http" | "https" => {
             url.host_str() == Some("tauri.localhost")
                 || (cfg!(dev) && url.host_str() == Some("127.0.0.1") && url.port() == Some(1440))
@@ -111,6 +115,8 @@ pub fn run() {
     web_chrome::repeat_keys();
 
     let builder = tauri::Builder::default();
+    #[cfg(not(windows))]
+    let builder = builder.register_uri_scheme_protocol("page", |_, _| page::empty());
     // First: a second launch raises this window instead of opening the same database twice. A
     // disposable profile is meant to run beside the real one, so it does not take part.
     let builder = if paths::profile_dir().is_none() {

@@ -53,8 +53,8 @@ const pieceNames = (): Record<PromptPiece, string> => ({
 });
 const ICONS: Record<PromptPiece, LucideIcon> = { who: User, dir: Folder, git: GitBranch, env: Box, jobs: Cog, took: Hourglass, code: X, clock: Clock };
 
-const DIRS = { name: "tienda", short: "…/web/tienda", full: "~/Proyectos/web/tienda" };
-const fine = (path: PromptChoice["path"]): Sample => ({ values: { who: "ana@portatil", dir: DIRS[path], git: "main", env: "venv", clock: "10:24" } });
+const dirs = () => ({ name: t("tienda", "shop"), short: t("…/web/tienda", "…/web/shop"), full: t("~/Proyectos/web/tienda", "~/Projects/web/shop") });
+const fine = (path: PromptChoice["path"]): Sample => ({ values: { who: "ana@portatil", dir: dirs()[path], git: "main", env: "venv", clock: "10:24" } });
 const after = (path: PromptChoice["path"]): Sample => ({ values: { ...fine(path).values, jobs: "1", took: "12 s", code: "1" }, changed: 3, far: " ↑1" });
 const width = (line: Stretch[]) => line.reduce((sum, one) => sum + (one.shape ? (one.shape.startsWith("fade") ? 3 : one.shape.startsWith("guide") ? 2 : 1) : one.text.length), 0);
 
@@ -138,7 +138,7 @@ export function PromptPart() {
           body: (
             <>
               <span className="mini" style={face}>
-                <Line of={drawPrompt(small(style), colors(small(style)), { values: { dir: "tienda", git: "main" }, changed: 1 })[0]} />
+                <Line of={drawPrompt(small(style), colors(small(style)), { values: { dir: dirs().name, git: "main" }, changed: 1 })[0]} />
               </span>
               {names[style]}
             </>
