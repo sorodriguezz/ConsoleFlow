@@ -33,7 +33,7 @@ export function startRuns() {
 }
 
 /** Writes it and runs it. Says when it began; `ended` comes with its block, or with `null` if its terminal went first. */
-export async function runAt(pane: string, line: string): Promise<{ ended: Promise<Block | null> }> {
+export async function runAt(pane: string, line: string, focus = true): Promise<{ ended: Promise<Block | null> }> {
   if (waiting.has(pane)) throw new Error(t("Esa terminal ya está ejecutando algo.", "That terminal is already running something."));
   const until = Date.now() + PROMPT;
   for (;;) {
@@ -63,7 +63,7 @@ export async function runAt(pane: string, line: string): Promise<{ ended: Promis
       resolve(block);
     },
   });
-  if (!term.draft(line)) {
+  if (!term.draft(line, focus)) {
     waiting.delete(pane);
     throw new Error(t("Ese shell no acepta un comando de varias líneas.", "That shell does not take a command of several lines."));
   }

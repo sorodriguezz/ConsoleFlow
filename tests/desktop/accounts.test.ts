@@ -126,6 +126,27 @@ it("or only the pane where it finished, exactly over it, and nothing when it is 
   await eventually("its light", async () => (await lights()).length > 0);
   expect(await lights()).toEqual([{ of: agent, fits: true }]);
   await picture("destello-panel");
+  // Over its terminal, and under a window that is over the terminals.
+  const onTop = () => app.eval(() => {
+    const light = document.querySelector<HTMLElement>(".pane > .flash")!;
+    light.style.pointerEvents = "auto";
+    const { left, top, width, height } = light.getBoundingClientRect();
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+    light.style.pointerEvents = "";
+    return hit === light;
+  });
+  expect(await onTop()).toBe(true);
+  await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "terminal" } }));
+  await app.until("the settings", () => document.querySelector(".settings .field .select"));
+  expect(await onTop()).toBe(false);
+  // The name of a list does not open it; the list itself does.
+  const opened = () => app.eval(() => document.querySelector(".settings .field .select")!.getAttribute("aria-expanded"));
+  await app.eval(() => document.querySelector<HTMLElement>(".settings .field:has(.select) label")!.click());
+  await sleep(200);
+  expect(await opened()).not.toBe("true");
+  await app.eval(() => document.querySelector<HTMLElement>(".settings .field .select")!.click());
+  await eventually("the list", async () => (await opened()) === "true");
+  await app.eval(() => window.__cf.workspace.setState({ dialog: null }));
   // Behind another tab nothing lights up, and coming back does not show it late.
   await newTab(app);
   await sleep(1600);

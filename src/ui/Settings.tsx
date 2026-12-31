@@ -367,7 +367,7 @@ function Effects() {
       </section>
       {values.flash && !still && (
         <Group>
-          <Item label={t("Dónde", "Where")} note={values.flashPlace === "pane" ? t("En el panel donde terminó. Si no está a la vista, solo se marca su fila en la lista.", "In the pane where it finished. If it is not in sight, only its row in the list is marked.") : t("Alrededor de toda la aplicación, termine donde termine.", "Around the whole app, wherever it finished.")}>
+          <Item label={t("Dónde", "Where")} note={values.flashPlace === "pane" ? t("En el panel donde terminó. Si no está a la vista, solo se marca su fila en la lista. Con la barra lateral cerrada, alrededor de toda la aplicación.", "In the pane where it finished. If it is not in sight, only its row in the list is marked. With the sidebar closed, around the whole app.") : t("Alrededor de toda la aplicación, termine donde termine.", "Around the whole app, wherever it finished.")}>
             <FlashPlaces />
           </Item>
           <Item label={t("Verlo ahora", "See it now")}>

@@ -29,7 +29,10 @@
 .tab.active .close { background: var(--chosen); color: var(--chosen-dim); }
 .tab:hover .close { opacity: 1; }
 .tab .close:hover { background: var(--pressed); color: var(--text); }
+/* The ones that share a tab, joined under them as they are beside them in the sidebar. */
 .count { color: var(--dim); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.tab > .tie { position: absolute; right: 0; bottom: -3px; left: 0; height: 2px; background: color-mix(in srgb, var(--accent) 60%, var(--panel)); pointer-events: none; }
+.tab.goes-on > .tie { right: -2px; }
 .search { display: flex; align-items: center; gap: 8px; flex: 0 1 220px; min-width: 30px; height: 30px; margin-right: 6px; padding: 0 9px; overflow: hidden; border-radius: var(--control); background: var(--hover); color: var(--dim); white-space: nowrap; transition: background-color var(--quick), color var(--quick); }
 .search svg { flex: none; }
 .search span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -172,9 +175,13 @@
 .new-agent:hover kbd { opacity: 1; }
 /* Three buttons beside it: its name needs the room, and pointing at it says the key. */
 .sidebar > header .new-agent kbd { display: none; }
-.sidebar > .segmented { display: flex; margin: 0 0 6px; }
+.sidebar > .segmented { display: flex; margin: 0 0 6px; container: which / inline-size; }
 .sidebar > .segmented button { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 0 4px; font-size: 12px; white-space: nowrap; }
-.sidebar > .segmented button:first-child { flex-shrink: 0; }
+.sidebar > .segmented svg { display: none; flex: none; }
+/* All three at once, before any word is cut: each number takes room from them. */
+@container which (max-width: 178px) { .sidebar > .segmented .name { display: none; } .sidebar > .segmented svg { display: block; } }
+@container which (max-width: 200px) { .sidebar > .segmented:has(.how-many) .name { display: none; } .sidebar > .segmented:has(.how-many) svg { display: block; } }
+@container which (max-width: 222px) { .sidebar > .segmented:has(.waiting):has(.working) .name { display: none; } .sidebar > .segmented:has(.waiting):has(.working) svg { display: block; } }
 .how-many { flex: none; min-width: 17px; padding: 0 5px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 24%, transparent); color: color-mix(in srgb, var(--accent) 70%, var(--text)); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 17px; text-align: center; animation: how-many 220ms cubic-bezier(.2, 0, 0, 1); }
 /* These need somebody. */
 .how-many.waiting { background: var(--warn); color: var(--on-ink); }

@@ -13,7 +13,8 @@ Lo que las suites no pueden dar por probado, porque necesita tus cuentas, otro e
    enviar, las miniaturas se van y el agente las describe. Quita una con su ✕ antes de enviar: su texto también se va. Borra
    el texto de otra: se va su miniatura. Pasa por encima de un `[Image #1]` ya enviado: debe verse.
 5. Lo mismo con Codex, OpenCode y Antigravity: anota cuáles leen la ruta como imagen.
-6. Escribe algo a cada uno, cierra la aplicación, ábrela y pulsa «Continuar la conversación»: debe volver la misma.
+6. Escribe algo a cada uno, cierra la aplicación, ábrela y pulsa «Continuar la conversación»: debe volver la misma. Repítelo con `claude` escrito a mano en un shell, y al actualizar. También con Codex y Antigravity, matando la aplicación
+   a mitad de una respuesta y reiniciando el equipo. En cada una, «Leer» debe mostrar la última respuesta.
 7. Comenta dos líneas en «Cambios» y pásalas: deben quedar en su mensaje, en varias líneas y sin enviarse.
 
 ## Con tu servidor de Git

@@ -19,6 +19,7 @@ import { cameBack, startAttention, useNotices } from "./state/attention";
 import { settleAll, startEditor, useEditor } from "./state/editor";
 import { startFlow } from "./state/flow";
 import { startReader } from "./state/reader";
+import { offerAll, startResume } from "./state/resume";
 import { startRuns } from "./state/run";
 import { offerGit } from "./state/git";
 import { forget, forgetAll, useGiven } from "./state/given";
@@ -95,6 +96,7 @@ async function start() {
   startFlow();
   startRuns();
   startReader();
+  startResume();
   startAssist();
   startTogether();
   startFar();
@@ -107,6 +109,7 @@ async function start() {
   window.addEventListener("beforeunload", () => void Promise.all([saveNow(), flushSettings(), keepScreens()]));
   await Promise.all([getFont(), document.fonts.load('14px "JetBrains Mono Variable"'), document.fonts.load('14px "ConsoleFlow Symbols"', "\ue0b0")]).catch(() => {});
   await startWorkspace(boot.layouts, await readScreens(savedPanes(boot.layouts)));
+  offerAll();
   startJobs(boot.settings.jobTimes);
   // Only in the builds that `tests/desktop` drives: a release has no such thing.
   if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, jobs: useJobs, given: useGiven, voice: useVoice, ipc, cameBack, openFile, openTab, attachPaths, editor: useEditor } });

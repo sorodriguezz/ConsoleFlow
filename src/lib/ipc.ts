@@ -176,6 +176,8 @@ export const ipc = {
   langStop: (session: string) => invoke<void>("lang_stop", { session }),
   /** The sessions there are, after ending one if it is said. */
   agentAnswers: (agent: string, account: string, dir: string, conversation: string | null, since: number) => invoke<{ conversation: string; all: C.Answer[] }[]>("agent_answers", { agent, account, dir, conversation, since }),
+  /** The ones of that folder where something was written since then. */
+  agentConversations: (agent: string, account: string, dir: string, since: number) => invoke<string[]>("agent_conversations", { agent, account, dir, since }),
   agentTalks: (agents: string[]) => invoke<C.Talk[]>("agent_talks", { agents }),
   farSessions: (ask: { pane: string; name: string; args: string[]; end: string | null }) => invoke<C.FarSession[]>("far_sessions", ask),
   sshLook: () => invoke<C.Ssh>("ssh_look"),

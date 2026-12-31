@@ -320,6 +320,7 @@ pub fn run() {
             commands::far_sessions,
             commands::agent_talks,
             commands::agent_answers,
+            commands::agent_conversations,
             commands::lang_list,
             commands::lang_find,
             commands::lang_start,

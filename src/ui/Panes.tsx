@@ -13,7 +13,8 @@ import { AccountChip } from "./Accounts";
 import { useDragged } from "./drag";
 import { settings, useSettings } from "../state/settings";
 import { together, toggleTogether, useTogether } from "../state/together";
-import { canResume, activeTab, closePane, copied, focusPane, launch, openDialog, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
+import { goOn } from "../state/resume";
+import { canResume, activeTab, closePane, copied, focusPane, forgetTyped, goingOn, launch, openDialog, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
 import { type Block, termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { Button, Divider, IconButton, ProgressBar } from "./bits";
@@ -25,7 +26,7 @@ import { Given } from "./Given";
 import { editCommand } from "./Commands";
 import { editPrompt } from "./Prompts";
 import { AskedHere } from "./Secrets";
-import { isPossible } from "../state/installed";
+import { agentName, isPossible } from "../state/installed";
 import { Above, Filter, Hops, Together } from "./Reading";
 import { profileEntries, remoteEntries } from "./entries";
 import { Answer, ReaderButton } from "./Answer";
@@ -146,11 +147,11 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         )}
         {!pane.agent && !pane.remote && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
         <span className="spacer" />
-        <ReaderButton pane={pane} />
-        <AttachButton pane={pane} />
-        <AccountChip pane={pane} />
         {shared && <Together onStop={toggleTogether} />}
         <span className="pane-tools">
+          <ReaderButton pane={pane} />
+          <AttachButton pane={pane} />
+          <AccountChip pane={pane} />
           <IconButton label={t("Dividir a la derecha", "Split right")} shortcut={keyFor("pane.splitRight")} onClick={() => (focusPane(id, false), void splitPane("row"))}>
             <Columns2 size={14} />
           </IconButton>
@@ -205,6 +206,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
       <Pins pane={id} />
       <Given id={id} />
       <AskedHere id={id} />
+      <LeftHere pane={pane} />
       {(view.phase === "exited" || view.phase === "failed" || view.phase === "restored") && (
         <div className="ended" role="status">
           <span>
@@ -242,6 +244,24 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
 }
 
 const SAID: Record<string, () => string> = { "⌘": () => "Cmd", "⇧": () => t("Mayús", "Shift"), "⌥": () => t("Opción", "Option"), "⌃": () => "Ctrl" };
+
+/** An agent was typed in this shell the last time. It is not started again by itself: it is one press away. */
+function LeftHere({ pane }: { pane: Pane }) {
+  const view = useTerm(pane.id);
+  const line = goingOn(pane);
+  if (!line || !pane.typed || view.phase !== "running" || view.busy) return null;
+  return (
+    <div className="ended left-here" role="status">
+      <span>{t(`${agentName(pane.typed.agent)} estaba abierto aquí.`, `${agentName(pane.typed.agent)} was open here.`)}</span>
+      <Button kind="main" title={line} onClick={() => (termOf(pane.id).focus(), goOn(pane))}>
+        {t("Continuar la conversación", "Continue the conversation")}
+      </Button>
+      <Button kind="quiet" onClick={() => (forgetTyped(pane.id), termOf(pane.id).focus())}>
+        {t("Descartar", "Dismiss")}
+      </Button>
+    </div>
+  );
+}
 
 /** Whatever goes with a message: chosen here, or let go over the terminal. */
 function AttachButton({ pane }: { pane: Pane }) {

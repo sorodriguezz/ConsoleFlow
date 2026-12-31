@@ -7,7 +7,7 @@ import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { coversTerminals, useEditor } from "./editor";
 import { type FlashLook, type Settings, settings } from "./settings";
-import { focusPane, listeners, noteConversation, projectOf, toast, useWorkspace, visiblePanes } from "./workspace";
+import { focusPane, listeners, noteConversation, projectOf, tabsAbove, toast, useWorkspace, visiblePanes } from "./workspace";
 
 export const useNotices = create<{ all: Notice[] }>(() => ({ all: [] }));
 
@@ -98,10 +98,10 @@ const light = (where: string) => useFlash.setState((all) => ({ [where]: { times:
 export const showFlash = () => light(settings().flashPlace === "pane" ? "settings" : "window");
 const lit = new Map<string, number>();
 /** An agent finished in that terminal. Several at once in the same place are one light. With its pane chosen, one that is not in
- *  sight has nowhere to light up: its row in the list says it. */
+ *  sight has nowhere to light up: its row in the list says it. Without that list, it is the whole window that does. */
 export function flash(id: string) {
   const s = settings();
-  const where = s.flashPlace === "pane" ? id : "window";
+  const where = s.flashPlace === "pane" && !tabsAbove() ? id : "window";
   if (!s.flash || isQuiet(s, new Date()) || Date.now() - (lit.get(where) ?? 0) < 1500) return;
   if (where === id && !visiblePanes().includes(id)) return;
   lit.set(where, Date.now());

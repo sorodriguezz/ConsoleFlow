@@ -574,11 +574,17 @@ export class Term {
 
   /** Text left at the prompt for the user to run, or not. Says `false` when it would run by itself:
    *  several lines in a program that does not know what a paste is. */
-  draft(text: string): boolean {
+  draft(text: string, focus = true): boolean {
     const clean = text.replace(/[\r\n]+$/, "");
     if (/[\r\n]/.test(clean) && !this.xterm.modes.bracketedPasteMode) return false;
-    this.xterm.paste(clean.replace(/[^\P{C}\t\n\r]/gu, ""));
-    this.focus();
+    const plain = clean.replace(/[^\P{C}\t\n\r]/gu, "");
+    // One in a tab that nobody has seen yet has no field to paste in: it gets the same, by hand.
+    if (this.xterm.textarea) this.xterm.paste(plain);
+    else {
+      const lines = plain.replace(/\r?\n/g, "\r");
+      this.xterm.input(this.xterm.modes.bracketedPasteMode ? `\x1b[200~${lines}\x1b[201~` : lines, true);
+    }
+    if (focus) this.focus();
     return true;
   }
   /** Its shell waits for a command. Only a shell that marks its prompt says it. */

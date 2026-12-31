@@ -1167,16 +1167,27 @@ pub async fn agent_answers(
     since: i64,
 ) -> Result<Vec<answers::Answers>> {
     away(move || {
-        let mut homes = accounts::homes(&app.state::<Db>());
-        homes.push(("agy", String::new(), accounts::antigravity()));
-        let homes: Vec<_> = homes
-            .into_iter()
-            .filter(|(of, whose, _)| *of == agent && *whose == account)
-            .map(|(.., home)| home)
-            .collect();
+        let homes = homes_of(&app, &agent, &account);
         Ok(answers::read(&agent, &homes, &dir, conversation.as_deref(), since))
     })
     .await
+}
+fn homes_of(app: &AppHandle, agent: &str, account: &str) -> Vec<PathBuf> {
+    let mut homes = accounts::homes(&app.state::<Db>());
+    homes.push(("agy", String::new(), accounts::antigravity()));
+    homes.into_iter().filter(|(of, whose, _)| *of == agent && *whose == account).map(|(.., home)| home).collect()
+}
+
+/// Which conversations of that folder were written to since then, to know which one a terminal has.
+#[tauri::command]
+pub async fn agent_conversations(
+    app: AppHandle,
+    agent: String,
+    account: String,
+    dir: String,
+    since: i64,
+) -> Result<Vec<String>> {
+    away(move || Ok(answers::written(&agent, &homes_of(&app, &agent, &account), &dir, since))).await
 }
 
 /// A new account: its agent opens the browser to sign in, and this answers when it is done. False when it was given up.

@@ -1,4 +1,4 @@
-import { ArchiveRestore, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FolderOpen, Gauge, GitBranch, Play, Plus, Server, Settings2, X } from "lucide-react";
+import { Activity, ArchiveRestore, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FolderOpen, Gauge, GitBranch, Hand, List, type LucideIcon, Play, Plus, Server, Settings2, X } from "lucide-react";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Project } from "../lib/contracts";
@@ -36,11 +36,14 @@ import { JobRows } from "./Jobs";
 import { PlanCard } from "./Usage";
 
 /** How many there are, in the colour their rows have. Another number comes in as a new one. */
-const howMany = <T extends string>(value: T, name: string, many: number) => ({
+const howMany = <T extends string>(value: T, name: string, Icon: LucideIcon, many = 0) => ({
   value,
   text: many ? `${name} ${many}` : name,
+  title: name,
   body: (
     <>
+      {/* In its place when the words do not fit. */}
+      <Icon size={14} aria-hidden="true" />
       <span className="name">{name}</span>
       {many > 0 && <b key={many} className={`how-many ${value}`}>{many}</b>}
     </>
@@ -111,9 +114,9 @@ export function Sidebar() {
             label={t("Qué agentes mostrar", "Which agents to show")}
             value={only}
             options={[
-              { value: "all", text: t("Todos", "All") },
-              howMany("waiting", t("Esperan", "Waiting"), waiting.length),
-              howMany("working", t("Trabajan", "Working"), working.length),
+              howMany("all", t("Todos", "All"), List),
+              howMany("waiting", t("Esperan", "Waiting"), Hand, waiting.length),
+              howMany("working", t("Trabajan", "Working"), Activity, working.length),
             ]}
             onChange={setOnly}
           />

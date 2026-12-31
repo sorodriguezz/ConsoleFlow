@@ -176,7 +176,20 @@ describe("agents at work", () => {
 
   it("the list can show only the ones that wait, or the ones that work", async () => {
     expect(await app.eval(() => [...document.querySelectorAll(".sidebar .how-many")].map((one) => one.textContent))).toEqual(["1", "1"]);
-    // However narrow, what is cut is the word and never the number.
+    // Words while they all fit, and icons when they do not: nothing is cut on the way.
+    for (const width of [300, 260, 232, 220, 210, 200, 190, 180, 170, 160]) {
+      await set(app, "sidebarWidth", width);
+      await sleep(250);
+      const seen = await app.eval(() => {
+        const box = document.querySelector<HTMLElement>(".sidebar > .segmented")!;
+        const shown = (what: string) => [...box.querySelectorAll<HTMLElement>(what)].filter((one) => one.getClientRects().length > 0);
+        return { inner: box.clientWidth, words: shown(".name").length, icons: shown("svg").length, cut: shown(".name").filter((one) => one.scrollWidth > one.clientWidth).length + shown("button").filter((one) => one.scrollWidth > one.clientWidth).length };
+      });
+      if (process.env.SHOTS) console.log(width, JSON.stringify(seen));
+      expect({ width, cut: seen.cut, kinds: [seen.words, seen.icons].sort() }).toEqual({ width, cut: 0, kinds: [0, 3] });
+      if (width === 300) expect(seen.words).toBe(3);
+      if (width === 160) expect(seen.icons).toBe(3);
+    }
     await set(app, "sidebarWidth", 160);
     await sleep(400);
     if (process.env.SHOTS) await app.snapshot(`${process.env.SHOTS}/estrecha.png`);

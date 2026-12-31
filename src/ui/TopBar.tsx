@@ -7,7 +7,7 @@ import { isUnread, needsAnswer, useBells, useNotices } from "../state/attention"
 import { type Tab, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
-import { closeTab, listsAll, moveTab, openTab, paneTitle, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
+import { closePane, closeTab, focusPane, listsAll, moveTab, openTab, paneTitle, renameTab, saveNow, useWorkspace, askText, workingSince } from "../state/workspace";
 import { agentUpdates } from "../state/versions";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
@@ -40,28 +40,41 @@ export function useDoing(ids: string[]): { state: "asks" | "failed" | "done" | "
   return { state: "idle", label: "" };
 }
 
-function TabButton({ tab, at }: { tab: Tab; at: number }) {
-  const active = useWorkspace((s) => s.active === tab.id);
-  const pane = useWorkspace((s) => s.panes[tab.focused]);
-  const view = useTerm(tab.focused);
-  const { state, label } = useDoing(panesOf(tab.root));
+/** One terminal. The ones of a divided tab go together, joined by a line, and are taken elsewhere together. */
+function TabButton({ tab, id, at }: { tab: Tab; id: string; at: number }) {
+  const active = useWorkspace((s) => s.active === tab.id && tab.focused === id);
+  const pane = useWorkspace((s) => s.panes[id]);
+  const view = useTerm(id);
+  const { state, label } = useDoing([id]);
   const marked = useUnread(state === "done");
   const agent = agentOf(pane);
-  const count = panesOf(tab.root).length;
+  const mates = panesOf(tab.root);
+  const divided = mates.length > 1;
   const drag = useRef<{ x: number; moved: boolean } | null>(null);
   const [shift, setShift] = useState(0);
-  const title = tab.title ?? (pane ? paneTitle(pane, view.title) : "");
-  const rename = async () => renameTab(tab.id, await askText({ title: t("Nombre de la pestaña", "Tab name"), label: t("Nombre", "Name"), value: tab.title ?? "", action: t("Guardar", "Save") }));
+  // The name of a divided one is of all of them: each says its own.
+  const title = (divided ? null : tab.title) ?? (pane ? paneTitle(pane, view.title) : "");
+  const close = () => void (divided ? closePane(id) : closeTab(tab.id));
+  const renamePane = async () => {
+    const said = await askText({ title: t("Nombre de la sesión", "Session name"), label: t("Nombre", "Name"), value: pane?.title ?? title, action: t("Guardar", "Save") });
+    if (said === null) return;
+    // It may have been closed meanwhile.
+    useWorkspace.setState((s) => (s.panes[id] ? { panes: { ...s.panes, [id]: { ...s.panes[id], title: said.trim() || null } } } : {}));
+    void saveNow();
+  };
+  const rename = async () => divided ? renamePane() : renameTab(tab.id, await askText({ title: t("Nombre de la pestaña", "Tab name"), label: t("Nombre", "Name"), value: tab.title ?? "", action: t("Guardar", "Save") }));
   return (
     <div
-      className={`tab ${active ? "active" : ""} ${state === "done" ? "unread" : ""} ${shift ? "dragging" : ""}`}
+      className={`tab ${active ? "active" : ""} ${state === "done" ? "unread" : ""} ${shift ? "dragging" : ""} ${divided ? "divided" : ""} ${divided && mates.at(-1) !== id ? "goes-on" : ""}`}
       data-tab={tab.id}
+      data-of={id}
+      title={divided && tab.title ? tab.title : undefined}
       {...marked}
       style={shift ? { transform: `translateX(${shift}px)` } : undefined}
       onPointerDown={(e) => {
-        if (e.button === 1) return void closeTab(tab.id);
+        if (e.button === 1) return close();
         if (e.button !== 0 || (e.target as HTMLElement).closest(".close")) return;
-        selectTab(tab.id);
+        focusPane(id);
         drag.current = { x: e.clientX, moved: false };
         e.currentTarget.setPointerCapture(e.pointerId);
       }}
@@ -78,7 +91,9 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
         setShift(0);
         if (!moved) return;
         const others = [...(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".tab") ?? [])].filter((one) => one.dataset.tab !== tab.id);
-        moveTab(tab.id, others.filter((one) => one.getBoundingClientRect().left + one.offsetWidth / 2 < e.clientX).length);
+        // Past the last one of a divided one, and not in the middle of it.
+        const before = new Map(others.map((one) => [one.dataset.tab, one.getBoundingClientRect().left + one.offsetWidth / 2 < e.clientX]));
+        moveTab(tab.id, [...before.values()].filter(Boolean).length);
       }}
       onPointerCancel={() => {
         drag.current = null;
@@ -92,34 +107,38 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
           { label: t("Mover a la izquierda", "Move left"), disabled: at === 0, run: () => moveTab(tab.id, at - 1) },
           { label: t("Mover a la derecha", "Move right"), run: () => moveTab(tab.id, at + 1) },
           "-",
-          { label: t("Cerrar pestaña", "Close tab"), run: () => void closeTab(tab.id) },
+          ...(divided ? [{ label: t("Cerrar panel", "Close pane"), run: close }] : []),
+          { label: divided ? t("Cerrar todas las de la división", "Close all in the split") : t("Cerrar pestaña", "Close tab"), run: () => void closeTab(tab.id) },
         ]);
       }}
     >
       {active && <Mark group="tabs" />}
+      {divided && <i className="tie" aria-hidden="true" />}
       {view.progress && <ProgressBar progress={view.progress} />}
       <button
         type="button"
         role="tab"
         aria-selected={active}
         tabIndex={active ? 0 : -1}
-        aria-label={[title, count > 1 && t(`${count} paneles`, `${count} panes`), label].filter(Boolean).join(", ")}
+        aria-label={[title, divided && t(`${mates.indexOf(id) + 1} de ${mates.length} paneles`, `${mates.indexOf(id) + 1} of ${mates.length} panes`), label].filter(Boolean).join(", ")}
         onKeyDown={(e) => {
           const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!by) return;
           e.preventDefault();
           if (e.altKey) moveTab(tab.id, Math.max(0, at + by));
-          else (e.currentTarget.closest(".tabs")?.querySelectorAll<HTMLElement>("[role=tab]")[at + by] as HTMLElement | undefined)?.focus();
+          else {
+            const all = [...(e.currentTarget.closest(".tabs")?.querySelectorAll<HTMLElement>("[role=tab]") ?? [])];
+            all[all.indexOf(e.currentTarget) + by]?.focus();
+          }
         }}
-        onClick={() => selectTab(tab.id)}
+        onClick={() => focusPane(id)}
       >
         <span className={`who ${agent ? "" : "shell"} ${state}`} title={label || undefined}>
           <PaneMark pane={pane} size={14} />
         </span>
         <span className="name">{title}</span>
-        {count > 1 && <span className="count">{count}</span>}
       </button>
-      <button type="button" className="close" aria-label={t(`Cerrar ${title}`, `Close ${title}`)} tabIndex={-1} onClick={() => void closeTab(tab.id)}>
+      <button type="button" className="close" aria-label={t(`Cerrar ${title}`, `Close ${title}`)} tabIndex={-1} onClick={close}>
         <X size={12} />
       </button>
     </div>
@@ -129,7 +148,7 @@ function TabButton({ tab, at }: { tab: Tab; at: number }) {
 export function TopBar() {
   const tabs = useWorkspace((s) => s.tabs);
   const row = useRef<HTMLDivElement>(null);
-  useGlide(row, ":scope > .tab, :scope > .icon", tabs.map((one) => one.id).join());
+  useGlide(row, ":scope > .tab, :scope > .icon", tabs.flatMap((one) => panesOf(one.root)).join());
   const notices = useNotices((s) => s.all);
   const showing = useWorkspace((s) => s.noticesOpen);
   const config = useSettings((s) => s.settings);
@@ -147,9 +166,7 @@ export function TopBar() {
       </IconButton>
       {!beside && (
         <div ref={row} className="tabs" role="tablist" aria-label={t("Pestañas", "Tabs")}>
-          {tabs.map((tab, at) => (
-            <TabButton key={tab.id} tab={tab} at={at} />
-          ))}
+          {tabs.flatMap((tab, at) => panesOf(tab.root).map((id) => <TabButton key={id} tab={tab} id={id} at={at} />))}
           <IconButton
             label={t("Nueva pestaña", "New tab")}
             shortcut={keyFor("tab.new")}

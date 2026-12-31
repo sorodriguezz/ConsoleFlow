@@ -9,6 +9,7 @@
 //   pegar               from now on, what is pasted arrives marked, as in the real one
 //   responde <file>     answers with what is in that file, on its screen and in its record
 //   cuenta <n>          repeats the message as the real one does, and answers with that many lines
+//   muere / fin         it is killed · it is left
 //   grita               prints something that looks like a question, and is not
 // For the pictures of the README, `FAKE_STORY` says what it answers to each message, and which of the above it then does.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -82,6 +83,8 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   const text = rest.join(" ");
   if (word === "1" || word === "2") return waiting[0]?.(word === "1" ? "allow" : "deny");
   if (word === "pegar") return process.stdout.write("\x1b[?2004hlisto\n");
+  if (word === "muere") return process.kill(process.pid, "SIGKILL");
+  if (word === "fin") return process.exit(0);
   if (word === "grita") return console.log("Approve? (y/n)");
   if (word === "repite") return void (await tell("Stop", {}));
   turn++;

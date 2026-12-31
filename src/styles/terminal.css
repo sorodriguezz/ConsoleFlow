@@ -33,8 +33,9 @@
 .branch small { flex: none; font-size: 12px; }
 .branch .changed { color: var(--warn); }
 .branch .problem { color: var(--bad); }
-.pane-tools { display: flex; opacity: 0; transition: opacity var(--quick); }
-.pane:hover .pane-tools, .pane-head:focus-within .pane-tools { opacity: 1; }
+.pane-tools { display: flex; align-items: center; flex: none; opacity: 0; transition: opacity var(--quick); }
+/* Also while the list of one of them is open: the pointer is over the list then. */
+.pane:hover .pane-tools, .pane-head:focus-within .pane-tools, .pane-tools:has([aria-expanded="true"]) { opacity: 1; }
 .pane-tools .icon { width: 26px; height: 26px; border-radius: var(--inner); }
 /* In sight all the time: one that covers the others looks like the only one. */
 .covered { display: flex; align-items: center; gap: 6px; flex: none; height: 26px; margin-left: 4px; padding: 0 10px; border-radius: var(--inner); background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 550; white-space: nowrap; }
@@ -44,13 +45,15 @@
 .pane.many:not(.focused):hover .pane-head { opacity: 1; }
 /* A pane squeezed by the person: what can be known elsewhere goes first. */
 @container pane (max-width: 560px) { .pane-head strong ~ .path :is(span, i) { display: none; } }
+@container pane (max-width: 680px) {
+  /* Over the rest while it is pointed at, instead of keeping their room. */
+  .pane-tools { position: absolute; top: 6px; right: 6px; max-width: calc(100% - 12px); background: var(--bg); pointer-events: none; }
+  .pane:hover .pane-tools, .pane-head:focus-within .pane-tools, .pane-tools:has([aria-expanded="true"]) { pointer-events: auto; }
+}
 @container pane (max-width: 420px) {
   .pane-head :is(.branch small, .path span, .path i, strong ~ .path) { display: none; }
   .pane-head strong { flex-shrink: 1; min-width: 40%; }
   .pane-head .branch { flex-shrink: 1; }
-  /* Over the rest while it is pointed at, instead of keeping their room. */
-  .pane-tools { position: absolute; top: 6px; right: 6px; background: var(--bg); pointer-events: none; }
-  .pane:hover .pane-tools, .pane-head:focus-within .pane-tools { pointer-events: auto; }
 }
 @container pane (max-width: 300px) { .pane-head :is(.branch, .state) { display: none; } }
 @container pane (max-width: 170px) { .pane-tools { display: none; } }

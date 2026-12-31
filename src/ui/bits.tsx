@@ -102,7 +102,8 @@ export function Field({ label, note, children }: { label: string; note?: ReactNo
   const id = useId();
   return (
     <div className="field">
-      <label htmlFor={id}>
+      {/* Its name takes to what is written. What opens or does something is pressed on itself. */}
+      <label htmlFor={id} onClick={(e) => e.currentTarget.control instanceof HTMLButtonElement && e.preventDefault()}>
         {label}
         {note && <small>{note}</small>}
       </label>

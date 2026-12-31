@@ -65,6 +65,15 @@ pub fn read(agent: &str, homes: &[PathBuf], dir: &str, conversation: Option<&str
     found
 }
 
+/// The ones of that folder where something was written since then, by whoever: a turn that is not over says it too.
+pub fn written(agent: &str, homes: &[PathBuf], dir: &str, since: i64) -> Vec<String> {
+    let mut ids: Vec<String> =
+        homes.iter().flat_map(|home| files(agent, home, dir, None, since)).map(|(id, _)| id).collect();
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
 fn last(mut all: Vec<Answer>) -> Vec<Answer> {
     all.retain(|one| !one.text.trim().is_empty());
     all.split_off(all.len().saturating_sub(MOST))
@@ -253,6 +262,8 @@ mod tests {
         put(of(TWO), &lines);
         assert_eq!(ask("/srv/tienda", None, since).len(), 2, "both could be");
         assert_eq!(names(ask("/srv/tienda", Some(TWO), since)), [TWO]);
+        assert_eq!(written("claude", &homes, "/srv/tienda", since).len(), 2);
+        assert_eq!(written("claude", &homes, "/srv/nada", since), [""; 0]);
         std::fs::remove_dir_all(home).unwrap();
     }
 

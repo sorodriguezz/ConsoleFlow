@@ -108,13 +108,16 @@ export async function updateApp() {
     const go = await readyToLeave(
       t("¿Actualizar y reiniciar ConsoleFlow?", "Update and restart ConsoleFlow?"),
       t("Detener y actualizar", "Stop and update"),
-      t("Tus pestañas y carpetas estarán al volver a abrir.", "Your tabs and folders will be there when it opens again."),
+      t("Tus pestañas y carpetas estarán al volver a abrir, y podrás continuar las conversaciones.", "Your tabs and folders will be there when it opens again, and the conversations can go on."),
     );
     if (!go) return;
     useVersions.setState({ installing: true, ready: null });
+    // As on quitting: the terminals that end now were closed by nobody, and what was saved stays as it was.
+    useWorkspace.setState({ ready: false });
     await ipc.updateInstall();
   } catch (error) {
     const problem = failed(error as Failure);
+    useWorkspace.setState({ ready: true });
     useVersions.setState({ problem, coming: null, installing: false });
     if (useWorkspace.getState().dialog?.type !== "settings") toast(problem);
   }

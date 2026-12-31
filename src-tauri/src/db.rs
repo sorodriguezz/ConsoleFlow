@@ -500,15 +500,18 @@ impl Db {
         Ok(rows.flatten().collect())
     }
 
+    /// What is open, and with which conversations. The rest may wait for its turn to reach the disk; this is what a power
+    /// cut must not take, so it is there when this returns.
     pub fn save_layout(&self, id: &str, name: &str, body: &Value) -> Result<()> {
-        self.conn()
-            .execute(
-                "INSERT INTO layouts (id, name, body) VALUES (?1,?2,?3)
-                 ON CONFLICT(id) DO UPDATE SET name = excluded.name, body = excluded.body",
-                params![id, name, body.to_string()],
-            )
-            .map(drop)
-            .map_err(text)
+        let conn = self.conn();
+        conn.execute_batch("PRAGMA fullfsync = ON; PRAGMA synchronous = FULL;").map_err(text)?;
+        let done = conn.execute(
+            "INSERT INTO layouts (id, name, body) VALUES (?1,?2,?3)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, body = excluded.body",
+            params![id, name, body.to_string()],
+        );
+        conn.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA fullfsync = OFF;").map_err(text)?;
+        done.map(drop).map_err(text)
     }
 
     /// What the terminals show, and since when. Of the ones that are not in `open` nothing is kept.

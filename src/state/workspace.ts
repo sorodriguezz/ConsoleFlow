@@ -5,6 +5,7 @@ import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName, platform, samePath, within } from "../lib/platform";
 import { isCompact } from "../lib/room";
+import { agentIn } from "../lib/usage";
 import { addressOf, OURS, readArgs, type Remote, sshArgs, wrongWith } from "../lib/remote";
 import type { Job } from "../lib/schedule";
 import type { WorkspaceFile } from "../lib/workspaceFile";
@@ -23,6 +24,8 @@ export interface Pane {
   title: string | null;
   /** The one its agent had, to go on with it another day: its name, or `LAST` for the ones that do not say it. */
   conversation?: string;
+  /** The agent somebody typed in its shell and did not leave, and its conversation when it is known. */
+  typed?: { agent: string; conversation?: string };
   /** The other computer it is connected to: its saved connection, if it has one, and its address. `cwd` and the project
    *  are then the ones it was opened from, where the next terminal opens. */
   remote?: { id: string | null; at: string; /** It takes files there or brings them, and ends. */ copy?: boolean; /** The terminal whose connection it goes through. */ via?: string; /** What runs there stays there, and in which session. */ persist?: boolean; session?: string };
@@ -353,6 +356,40 @@ const RESUME: Record<string, (pane: Pane) => string[]> = {
   gemini: () => ["--resume", "latest"],
 };
 export const canResume = (pane: Pane) => pane.agent !== null && pane.agent in RESUME && !!pane.conversation;
+/** What was typed there is what there is to go on with, until something else is. It is noted as it happens: a power cut does not
+ *  wait for anybody to save. */
+function setTyped(id: string, typed: Pane["typed"]) {
+  const was = get().panes[id]?.typed;
+  if (!get().panes[id] || (was?.agent === typed?.agent && was?.conversation === typed?.conversation)) return;
+  set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], typed } } }));
+  settle();
+}
+function typedNow(pane: Pane, command: string) {
+  const agent = agentIn(command);
+  if (pane.agent || pane.remote || pane.job) return;
+  if (!agent || !(agent in RESUME)) return setTyped(pane.id, undefined);
+  const before = pane.typed?.conversation;
+  const said = command.match(/\s(?:--resume|--conversation|-r|resume)[ =]([\da-f]{8}-[\da-f-]{27})(?=\s|$)/)?.[1];
+  setTyped(pane.id, { agent, conversation: said ?? (before && command.split(/[\s=]/).includes(before) ? before : undefined) });
+}
+/** Left by whoever was there, there is nothing to go on with. Cut short by a signal, or by a failure of its own, there is. */
+export const wasCut = (exit: number | null, known: boolean) => exit !== null && exit !== 0 && exit !== 130 && (exit > 128 || known);
+/** Its name, found in the record of its agent. The hooks of Claude Code already say the ones that the app starts. */
+export function noteTalk(id: string, conversation: string) {
+  const pane = get().panes[id];
+  if (pane?.typed) setTyped(id, { ...pane.typed, conversation });
+  else if (pane?.agent === "codex" || pane?.agent === "agy") noteConversation(id, conversation);
+}
+/** What goes on with it, to be typed in its shell. When which one it was is not known, those that can ask do. */
+export function goingOn(pane: Pane): string | null {
+  const { agent, conversation } = pane.typed ?? {};
+  if (!agent || !(agent in RESUME) || pane.agent) return null;
+  const known = typeof conversation === "string" && /^\w[\w.-]*$/.test(conversation) ? conversation : null;
+  if (!known && agent === "claude") return "claude --resume";
+  if (!known && agent === "codex") return "codex resume";
+  return [agent, ...RESUME[agent]({ ...pane, agent, conversation: known ?? LAST })].join(" ");
+}
+export const forgetTyped = (id: string) => setTyped(id, undefined);
 export function noteConversation(id: string, conversation: string | undefined) {
   if (!get().panes[id] || get().panes[id].conversation === conversation) return;
   set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], conversation } } }));
@@ -383,6 +420,8 @@ function connecting(pane: Pane): string[] {
 export function launch(pane: Pane, fresh = true, resume = false) {
   const term = termOf(pane.id);
   wire(pane.id);
+  // What the one before was doing ended with it, also when it had no time to say so.
+  if (pane.agent && get().statuses[pane.id]) set((s) => ({ statuses: Object.fromEntries(Object.entries(s.statuses).filter(([id]) => id !== pane.id)) }));
   const again = resume && canResume(pane);
   const task = again ? RESUME[pane.agent as string](pane) : pane.agent && pane.task ? (TASK[pane.agent]?.(pane.task) ?? []) : [];
   // Claude Code will say its name with the first message; the others have one from now on.
@@ -424,6 +463,8 @@ export const listeners = {
   held: (_pane: Pane, _event: PointerEvent, _what: Held) => {},
   peek: (_file: Attachment | null, _x?: number, _y?: number) => {},
   view: (_file: Attachment) => {},
+  /** Those are about to end: the conversations that are not known yet have to be asked for now. */
+  naming: async (_ids: string[]): Promise<void> => {},
   /** What a connection says of the session it is in. */
   session: (_pane: Pane, _says: SessionSays) => {},
   /** The session of that connection has to end, with what runs in it: false when it could not. */
@@ -450,10 +491,12 @@ function wire(id: string) {
     command: when((one, block: Block) => {
       // `cd project && claude`: it is there, and it will not be back at its prompt to say so for a long time.
       if (!one.remote) setTimeout(() => void findFolders([id]), 1200);
+      typedNow(one, block.command);
       listeners.command(one, block);
     }),
     finished: when((one, block: Block) => {
       void refreshGit(one.id);
+      if (agentIn(block.command) && !wasCut(block.exit, !!one.typed?.conversation)) forgetTyped(id);
       listeners.finished(one, block);
     }),
     notification: when((one, text: string) => listeners.notification(one, text)),
@@ -620,6 +663,9 @@ export async function closePane(id: string, ended = false) {
       if (!yes) return;
     }
     if (!(await listeners.closing([id]))) return;
+    await listeners.naming([id]);
+    // On its way out it may have closed by itself.
+    if (!get().panes[id]) return;
   }
   const rest = remove(tab.root, id);
   if (!rest) return finishTab(tab);
@@ -703,6 +749,8 @@ export async function closeTab(id: string) {
     if (!yes) return;
   }
   if (!(await listeners.closing(panesOf(tab.root)))) return;
+  await listeners.naming(panesOf(tab.root));
+  if (!get().tabs.some((one) => one.id === tab.id)) return;
   const stay = panesOf(tab.root).filter(isKept).map((one) => get().panes[one].title ?? get().panes[one].profile.name);
   finishTab(tab);
   if (stay.length > 0) toast(t(`Sigue en su servidor: ${stay.join(", ")}.`, `Still on its server: ${stay.join(", ")}.`));
@@ -779,11 +827,14 @@ export function tabsInOrder(): Tab[] {
   };
   return tabs.map((tab) => ({ tab, at: place(tab) })).sort((a, b) => a.at.far - b.at.far || a.at.name.localeCompare(b.at.name)).map(({ tab }) => tab);
 }
+/** The tabs are seen above: the sidebar does not say the names. */
+export const tabsAbove = () => !get().focusMode && !listsAll(settings());
+/** Where the keys of the tabs go, one after another. Above, each terminal of a divided one has its own. */
+export const stopsInOrder = (): string[] => tabsInOrder().flatMap((tab) => (tabsAbove() ? panesOf(tab.root) : [tab.focused]));
 export function stepTab(by: 1 | -1) {
-  const { active } = get();
-  const tabs = tabsInOrder();
-  const at = tabs.findIndex((tab) => tab.id === active);
-  if (tabs.length > 1) selectTab(tabs[(at + by + tabs.length) % tabs.length].id);
+  const stops = stopsInOrder();
+  const at = stops.indexOf(activeTab()?.focused ?? "");
+  if (stops.length > 1) focusPane(stops[(at + by + stops.length) % stops.length]);
 }
 export function stepPane(by: 1 | -1) {
   const tab = activeTab();
@@ -991,7 +1042,7 @@ export async function saveLayoutAs() {
   const id = crypto.randomUUID();
   const now = snapshot();
   // A layout is where things go; what was being talked about is of today.
-  const body = { ...now, panes: now.panes.map(({ conversation: _was, ...pane }) => pane) };
+  const body = { ...now, panes: now.panes.map(({ conversation: _was, typed: _typed, ...pane }) => pane) };
   await ipc.layoutSave(id, name.trim(), body);
   set((s) => ({ layouts: [...s.layouts, [id, name.trim(), body]] }));
 }
@@ -1010,11 +1061,13 @@ export async function startWorkspace(layouts: [string, string, unknown][], past?
 export async function readyToLeave(title: string, action: string, after = ""): Promise<boolean> {
   if (!(await listeners.leaving())) return false;
   const running = [...new Set(await atWork(Object.keys(get().panes)))].join(", ");
+  // The computer may be going off, and nobody be there to answer.
+  const named = listeners.naming(Object.keys(get().panes)).then(saveNow).catch(() => {});
   if (running) {
     const body = [t(`Se detendrá: ${running}.`, `This will stop: ${running}.`), after].filter(Boolean).join(" ");
     if (!(await confirm({ title, body, action, danger: true }))) return false;
   }
-  await findFolders();
+  await Promise.all([findFolders(), named]);
   await Promise.all([saveNow(), flushSettings(), listeners.keeping()]).catch(() => {});
   return true;
 }

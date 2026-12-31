@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { type App, closeAll, launch, newProfile } from "./driver";
 import { eventually, front, newTab, perform, run, set, sleep, split } from "./page";
@@ -19,9 +20,10 @@ const colorOf = (text: string) => app.eval((text) => {
 }, text);
 let app: App;
 /** The way out of whoever uses it: "Quit". It saves before leaving. */
-const leave = async () => {
+const leave = async (stopping = false) => {
   const { pid } = app;
   await perform(app, "app.quit").catch(() => {});
+  if (stopping) await app.click("Salir y detener").catch(() => {});
   await eventually("it left", async () => { try { process.kill(pid!, 0); return false; } catch { return true; } });
   await app.quit();
 };
@@ -108,4 +110,44 @@ it("keeps no key, nor what asked not to be remembered, and nothing at all when i
   await app.shows(/%/);
   await sleep(500);
   expect(await app.screen()).not.toMatch(/a-la-vista|Resta?ur|Restored/);
+});
+
+it("an agent typed in a shell can be gone on with, and does not start by itself", async () => {
+  const claude = join(work, "bin/claude");
+  mkdirSync(join(work, "bin"), { recursive: true });
+  copyFileSync(fileURLToPath(new URL("../services/claude.mjs", import.meta.url)), claude);
+  writeFileSync(join(work, "respuesta"), "Hecho: el puerto es el 5432 y no hay que tocar nada más.");
+  await leave();
+  const env = { CLAUDE_CONFIG_DIR: join(work, "claude"), FAKE_OWN: "1" };
+  app = await launch(profile, env);
+  const id = await newTab(app);
+  await app.shows(/%/, id);
+  await run(app, `export PATH='${join(work, "bin")}':$PATH`, id);
+  await app.type("claude\r", id);
+  await app.shows("claude de prueba", id);
+  await app.type(`responde ${join(work, "respuesta")}\r`, id);
+  await app.shows("5432", id);
+  const typed = () => app.eval((id) => window.__cf.workspace.getState().panes[id].typed ?? null, id);
+  await app.until("its answer is known", (id) => document.querySelector(`[data-pane="${id}"] .answer-button`) !== null, id, 15_000);
+  await sleep(3500);
+  await leave(true);
+  app = await launch(profile, env);
+  await app.until("it is offered", (id) => document.querySelector(`[data-pane="${id}"] .left-here`)?.textContent?.includes("Claude Code"), id, 15_000);
+  expect(await typed()).toEqual({ agent: "claude", conversation: expect.stringMatching(/^s\d+$/) });
+  const { conversation } = (await typed())!;
+  await run(app, `export PATH='${join(work, "bin")}':$PATH`, id);
+  // Something else was run: it is no longer offered.
+  await app.until("it is gone", (id) => !document.querySelector(`[data-pane="${id}"] .left-here`), id);
+  await app.eval(({ id, conversation }) => window.__cf.workspace.setState((s: any) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], typed: { agent: "claude", conversation } } } })), { id, conversation });
+  await app.click("Continuar la conversación", { within: `[data-pane="${id}"] .left-here` });
+  await eventually("it goes on", async () => (await app.screen(id)).replace(/\n/g, "").includes(`claude --resume ${conversation}`));
+  await app.until("and is not offered twice", (id) => !document.querySelector(`[data-pane="${id}"] .left-here`), id);
+  await app.shows(`retoma ${conversation}`, id);
+  // Closed with it inside, it is offered on opening it again.
+  await perform(app, "pane.close");
+  await app.click("Cerrar y detener");
+  await eventually("it is closed", async () => app.eval((id) => !window.__cf.workspace.getState().panes[id], id));
+  await perform(app, "layout.restore");
+  await app.until("it is offered again", (id) => document.querySelector(`[data-pane="${id}"] .left-here`) !== null, id, 15_000);
+  expect((await typed())?.agent).toBe("claude");
 });

@@ -121,6 +121,9 @@ cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta
   la barra se oculta o queda en iconos, que no dicen nombres. Lo que se hacía en ellas se hace en la fila: cerrar (también con el botón
   central), cambiar el nombre y arrastrar para ordenar. `⌃Tab` y `⌘1`…`⌘9` siguen el orden que se ve. Tampoco queda
   arriba el botón de una nueva: cada proyecto tiene el suyo, y está `⌘T`.
+- **Arriba, una pestaña por terminal.** Las de una división tienen cada una la suya, con su nombre y su estado, unidas por una línea
+  debajo. Antes eran una sola con un número, y no se sabía qué había en las otras. Se arrastran juntas. Sin la lista al lado, el
+  destello al terminar es de toda la ventana aunque se haya elegido el del panel: el de uno que no está a la vista no se vería.
 - **Un proyecto se pliega** al pulsar su nombre, y así sigue otro día. Plegado dice cuántas sesiones tiene y qué pasa dentro: si algo
   espera, trabaja o quedó sin leer. Abrir algo en él desde su fila lo despliega.
 - Las terminales de una misma pestaña dividida van unidas por una línea a su izquierda.
@@ -134,7 +137,7 @@ cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta
   barra que se vacía. Solo tiene color cuando falta poco (amarillo desde el 25 %, rojo desde el 10 %), y agotado dice cuánto falta para que
   se renueve. Al pasar por encima salen todos. Antes eran anillos: brillaban igual con todo que con nada y quitaban su sitio a «Ajustes».
   Hay seis diseños para elegir (Ajustes › Consumo, `Limits.tsx`), todos con las mismas reglas de color; con la barra en iconos, solo barra o anillo.
-- Dividir, maximizar y cerrar aparecen al pasar por la cabecera de cada terminal, y en la paleta y los atajos.
+- Leer, adjuntar, la cuenta, dividir, maximizar y cerrar aparecen al pasar por cada terminal, y en la paleta y los atajos.
 - Un panel maximizado tapa a los demás y parecería el único: «Ver los 2 paneles» queda siempre a la vista en su cabecera.
 - «Copiar al seleccionar» lo dice cada vez, porque nada más en la pantalla cambia. Buscar en la terminal también selecciona,
   y eso no se copia.
@@ -239,6 +242,13 @@ desde el último Intro, que se enviaba otra vez. Ahora la letra se lee del propi
 
 - **Continuar.** Claude Code dice en sus hooks cómo se llama su conversación, y con ese nombre se retoma. Los demás no lo
   dicen: se les pide la última, y a Codex, si hay dos en la misma carpeta, que pregunte cuál. Nunca se retoma sin pulsar.
+  Uno escrito a mano en un shell también se recuerda: al volver, su terminal ofrece continuar y escribe la orden en el prompt.
+  Si no se sabía cuál era su conversación, Claude Code y Codex la preguntan. Al ejecutar otra cosa allí, deja de ofrecerse.
+  Con varias, un aviso las continúa todas a la vez.
+- **Sin despedida.** Un corte de luz no avisa: el agente se anota al empezar y su conversación en cuanto aparece en su registro, al
+  comienzo del primer turno. Si dos podrían ser la misma, no se adivina. Lo abierto se escribe en el disco de inmediato
+  (`save_layout`); el resto de la base puede esperar. Un agente que murió por una señal o un fallo se sigue ofreciendo; uno del
+  que se salió, no.
 - **Revisar.** El cambio se compara con el punto donde la rama se separó, no con la punta de la otra: así solo sale lo suyo.
   Los comentarios viven mientras la aplicación está abierta y llegan al agente como texto escrito, sin enviar.
 - **Integrar.** Es un `git merge` en la carpeta principal. Se exige que la copia no tenga nada sin confirmar, y si hay

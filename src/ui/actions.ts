@@ -10,7 +10,7 @@ import { toggleTogether } from "../state/together";
 import { toggleVoice, voiceKey } from "../state/voice";
 import {
   activePane, activeTab, closePane, closeWindow, equalizePanes, folderInFront, type InspectorTab, openDialog, openTab, requestQuit, restartPane, reopen, rootInFront, saveLayoutAs,
-  selectTab, splitPane, stepPane, stepTab, tabsInOrder, toast, toggleMaximize, useWorkspace, listeners,
+  splitPane, stepPane, stepTab, stopsInOrder, focusPane, toast, toggleMaximize, useWorkspace, listeners,
   activeProject,
 } from "../state/workspace";
 import { terms } from "../term/term";
@@ -308,9 +308,9 @@ function tabOf(event: KeyboardEvent): (() => void) | undefined {
   const digit = /^Digit([1-9])$/.exec(event.code)?.[1];
   // A key somebody gave to an action is that action's.
   if (!digit || actionOf(event) || event.type !== "keydown" || event.ctrlKey || event.shiftKey || (isMac() ? !event.metaKey || event.altKey : !event.altKey || event.metaKey)) return;
-  const tabs = tabsInOrder();
-  const tab = digit === "9" ? tabs.at(-1) : tabs[Number(digit) - 1];
-  return tab && (() => selectTab(tab.id));
+  const stops = stopsInOrder();
+  const stop = digit === "9" ? stops.at(-1) : stops[Number(digit) - 1];
+  return stop ? () => focusPane(stop) : undefined;
 }
 export function installKeys() {
   listeners.key = (event) => {

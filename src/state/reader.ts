@@ -6,7 +6,7 @@ import { terms } from "../term/term";
 import { agentOf } from "./plans";
 import { settings } from "./settings";
 import { accountOf } from "./whose";
-import { LAST, listeners, toast, useWorkspace, workingSince } from "./workspace";
+import { LAST, listeners, noteTalk, toast, useWorkspace, workingSince } from "./workspace";
 
 /** The answers of an agent, to be read as a page. They come from its own record, whole and as it wrote them; nothing is
  *  sent to it, and its terminal goes on under the page. */
@@ -85,23 +85,37 @@ async function look(id: string, since: number | null): Promise<boolean> {
     const pane = useWorkspace.getState().panes[id];
     const agent = pane && agentOf(pane);
     if (asked.get(id) !== turn || !agent || !READABLE.includes(agent) || pane.remote) return false;
-    const named = useWorkspace.getState().statuses[id]?.conversation || (pane.agent && pane.conversation !== LAST && pane.conversation) || null;
+    const told = useWorkspace.getState().statuses[id]?.conversation;
+    const noted = (pane.agent ? pane.conversation !== LAST && pane.conversation : pane.typed?.conversation) || null;
     const view = terms.get(id)?.snapshot();
-    // Without its name it can be any of that folder since it was started: then it has to be on its screen.
-    const from = since ?? (named ? 0 : Math.round(view?.busy?.startedAt ?? performance.timeOrigin));
-    const found = await ipc.agentAnswers(agent, accountOf(pane, agent), view?.busy?.cwd || view?.cwd || pane.cwd, named, from).catch(() => []);
+    const ask = (name: string | null) => ipc.agentAnswers(agent, accountOf(pane, agent), view?.busy?.cwd || view?.cwd || pane.cwd, name, since ?? (name ? 0 : Math.round(view?.busy?.startedAt ?? performance.timeOrigin))).catch(() => []);
+    // Without its name it can be any of that folder since it was started: then it has to be on its screen. One that nobody
+    // tells may have changed since it was noted, with a new conversation: what is on the screen goes first.
+    let mine = told ? await ask(told) : (await ask(null)).filter((one) => !taken(id, one.conversation) && isIn(screenOf(id), one.all.at(-1)?.text ?? ""));
+    if (!told && noted && mine.length !== 1) mine = await ask(noted);
+    // Gone on with from its own list, its last answer is of before it was started: it is on the screen, and its record was
+    // written to on opening it.
+    if (!told && since === null && mine.length !== 1) {
+      const some = await ipc.agentConversations(agent, accountOf(pane, agent), view?.busy?.cwd || view?.cwd || pane.cwd, Math.round(view?.busy?.startedAt ?? performance.timeOrigin)).catch(() => []);
+      const all = await Promise.all(some.filter((one) => !taken(id, one)).slice(0, 8).map(ask));
+      mine = all.flat().filter((one) => isIn(screenOf(id), one.all.at(-1)?.text ?? ""));
+    }
     if (asked.get(id) !== turn) return false;
-    const mine = named ? found : found.filter((one) => !taken(id, one.conversation) && isIn(screenOf(id), one.all.at(-1)?.text ?? ""));
     if (mine.length !== 1) continue;
     const [{ conversation, all }] = mine;
     const was = useReader.getState().shown[id];
     if (since !== null && was?.conversation === conversation && was.all.at(-1)?.id === all.at(-1)?.id) continue;
     const worth = isWorth(all[all.length - 1].text);
     useReader.setState((s) => ({ shown: { ...s.shown, [id]: { conversation, all, at: all.length - 1, open: since !== null && worth && settings().reader === "auto", worth } } }));
+    // It is what brings it back another day.
+    noteTalk(id, conversation);
     return true;
   }
   return false;
 }
+
+/** Its last answer, for whoever needs to know which conversation is there. */
+export const lookFor = (id: string) => look(id, null);
 
 export function startReader() {
   const turns = new Map<string, number>();
