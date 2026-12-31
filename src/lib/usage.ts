@@ -78,6 +78,16 @@ export function modelName(id: string): string {
 export const byUse = (plan: Plan, now = Date.now()): PlanLimit[] =>
   plan.limits.map((limit) => (limit.resetsAt !== null && limit.resetsAt <= now ? { ...limit, used: 0, resetsAt: null } : limit)).sort((a, b) => b.used - a.used);
 export const tightest = (plan: Plan, now = Date.now()): PlanLimit | null => byUse(plan, now)[0] ?? null;
+/** One reading per main window, preferring account-wide limits when the provider supplies them. */
+export function mainWindows(plan: Plan, now = Date.now()): PlanLimit[] {
+  const all = byUse(plan, now);
+  const windows = (["session", "weekly"] as const).flatMap((kind) => {
+    const limit = all.find((one) => one.kind === kind && one.scope === null) ?? all.find((one) => one.kind === kind);
+    return limit ? [limit] : [];
+  });
+  return windows.length ? windows : all.slice(0, 1);
+}
+
 /** How much is left of a limit: what its colour goes by, whatever is shown. */
 export const leftOf = (used: number) => Math.min(100, Math.max(0, 100 - used));
 /** What is shown everywhere, as it was chosen: what is left, or what is already used. */

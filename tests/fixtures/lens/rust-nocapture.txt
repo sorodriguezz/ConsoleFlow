@@ -1,0 +1,28 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests src/lib.rs (target/debug/deps/rs-29593577cffe82f4)
+
+running 4 tests
+test tests::adds ... ok
+test tests::breaks ... hello
+
+thread 'tests::breaks' (956927) panicked at src/lib.rs:3:42:
+assertion `left == right` failed
+  left: 1
+ right: 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test tests::ignored ... ignored
+test tests::no_panic - should panic ... FAILED
+
+failures:
+
+---- tests::no_panic stdout ----
+note: test did not panic as expected at src/lib.rs:5:28
+
+failures:
+    tests::breaks
+    tests::no_panic
+
+test result: FAILED. 1 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

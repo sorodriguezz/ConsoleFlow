@@ -26,6 +26,12 @@ import { RemoteForm, Remotes } from "./Remotes";
 import { Sessions } from "./Sessions";
 import { Talks } from "./Talks";
 import { Closed } from "./Closed";
+import { WatchPanel } from "./Flow";
+import { Lens } from "./Lens";
+import { Replay } from "./Replay";
+import { Timeline } from "./Timeline";
+import { WorkspaceIn, WorkspaceOut } from "./Workspaces";
+import { Handoff } from "./Handoff";
 import { JobForm, Jobs } from "./Jobs";
 import { SecretForm, Secrets } from "./Secrets";
 import { FillPrompt, PromptForm, Prompts, promptsOf } from "./Prompts";
@@ -60,6 +66,20 @@ function Shown({ dialog }: { dialog: Dialog }) {
       return <History />;
     case "view":
       return <Viewing file={dialog.file} line={dialog.line} />;
+    case "lens":
+      return <Lens key={dialog.block} {...dialog} />;
+    case "handoff":
+      return <Handoff pane={dialog.pane} source={dialog.source} />;
+    case "watch":
+      return <WatchPanel key={dialog.pane} pane={dialog.pane} selection={dialog.selection} />;
+    case "recipes":
+      return <Replay project={dialog.project} first={dialog.id} draft={dialog.draft} />;
+    case "workspaceOut":
+      return <WorkspaceOut id={dialog.project} />;
+    case "workspaceIn":
+      return <WorkspaceIn id={dialog.project} file={dialog.file} />;
+    case "timeline":
+      return <Timeline key={dialog.project} id={dialog.project} />;
     case "agent":
       return <LaunchAgent root={dialog.root} first={dialog.task} />;
     case "usage":

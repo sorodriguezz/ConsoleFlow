@@ -1,0 +1,67 @@
+✔ adds (0.384541ms)
+✖ breaks (0.400708ms)
+▶ group
+  ✔ nested ok (0.083584ms)
+  ✖ nested breaks (0.175125ms)
+✖ group (0.959167ms)
+﹣ skipped one (0.049125ms) # SKIP
+⚠ todo one (0.040791ms) # TODO
+ℹ tests 6
+ℹ suites 1
+ℹ pass 2
+ℹ fail 2
+ℹ cancelled 0
+ℹ skipped 1
+ℹ todo 1
+ℹ duration_ms 405.076791
+
+✖ failing tests:
+
+test at a.test.mjs:3:1
+✖ breaks (0.400708ms)
+  AssertionError [ERR_ASSERTION]: 1 == 2
+      at TestContext.<anonymous> (file:///work/node/a.test.mjs:3:29)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 2,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at a.test.mjs:4:54
+✖ nested breaks (0.175125ms)
+  AssertionError [ERR_ASSERTION]: 'a' == 'b'
+      at TestContext.<anonymous> (file:///work/node/a.test.mjs:4:87)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Promise.all (index 0)
+      at async Suite.run (node:internal/test_runner/test:1905:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'a',
+    expected: 'b',
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at a.test.mjs:6:1
+⚠ todo one (0.040791ms) # TODO
+  Error: todo fails
+      at TestContext.<anonymous> (file:///work/node/a.test.mjs:6:48)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)

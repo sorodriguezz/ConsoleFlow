@@ -24,7 +24,7 @@ const look = async (name: string) => { if (process.env.SHOTS) (await sleep(500),
 
 beforeAll(async () => {
   writeFileSync(join(work, "ssh"), `#!/bin/sh\necho "$*" >> "${work}/asked"\nwhile [ "$1" != -- ]; do shift; done\n[ "$2" = cerrado ] && exit 255\nshift 2\nexec sh -c "$*"\n`);
-  writeFileSync(join(work, "agente"), `#!/bin/sh\n[ "$1" = --version ] && echo 1.0.0 && exit\n[ -t 0 ] || exit 1\necho "$*" >> "${work}/tareas"\nfor n in 1 2 3 4 5 6; do echo "Working ($n s, esc to interrupt)"; sleep .3; done; clear\nwhile read -r line; do echo "dijo $line"; done\n`);
+  writeFileSync(join(work, "agente"), `#!/bin/sh\n[ "$1" = --version ] && echo 1.0.0 && exit\n[ -t 0 ] || exit 1\necho "$*" >> "${work}/tareas"\nfor n in 1 2 3 4 5 6; do echo "Working ($n s, esc to interrupt)"; sleep .3; done; clear\nwhile read -r line; do [ "$line" = fin ] && exit 0; echo "dijo $line"; done\n`);
   for (const name of ["ssh", "agente"]) chmodSync(join(work, name), 0o755);
   writeFileSync(join(work, "config"), "");
   app = await launch(profile, env);
@@ -122,18 +122,24 @@ it("on a server, with and without tmux, and never waiting for a password", async
   for (const line of lines("asked").filter((one) => !one.startsWith("-G"))) expect(line).toContain("-o BatchMode=yes");
 });
 
-it("an agent gets its task, and is done when it is still; a conversation somebody opened stays theirs", async () => {
+it("an agent stays running when quiet and ends when its process exits", async () => {
   await set(app, "agentPaths", { claude: "/nada", codex: join(work, "agente"), agy: "/nada" });
   await app.until("the agent", () => window.__cf.settings.getState().settings.agentsHere.join() === "codex", undefined, 15_000);
   await set(app, "jobs", [job("repaso", { kind: "agent", agent: "codex", task: "Repasa los cambios", account: "" })]);
   await now("repaso");
   await eventually("it starts", async () => lines("tareas").some((one) => one.endsWith("-- Repasa los cambios")));
-  expect((await ended("repaso")).how).toBe("ok");
   const first = await paneOf("repaso");
+  await eventually("it becomes quiet", async () => app.eval((id) => window.__cf.workspace.getState().observed[id] === null, first));
+  await sleep(4500);
+  expect((await runs("repaso"))[0].how).toBe("running");
   await app.click(/^repaso/, { within: 'section[aria-label="Programados"]' });
+  await app.type("fin\r", first);
+  expect((await ended("repaso")).how).toBe("ok");
   await now("repaso");
-  await eventually("another one", async () => (await paneOf("repaso")) !== first);
+  const second = await eventually("another one", async () => { const id = await paneOf("repaso"); return id !== first && id; });
   expect((await panes(app)).find((one) => one.id === first)).toMatchObject({ agent: "codex" });
+  await app.shows("esc to interrupt", second);
+  await app.type("fin\r", second);
   await ended("repaso", 2);
 });
 

@@ -1,9 +1,9 @@
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { Bookmark, ChevronRight, Columns2, Copy, GitBranch, ListTree, Maximize2, Minimize2, Paperclip, RotateCcw, Rows2, TextCursorInput, Upload, X } from "lucide-react";
+import { Bookmark, ChevronRight, Columns2, Copy, GitBranch, ListTree, Maximize2, Minimize2, Paperclip, RotateCcw, Rows2, Table2, TextCursorInput, Upload, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { leaving, usePaneMotion } from "../lib/motion";
 import { t } from "../lib/i18n";
-import { ipc } from "../lib/ipc";
+import { errorText, ipc } from "../lib/ipc";
 import { clock, count, duration } from "../lib/format";
 import { isMac, isWindows, shortPath } from "../lib/platform";
 import { needsAnswer, useBells, useNotices } from "../state/attention";
@@ -13,11 +13,14 @@ import { AccountChip } from "./Accounts";
 import { useDragged } from "./drag";
 import { settings, useSettings } from "../state/settings";
 import { together, toggleTogether, useTogether } from "../state/together";
-import { canResume, activeTab, closePane, copied, focusPane, launch, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toggleMaximize, useWorkspace } from "../state/workspace";
+import { canResume, activeTab, closePane, copied, focusPane, launch, openDialog, openTab, type Pane, paneTitle, resizeSplit, restartPane, splitPane, toast, toggleMaximize, useWorkspace } from "../state/workspace";
 import { type Block, termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { Button, Divider, IconButton, ProgressBar } from "./bits";
 import { attachPaths, canTell, openFile, showInFolder, tellAgent } from "./files";
+import { Pins } from "./Flow";
+import { seeOutput } from "./Lens";
+import { captureBlock, captureSelection } from "./Handoff";
 import { Given } from "./Given";
 import { editCommand } from "./Commands";
 import { editPrompt } from "./Prompts";
@@ -25,11 +28,10 @@ import { AskedHere } from "./Secrets";
 import { isPossible } from "../state/installed";
 import { Above, Filter, Hops, Together } from "./Reading";
 import { profileEntries, remoteEntries } from "./entries";
+import { Answer, ReaderButton } from "./Answer";
 import { DropZone, Flash } from "./Looks";
 import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu, paste } from "./Menu";
-import { ReaderChip, ReaderOver } from "../reader/Shell";
-import { pick } from "../reader/state";
 import { useTerm } from "./TopBar";
 import { Select } from "./Select";
 
@@ -77,6 +79,7 @@ function Tree({ node, many }: { node: Node; many: boolean }) {
 }
 
 const STATES = {
+  completed: () => t("terminó", "finished"),
   ready: () => t("listo", "ready"),
   working: () => t("trabajando", "working"),
   waiting: () => t("te espera", "waiting for you"),
@@ -143,7 +146,8 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         )}
         {!pane.agent && !pane.remote && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
         <span className="spacer" />
-        <ReaderChip pane={pane} />
+        <ReaderButton pane={pane} />
+        <AttachButton pane={pane} />
         <AccountChip pane={pane} />
         {shared && <Together onStop={toggleTogether} />}
         <span className="pane-tools">
@@ -185,7 +189,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         {blocks && view.blocks.length > 0 && !view.alternate && !folded && <BlockIndex id={id} />}
         {!folded && !filtering && <Above id={id} />}
         {!folded && !filtering && <Hops id={id} />}
-        {!folded && !filtering && !finding && <ReaderOver id={id} />}
+        <Answer id={id} />
         {folded && <Folded id={id} />}
         {filtering && <Filter key={filtering.block ?? ""} id={id} block={filtering.block} />}
         {finding && <Find id={id} />}
@@ -198,6 +202,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         <Drop id={id} />
       </div>
       <Flash where={id} />
+      <Pins pane={id} />
       <Given id={id} />
       <AskedHere id={id} />
       {(view.phase === "exited" || view.phase === "failed" || view.phase === "restored") && (
@@ -238,10 +243,27 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
 
 const SAID: Record<string, () => string> = { "⌘": () => "Cmd", "⇧": () => t("Mayús", "Shift"), "⌥": () => t("Opción", "Option"), "⌃": () => "Ctrl" };
 
-/** Its program rang. */
+/** Whatever goes with a message: chosen here, or let go over the terminal. */
+function AttachButton({ pane }: { pane: Pane }) {
+  const view = useTerm(pane.id);
+  if (pane.remote || view.phase !== "running" || agentOf(pane) === null) return null;
+  const add = (some: Promise<string[]>) => void some.then((paths) => { if (paths.length) void attachPaths(pane, paths); }, (error) => toast(errorText(error)));
+  return (
+    <IconButton label={t("Adjuntar al mensaje", "Attach to the message")} shortcut={keyFor("file.attach")} aria-haspopup="menu" onClick={(e) => void menuBelow(e.currentTarget, [
+      { label: t("Imágenes…", "Pictures…"), run: () => add(ipc.pickFiles(true)) },
+      { label: t("Archivos…", "Files…"), run: () => add(ipc.pickFiles()) },
+      { label: t("Carpeta…", "Folder…"), run: () => add(ipc.pickFolder().then((path) => (path ? [path] : []))) },
+    ])}>
+      <Paperclip size={14} />
+    </IconButton>
+  );
+}
+
+/** Its program rang. What rang before it was in sight does not light up again each time somebody comes to it. */
 function Rang({ id }: { id: string }) {
   const times = useBells((s) => s[id]?.times ?? 0);
-  return times > 0 ? <div key={times} className="rang" aria-hidden="true" /> : null;
+  const [before] = useState(times);
+  return times > before ? <div key={times} className="rang" aria-hidden="true" /> : null;
 }
 
 /** The one way to find all the others, said low and with the keys by their name. It goes with the first command. */
@@ -328,7 +350,6 @@ function terminalEntries(id: string): Entry[] {
     ...(chosen && termOf(id).canWipe ? [{ label: t("Borrar lo seleccionado", "Delete the selection"), key: isMac() ? "⌫" : t("Retroceso", "Backspace"), run: () => (termOf(id).focus(), void termOf(id).wipe()) }] : []),
     { label: t("Seleccionar todo", "Select all"), run: () => (termOf(id).focus(), xterm.selectAll()) },
     "-",
-    ...(settings().reader.on ? [{ label: t("Leer la selección", "Read the selection"), disabled: !chosen.trim(), run: () => pick(id, chosen) }] : []),
     ...(canTell() ? [{ label: t("Pasar la selección al agente", "Give the selection to the agent"), disabled: !chosen, run: () => tellAgent(`${chosen}\n`) }, { label: t("Guardar la selección como prompt…", "Save the selection as a prompt…"), disabled: !chosen, run: () => editPrompt({ command: chosen }) }] : []),
     ...(pane.remote
       ? [{ label: t("Abrir el archivo", "Open the file"), key: keyFor("file.openUnderCursor"), run: () => void openFile(pane, termOf(id).underCursor()) }]
@@ -342,6 +363,11 @@ function terminalEntries(id: string): Entry[] {
     { label: t("Dividir hacia abajo", "Split down"), key: keyFor("pane.splitDown"), run: () => perform("pane.splitDown") },
     { label: t("Limpiar", "Clear"), key: keyFor("terminal.clear"), run: () => perform("terminal.clear") },
     "-",
+    { label: "Flow Watch…", run: () => openDialog({ type: "watch", pane: id }) },
+    ...(chosen.trim() ? [
+      { label: t("Fijar selección…", "Pin selection…"), run: () => openDialog({ type: "watch", pane: id, selection: chosen.slice(0, 2048) }) },
+      { label: "Flow Handoff…", run: () => openDialog({ type: "handoff", pane: id, source: captureSelection(chosen, id) }) },
+    ] : []),
     { label: t("Filtrar la última salida…", "Filter the last output…"), run: () => perform("block.filter") },
     { label: t("Mis comandos…", "My commands…"), key: keyFor("command.saved"), run: () => perform("command.saved") },
     ...(isPossible("agent.prompts") ? [{ label: t("Mis prompts…", "My prompts…"), key: keyFor("agent.prompts"), run: () => perform("agent.prompts") }] : []),
@@ -358,6 +384,10 @@ export function blockEntries(id: string, block: Block): Entry[] {
     { label: t("Preparar para repetir", "Prepare to repeat"), run: () => prepare(id, block.command) },
     ...(canTell() ? [{ label: t("Pasar al agente", "Give to the agent"), run: () => tellBlock(id, block) }] : []),
     { label: t("Copiar el comando", "Copy command"), run: () => copy(block.command) },
+    { label: t("Ver salida como…", "View output as…"), run: () => seeOutput(id, block) },
+    { label: "Flow Handoff…", run: () => openDialog({
+      type: "handoff", pane: id, source: captureBlock(id, block),
+    }) },
     { label: t("Copiar la salida", "Copy output"), run: () => copy(term.textOf(block)) },
     { label: t("Filtrar la salida…", "Filter the output…"), run: () => useWorkspace.setState({ folded: null, filtering: { pane: id, block: block.id } }) },
     { label: t("Guardar el comando…", "Save the command…"), run: () => editCommand({ command: block.command }) },
@@ -492,6 +522,9 @@ function Folded({ id }: { id: string }) {
                 <span className="tools">
                   <IconButton label={t("Preparar para repetir", "Prepare to repeat")} onClick={() => prepare(id, block.command)}>
                     <RotateCcw size={13} />
+                  </IconButton>
+                  <IconButton label={t("Ver salida como…", "View output as…")} onClick={() => seeOutput(id, block)}>
+                    <Table2 size={13} />
                   </IconButton>
                   <IconButton label={t("Copiar la salida", "Copy output")} onClick={() => void navigator.clipboard.writeText(termOf(id).textOf(block))}>
                     <Copy size={13} />

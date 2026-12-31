@@ -123,7 +123,10 @@ describe("new versions", () => {
     const other = await launch(undefined, { CONSOLEFLOW_TEST_VERSIONS: `http://127.0.0.1:${(server.address() as AddressInfo).port}` });
     try {
       await other.shows(/%/);
-      await set(other, "agentPaths", { ...NONE, claude: program("claude-nuevo"), codex: program("codex-nuevo") });
+      const claude = program("claude-nuevo");
+      const upgraded = `${claude}.updated`;
+      writeFileSync(claude, `#!/bin/sh\nif [ "$1" = update ]; then touch '${upgraded}'; elif [ -f '${upgraded}' ]; then echo 1.2.4; else echo 1.2.3; fi\n`);
+      await set(other, "agentPaths", { ...NONE, claude, codex: program("codex-nuevo") });
       await other.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "general" } }));
       expect(asked).toEqual([]);
       // The agents answer and the app's does not: that it is the last one is not known.
@@ -146,6 +149,17 @@ describe("new versions", () => {
       await eventually("it asked again", async () => asked.length === 6);
       await sleep(400);
       expect(await other.eval(() => document.querySelector(".toasts")?.textContent ?? "")).toBe("");
+      await other.eval(() => window.__cf.workspace.setState({ dialog: null }));
+      await perform(other, "attention.show");
+      await other.until("only the eligible CLI in Notices", () => {
+        const text = document.querySelector(".notices")?.textContent ?? "";
+        return text.includes("Claude Code tiene una actualización") && !text.includes("Codex") && !text.includes("Antigravity");
+      });
+      await other.click("Actualizar a 1.2.4", { within: ".notices" });
+      await eventually("its updater ran", async () => existsSync(upgraded));
+      await other.until("the installed version is read again", () => window.__cf.workspace.getState().clis?.some((cli: { id: string; version: string }) => cli.id === "claude" && cli.version === "1.2.4"));
+      await perform(other, "attention.show");
+      expect(await other.eval(() => document.querySelector(".notices")?.textContent)).not.toContain("Claude Code tiene una actualización");
     } finally {
       server.close();
     }

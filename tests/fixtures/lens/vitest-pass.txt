@@ -1,0 +1,9 @@
+
+ RUN  v5.1.2 /work/js
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  14:57:18
+   Duration  353ms (transform 60%, import 21%, worker 13%, tests 5%)
+

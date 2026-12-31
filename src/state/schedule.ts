@@ -29,8 +29,6 @@ const KEPT = 10;
 const LATE = 60_000;
 /** An agent that has not begun by then may be asking something: whether it trusts the folder, for example. */
 const UNMOVED = 45_000;
-/** What says nothing by itself may stop for a moment and go on. */
-const STILL = 4000;
 
 const known = () => settings().jobs;
 const jobOf = (id: string) => known().find((one) => one.id === id);
@@ -61,7 +59,7 @@ function finish(id: string, how: Exclude<Run["how"], "running">, says?: string) 
   amend(id, { how, says, end: Date.now() });
   const job = jobOf(id);
   // An agent already said it.
-  if (!job || how === "stopped" || (job.what.kind === "agent" && how === "ok")) return;
+  if (!job || how === "stopped" || how === "detached" || (job.what.kind === "agent" && how === "ok")) return;
   if (how === "ok" && !job.tell) return;
   const pane = useWorkspace.getState().panes[get().panes[id]];
   if (!pane) {
@@ -142,7 +140,7 @@ function ended(pane: Pane | undefined) {
   const view = terms.get(pane.id)?.snapshot();
   const code = view?.exit?.exitCode;
   if (stopping.has(pane.job)) return finish(pane.job, "stopped");
-  if (left.delete(pane.id)) return finish(pane.job, code === 0 ? "ok" : "failed", t("sigue en el servidor", "it goes on, on the server"));
+  if (left.delete(pane.id)) return finish(pane.job, code === 0 ? "detached" : "failed", t("sigue en el servidor", "it goes on, on the server"));
   if (code === 0) return finish(pane.job, "ok");
   if (pane.remote && code === 255) return finish(pane.job, "failed", t("no se pudo conectar; hace falta entrar con clave y sin contraseña", "it could not connect; it has to get in with a key and no password"));
   finish(pane.job, "failed", code == null ? undefined : t(`código ${code}`, `code ${code}`));
@@ -150,7 +148,6 @@ function ended(pane: Pane | undefined) {
 /** The sessions that stayed on their server. */
 const left = new Set<string>();
 
-const quiet = new Map<string, ReturnType<typeof setTimeout>>();
 /** An agent does not end when it has done its part: it stays, waiting for the next message. */
 function watch() {
   const s = useWorkspace.getState();
@@ -158,12 +155,9 @@ function watch() {
     if (!isRunning(id) || !s.panes[pane]?.agent) continue;
     const status = s.statuses[pane];
     const working = workingSince(s, pane) !== null;
-    if (working || status?.state === "waiting") {
-      began.add(id);
-      clearTimeout(quiet.get(id));
-      quiet.delete(id);
-    } else if (status?.state === "failed") finish(id, "failed");
-    else if (began.has(id) && !quiet.has(id)) quiet.set(id, setTimeout(() => (quiet.delete(id), finish(id, "ok")), STILL));
+    if (working || status?.state === "waiting") began.add(id);
+    else if (status?.state === "failed") finish(id, "failed");
+    else if (status?.state === "completed") finish(id, "ok");
   }
 }
 

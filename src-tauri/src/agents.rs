@@ -9,7 +9,7 @@
 //!   such sessions, each with a token of its own.
 //! * **The others** run in the terminal as they are: only their start and their end are certain.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -187,6 +187,8 @@ const EVENTS: &[&str] = &[
     "PostToolUse",
     "PostToolUseFailure",
     "Stop",
+    "SubagentStart",
+    "SubagentStop",
     "StopFailure",
     "Interrupt",
     "SessionEnd",
@@ -200,7 +202,7 @@ pub struct AgentStatus {
     pub run_id: String,
     /// Its own name for the conversation, the one that brings it back.
     pub conversation: String,
-    /// `ready`, `working`, `waiting`, `failed`, `ended`.
+    /// `ready`, `working`, `waiting`, `completed`, `failed`, `ended`.
     pub state: &'static str,
     pub task: String,
     pub since: i64,
@@ -265,6 +267,7 @@ struct Watched {
     project: String,
     session: String,
     status: AgentStatus,
+    subagents: HashSet<String>,
     /// Requests on screen: the notice, the tool and its input, to recognise the one that went ahead.
     pending: Vec<(String, Value)>,
 }
@@ -346,7 +349,13 @@ impl Hooks {
         };
         self.sessions().insert(
             token.clone(),
-            Watched { project: project.into(), session: session.into(), status, pending: vec![] },
+            Watched {
+                project: project.into(),
+                session: session.into(),
+                status,
+                subagents: HashSet::new(),
+                pending: vec![],
+            },
         );
         Ok(Hooked {
             args: vec!["--settings".into(), settings(port).to_string()],
@@ -484,11 +493,36 @@ impl Hooks {
             "Notification" if text("notification_type").starts_with("elicitation") => {
                 self.clear(token, "cli", |asked| asked == "elicitation");
             }
+            "SubagentStart" | "SubagentStop" => {
+                if let Some(watched) = self.sessions().get_mut(token) {
+                    if let Some(id) = body["agent_id"].as_str() {
+                        if body["hook_event_name"] == "SubagentStart" {
+                            watched.subagents.insert(id.to_string());
+                        } else {
+                            watched.subagents.remove(id);
+                        }
+                    }
+                }
+            }
             "Stop" => {
                 self.clear(token, "cli", |_| true);
-                let source =
-                    self.update(token, |watched| (watched.status.state, watched.status.doing) = ("ready", None))?;
-                self.attention.point(source, Kind::Finished, "Claude Code".into(), None);
+                let mut finished = false;
+                let source = self.update(token, |watched| {
+                    let active = body["background_tasks"]
+                        .as_array()
+                        .map_or_else(|| !watched.subagents.is_empty(), |tasks| !tasks.is_empty());
+                    let status = &mut watched.status;
+                    status.doing = None;
+                    if active {
+                        status.state = "working";
+                    } else if !status.run_id.is_empty() && matches!(status.state, "working" | "waiting") {
+                        status.state = "completed";
+                        finished = true;
+                    }
+                })?;
+                if finished {
+                    self.attention.point(source, Kind::Finished, "Claude Code".into(), None);
+                }
             }
             "StopFailure" => {
                 self.clear(token, "cli", |_| true);
@@ -669,6 +703,30 @@ mod tests {
         )
         .await;
         (tray, hooks, port, hooked.token)
+    }
+
+    #[tokio::test]
+    async fn stop_keeps_waiting_for_background_work() {
+        let (tray, hooks, port, token) = start().await;
+        let event = |tasks: Value| json!({ "hook_event_name": "Stop", "background_tasks": tasks });
+        read(
+            post(
+                port,
+                &token,
+                event(json!([
+                    { "id": "shell", "type": "shell", "status": "running" },
+                    { "id": "agent", "type": "subagent", "status": "running" }
+                ])),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(hooks.sessions()[&token].status.state, "working");
+        assert!(tray.list().is_empty());
+
+        read(post(port, &token, event(json!([]))).await).await;
+        assert_eq!(hooks.sessions()[&token].status.state, "completed");
+        assert_eq!(tray.list().iter().filter(|n| n.kind == Kind::Finished).count(), 1);
     }
 
     #[tokio::test]

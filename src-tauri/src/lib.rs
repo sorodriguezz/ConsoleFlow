@@ -13,6 +13,7 @@ mod contracts;
 mod db;
 mod far;
 mod files;
+mod flow;
 mod git;
 mod git_tool;
 mod lang;
@@ -229,12 +230,16 @@ pub fn run() {
             commands::open_text,
             commands::pick_folder,
             commands::pick_file,
+            commands::pick_files,
+            flow::flow_match,
+            flow::flow_probe,
             commands::term_open,
             commands::term_write,
             commands::term_ack,
             commands::term_resize,
             commands::term_close,
             commands::term_foreground,
+            commands::term_wait_for_jobs,
             commands::term_stats,
             commands::term_ports,
             commands::term_folders,
@@ -247,6 +252,13 @@ pub fn run() {
             commands::history_suggest,
             commands::history_search,
             commands::history_clear,
+            commands::history_forget_outputs,
+            commands::hide_secrets,
+            commands::run_add,
+            commands::runs,
+            commands::handoff_add,
+            commands::timeline,
+            commands::timeline_evidence,
             commands::snippets,
             commands::snippet_save,
             commands::snippet_delete,

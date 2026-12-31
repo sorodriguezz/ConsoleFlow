@@ -2,6 +2,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type * as C from "./contracts";
 import type { PromptChoice } from "./prompt";
 
+type FlowMatches = (string | null)[];
+
 /** Every call to the Rust side, with its types. Nothing else in the page says `invoke`. */
 export const ipc = {
   boot: () => invoke<C.Boot>("boot"),
@@ -15,6 +17,7 @@ export const ipc = {
   saveText: (name: string, text: string) => invoke<string | null>("save_text", { name, text }),
   openText: () => invoke<string | null>("open_text"),
   pickFolder: () => invoke<string | null>("pick_folder"),
+  pickFiles: (pictures = false) => invoke<string[]>("pick_files", { pictures }),
   pickFile: () => invoke<string | null>("pick_file"),
   pasteIntoPage: () => invoke<boolean>("paste_into_page"),
   openedTake: () => invoke<{ path: string; folder: boolean }[]>("opened_take"),
@@ -34,6 +37,9 @@ export const ipc = {
   termAck: (id: string, bytes: number) => invoke<void>("term_ack", { id, bytes }),
   termResize: (id: string, cols: number, rows: number) => invoke<void>("term_resize", { id, cols, rows }),
   termClose: (id: string) => invoke<void>("term_close", { id }),
+  termWaitForJobs: (id: string, since: number) => invoke<number | null>("term_wait_for_jobs", { id, since }),
+  flowMatch: (patterns: { pattern: string; regex: boolean }[], output: string) => invoke<FlowMatches>("flow_match", { patterns, output }),
+  flowProbe: (address: string) => invoke<boolean>("flow_probe", { address }),
   termForeground: (id: string) => invoke<{ name: string; isShell: boolean } | null>("term_foreground", { id }),
   termStats: () => invoke<{ id: string; pid: number | null; pending: number; unacked: number; read: number }[]>("term_stats"),
   termPorts: () => invoke<Record<string, number[]>>("term_ports"),
@@ -43,11 +49,18 @@ export const ipc = {
   projects: () => invoke<C.Project[]>("projects"),
   updateProject: (id: string, name: string, prefs: C.ProjectPrefs) => invoke<void>("update_project", { id, name, prefs }),
   forgetProject: (id: string) => invoke<void>("forget_project", { id }),
-  historyAdd: (projectId: string, entry: { command: string; cwd: string; exitCode: number | null; startedAt: number; durationMs: number | null }, keepDays: number) =>
+  historyAdd: (projectId: string, entry: { command: string; cwd: string; exitCode: number | null; startedAt: number; durationMs: number | null; output: string | null }, keepDays: number) =>
     invoke<void>("history_add", { projectId, entry, keepDays }),
   historySuggest: (projectId: string, prefix: string, limit = 6) => invoke<C.Suggestion[]>("history_suggest", { projectId, prefix, limit }),
   historySearch: (projectId: string, needle: string, limit = 80) => invoke<C.Suggestion[]>("history_search", { projectId, needle, limit }),
   historyClear: (projectId: string) => invoke<number>("history_clear", { projectId }),
+  runAdd: (projectId: string, run: { id: string; recipe: string; at: number; body: unknown; outputs: (string | null)[] | null }, keepDays: number) => invoke<void>("run_add", { projectId, run, keepDays }),
+  runs: (projectId: string, recipe: string, keepDays: number) => invoke<{ id: string; at: number; body: unknown; outputs: unknown }[]>("runs", { projectId, recipe, keepDays }),
+  hideSecrets: (texts: string[]) => invoke<string[]>("hide_secrets", { texts }),
+  historyForgetOutputs: () => invoke<void>("history_forget_outputs"),
+  handoffAdd: (projectId: string, handoff: { at: number; title: string; target: string; body: string }, keepDays: number) => invoke<void>("handoff_add", { projectId, handoff, keepDays }),
+  timeline: (projectId: string, asked: { needle: string; kind: C.TimelineKind; keepDays: number; limit: number; full: boolean }) => invoke<C.TimelineEvent[]>("timeline", { projectId, asked }),
+  timelineEvidence: (projectId: string, kind: string, id: number, keepDays: number) => invoke<string | null>("timeline_evidence", { projectId, kind, id, keepDays }),
   secretsList: () => invoke<C.Secret[]>("secrets_list"),
   /** `was` is the one that changes. Without a value it keeps its own. */
   secretSave: (was: string | null, name: string, note: string, value: string | null) => invoke<void>("secret_save", { was, name, note, value }),

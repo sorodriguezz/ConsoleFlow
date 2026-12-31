@@ -177,7 +177,9 @@ describe("agents at once", () => {
   it("what ended while nobody looked is seen on coming back", async () => {
     const id = await front(app);
     await app.eval(() => window.__cf.workspace.setState({ windowFocused: false }));
-    await app.eval((id) => window.__cf.terms.get(id).xterm.input("\u0004", true), id);
+    // Closing one that was doing nothing is no news; the end of what it was asked is.
+    await app.type("hola\r", id);
+    await app.type("termina\r", id);
     const mine = async () => (await notices(app)).filter((n) => n.sessionId === id && n.state === "open");
     await eventually("the notice", async () => (await mine()).length > 0);
     await app.eval(() => window.__cf.cameBack(true));

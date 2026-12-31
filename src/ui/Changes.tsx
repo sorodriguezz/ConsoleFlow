@@ -9,11 +9,12 @@ import { readFar } from "../lib/remote";
 import { fileError, openInEditor } from "../state/editor";
 import { gitProblem } from "../state/git";
 import { clearReview, reviewText, useReview } from "../state/review";
-import { activePane, askText, confirm, refreshAllGit, refreshGit, toast, useWorkspace } from "../state/workspace";
+import { activePane, askText, confirm, openDialog, refreshAllGit, refreshGit, toast, useWorkspace } from "../state/workspace";
 import { Button, IconButton } from "./bits";
 import { NoFar, useFar } from "./Far";
 import { Diff, isThere, Lines, Said } from "./Diff";
 import { canTell, tellAgent } from "./files";
+import { captureDiff } from "./Handoff";
 import { AgentMark } from "./Marks";
 import { type Entry, menuBelow } from "./Menu";
 import { Past } from "./Past";
@@ -267,7 +268,8 @@ export function Change({ root, file, since = null, commit }: { root: string; fil
     );
   // What is said is about the lines there are now.
   const mine = commit ? [] : said.filter((one) => one.root === root && one.path === file.path);
-  const tell = () => tellAgent(`--- ${file.from ?? file.path}\n+++ ${file.path}\n${diff.hunks.map((h) => `@@ -${h.oldStart} +${h.newStart} @@\n${h.lines.join("\n")}`).join("\n")}\n`);
+  const patch = `--- ${file.from ?? file.path}\n+++ ${file.path}\n${diff.hunks.map((h) => `@@ -${h.oldStart} +${h.newStart} @@\n${h.lines.join("\n")}`).join("\n")}\n`;
+  const tell = () => tellAgent(patch);
   return (
     <div className="change">
       <Diff hunks={diff.hunks} about={canTell() && !commit ? { root, path: file.path } : undefined} remarks={mine} />
@@ -277,6 +279,7 @@ export function Change({ root, file, since = null, commit }: { root: string; fil
           {t("Abrir en el editor", "Open in the editor")}
         </Button>
       )}
+      {canTell() && <Button kind="quiet" onClick={() => openDialog({ type: "handoff", pane: activePane()?.id ?? null, source: captureDiff(root, file, diff, commit ?? since ?? "") })}>Flow Handoff…</Button>}
       {canTell() && (
         <Button kind="quiet" onClick={tell}>
           {t("Pasar al agente", "Give to the agent")}

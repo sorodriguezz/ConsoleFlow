@@ -1,0 +1,57 @@
+FAIL ./b.test.js
+  ● Test suite failed to run
+
+    suite broken
+
+    > 1 | throw new Error("suite broken");
+        |       ^
+      2 |
+
+      at Object.<anonymous> (b.test.js:1:7)
+
+FAIL ./a.test.js
+  ● Console
+
+    console.log
+      noise
+
+      at Object.log (a.test.js:3:65)
+
+  ● breaks
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+      1 | test("adds", () => expect(1+1).toBe(2));
+    > 2 | test("breaks", () => expect(1).toBe(2));
+        |                                ^
+      3 | describe("group", () => { test("nested breaks", () => { console.log("noise"); expect("a").toBe("b"); }); });
+      4 | test.skip("skipped one", () => {});
+      5 | test.todo("todo one");
+
+      at Object.toBe (a.test.js:2:32)
+
+  ● group › nested breaks
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: "b"
+    Received: "a"
+
+      1 | test("adds", () => expect(1+1).toBe(2));
+      2 | test("breaks", () => expect(1).toBe(2));
+    > 3 | describe("group", () => { test("nested breaks", () => { console.log("noise"); expect("a").toBe("b"); }); });
+        |                                                                                           ^
+      4 | test.skip("skipped one", () => {});
+      5 | test.todo("todo one");
+      6 |
+
+      at Object.toBe (a.test.js:3:91)
+
+Test Suites: 2 failed, 2 total
+Tests:       2 failed, 1 skipped, 1 todo, 1 passed, 5 total
+Snapshots:   0 total
+Time:        0.712 s
+Ran all test suites.

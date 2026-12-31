@@ -8,6 +8,7 @@ import { type Tab, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
 import { closeTab, listsAll, moveTab, openTab, paneTitle, renameTab, selectTab, useWorkspace, askText, workingSince } from "../state/workspace";
+import { agentUpdates } from "../state/versions";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
 import { IconButton, Mark, ProgressBar } from "./bits";
@@ -131,7 +132,10 @@ export function TopBar() {
   useGlide(row, ":scope > .tab, :scope > .icon", tabs.map((one) => one.id).join());
   const notices = useNotices((s) => s.all);
   const showing = useWorkspace((s) => s.noticesOpen);
-  const { sidebar, inspector } = useSettings((s) => s.settings);
+  const config = useSettings((s) => s.settings);
+  const { sidebar, inspector } = config;
+  const clis = useWorkspace((s) => s.clis);
+  const updateCount = agentUpdates(clis, config).length;
   // The names are said once: with the sidebar open they are there.
   const beside = listsAll({ sidebar, inspector }, useCompact(inspector));
   const open = notices.filter((n) => n.state === "open");
@@ -177,7 +181,7 @@ export function TopBar() {
         onClick={() => perform("attention.show")}
       >
         <Bell size={16} />
-        {open.length > 0 && <span className="badge">{open.length}</span>}
+        {open.length + updateCount > 0 && <span className="badge">{open.length + updateCount}</span>}
       </IconButton>
       <IconButton label={t("Panel derecho", "Right panel")} shortcut={keyFor("view.inspector")} active={inspector} onClick={() => perform("view.inspector")}>
         <PanelRight size={16} />

@@ -592,21 +592,6 @@ En desarrollo la aplicación nace de una terminal, y macOS le atribuiría a esa 
 desarrollo, el proceso que escucha se inicia de nuevo respondiendo por sí mismo. Como no hay firma de Apple, macOS puede volver a pedir los
 permisos después de actualizar.
 
-## 51. Leer una respuesta de otra manera
-
-Reader Mode muestra la respuesta final de un agente con letra de texto. No contradice «una terminal, no un chat» (§18): no hay
-mensajes ni modelos, solo otra vista de lo que ya se respondió. Está apagado al instalar. Los detalles están en [READER.md](READER.md).
-
-- **La respuesta se lee del registro del agente, no de la pantalla.** En la pantalla está cortada al ancho de la terminal y no se sabe
-  dónde empieza. En el registro está entera y marcada como final. No se añade nada a cómo se inicia el agente.
-- **En la duda, ninguna.** Mostrar la respuesta de otra terminal es peor que no mostrar nada. Queda leer una selección.
-- **Va sobre la terminal y no la cambia.** Moverla cambiaría su tamaño, y el programa se redibujaría. En la
-  cabecera del panel hay un solo botón, «Leer», que al leer dice «Terminal». La primera versión tenía ahí «Reader | Original», copiar,
-  ajustes y el modo de la sesión, con dos «Original» que eran cosas distintas. Lo que se usa poco está en «⋯».
-- **El resumen son frases literales.** Sin modelos no puede inventar; sí puede omitir, y por eso dice cuántas frases deja fuera. Lo que el
-  agente dice haber comprobado se presenta así: «dice que comprobó».
-- **Primero lo que se niega o se supone.** «No se encontraron errores» no es un error, y «si falla» no es un fallo.
-
 ## 52. El sonido lo pone la aplicación
 
 Antes lo ponía la notificación del sistema, que solo sale con otra aplicación delante: con ConsoleFlow a la vista no sonaba nada. Ahora se
@@ -625,3 +610,49 @@ donde pasan la búsqueda, la copia, el cambio de ancho y el dibujo.
 - **La línea no cambia de forma.** Solo lleva menos números dentro, sin propiedades nuevas ni accesores.
 - **Un solo temporizador.** Quitarlo y ponerlo en cada escritura bajaba la salida masiva a dos tercios de su velocidad.
 - **Durante una salida larga no comprime**, porque esas líneas están a punto de irse.
+
+## 54. Las herramientas Flow
+
+Todas trabajan sin IA y sobre lo que la terminal ya tiene. Ninguna está en el camino de lo que se escribe o se imprime.
+
+- **Lens no adivina.** El formato de unas pruebas se reconoce por las líneas que solo escribe ese programa. Los archivos que no llegaron a
+  cargarse se cuentan aparte: no son pruebas que fallan. Se leen como mucho las últimas 20.000 líneas o un millón de caracteres, y se dice.
+- **El salto busca el texto, no el número de línea.** Al cambiar el ancho las filas son otras. Si la línea ya no está, o hay duda de cuál
+  es, se enseña el texto capturado y se avisa.
+- **Time Machine no guarda nada que el historial no permita.** Los comandos y traspasos siguen a «Recordar los comandos», los días y las
+  exclusiones; su salida exige además «Recuperar lo que mostraba cada terminal», y solo queda la de los últimos 500. Apagar eso la borra.
+- **Workspaces desconfía del archivo.** Las carpetas no salen del proyecto, un comando es una línea sin caracteres invisibles, y lo que no
+  se conoce se rechaza en vez de ignorarse. Se ve el comando final, completo. El permiso vale para esa vez: no se recuerda, porque el archivo
+  puede cambiar con el repositorio. Los agentes se abren sin iniciar. Al guardar, algo que parece una clave impide escribir el archivo.
+- **Replay escribe en una terminal a la vista**, cuando su shell dice que está listo. Sin esa señal no ejecuta nada. Un paso va bien si
+  termina en 0, o en el código que pida un criterio suyo.
+- **Publicar se pregunta en cada ejecución.** Se reconocen `git push`, `npm publish`, `terraform apply` y otros. Es una red y no una
+  garantía: un script propio puede publicar sin que se note, y para eso cada paso se puede marcar para que pregunte.
+- **Compare no concluye si la receta cambió.** Cada ejecución guarda los pasos y criterios que tenía. Solo dice qué criterios se cumplen; no
+  elige una ganadora. Quedan las 50 últimas de cada receta. Con el historial apagado solo viven hasta cerrar la aplicación.
+
+**El SDK de extensiones se deja para después.** Un visualizador, un monitor y un adaptador tienen hoy una sola forma cada uno, y las de
+Lens, Workspaces y Replay acaban de nacer. Publicarlas ahora obligaría a mantener algo que aún no se ha usado. Antes hace falta que pasen
+por una versión publicada sin cambiar y que un segundo visualizador interno use la misma entrada. Cuando exista: una extensión recibirá
+solo el texto que se le abre, declarará cada permiso, correrá aislada, sin acceso a archivos, a la red ni a los secretos, y nunca ejecutará
+comandos por sí misma.
+
+## 55. Una luz es de su momento
+
+El destello de la campana era un elemento que quedaba en su panel, y volvía a animarse cada vez que se mostraba: al ir de un agente a otro se
+encendía el borde sin que nada hubiera sonado. Ahora, como el de los agentes que terminan, solo se enciende si suena con el panel delante. Lo
+que sonó sin nadie queda en su fila.
+
+## 56. Leer una respuesta
+
+El modo de lectura anterior tenía vistas, categorías, resúmenes y una pantalla de ajustes, y se quitó por complejo. Vuelve solo lo que se
+usaba: ver la respuesta como una página.
+
+- **El texto es el suyo.** Sale entero del registro de cada agente (`answers.rs`), que solo se lee. No se resume, no se clasifica y no se
+  guarda. Lo que está en negrita lo puso el agente.
+- **Una sola vista y un ajuste:** apagado, al pedirlo (así viene) o abrir las largas. El botón resalta, sin color, si la respuesta tiene títulos,
+  tablas, listas o más de 1.200 caracteres.
+- **La terminal sigue debajo.** Se vuelve con Escape, al escribir o cuando el agente trabaja de nuevo.
+- **No pide nada fuera.** Sin imágenes, estilos ni scripts; un enlace solo se abre al pulsarlo.
+- Un agente escrito a mano en un shell no dice cuál es su conversación: se toma la que coincide con lo que hay en pantalla, y con dudas no
+  se muestra ninguna.

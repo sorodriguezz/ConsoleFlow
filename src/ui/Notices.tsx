@@ -6,6 +6,7 @@ import { ipc } from "../lib/ipc";
 import { useLeaving } from "../lib/motion";
 import { describe, detailOf, goTo, isQuiet, needsAnswer, pendingOf, useNotices } from "../state/attention";
 import { hasAgents } from "../state/installed";
+import { agentUpdates, checkVersions, isNoticeAgent, updateAgent, useVersions } from "../state/versions";
 import { useSettings } from "../state/settings";
 import { projectOf, useWorkspace } from "../state/workspace";
 import { Button, IconButton } from "./bits";
@@ -77,6 +78,9 @@ function List() {
   const all = useNotices((s) => s.all);
   const s = useSettings((one) => one.settings);
   const agents = useSettings(hasAgents);
+  const clis = useWorkspace((state) => state.clis);
+  const updates = agentUpdates(clis, s);
+  const asking = useVersions((state) => state.asking);
   const [past, setPast] = useState(false);
   const pending = pendingOf(all);
   const closed = all.filter((n) => n.state === "resolved").reverse();
@@ -91,6 +95,11 @@ function List() {
           {muted ? t(`En silencio hasta las ${clock(s.mutedUntil)}`, `Muted until ${clock(s.mutedUntil)}`) : isQuiet(s, new Date()) ? t("En horario de silencio", "In quiet hours") : ""}
         </span>
         <span className="spacer" />
+        {clis?.some(isNoticeAgent) && (
+          <Button kind="quiet" disabled={asking} onClick={() => void checkVersions()}>
+            {asking ? t("Buscando…", "Checking…") : t("Buscar actualizaciones", "Check for updates")}
+          </Button>
+        )}
         {clearable && (
           <Button kind="quiet" title={t("Quita todos los avisos, menos los que esperan una respuesta", "Takes every notice away, except the ones that wait for an answer")} onClick={() => void ipc.noticesClear()}>
             {t("Limpiar", "Clear")}
@@ -109,7 +118,7 @@ function List() {
           {t("Silenciar", "Mute")}
         </Button>
       </div>
-      {pending.length === 0 && <p className="empty">{t("Nada pendiente.", "Nothing is waiting.")} <small>{agents ? t("Aquí verás los permisos y lo que termine.", "Permissions and what finishes show up here.") : t("Aquí verás lo que termine.", "What finishes shows up here.")}</small></p>}
+      {pending.length === 0 && updates.length === 0 && <p className="empty">{t("Nada pendiente.", "Nothing is waiting.")} <small>{agents ? t("Aquí verás los permisos y lo que termine.", "Permissions and what finishes show up here.") : t("Aquí verás lo que termine.", "What finishes shows up here.")}</small></p>}
       {pending.map((n) => (
         <article key={n.id} className={needsAnswer(n) ? "asks" : ""}>
           <header>
@@ -129,6 +138,19 @@ function List() {
                 {t("Descartar", "Dismiss")}
               </Button>
             )}
+          </footer>
+        </article>
+      ))}
+      {updates.map(({ id, name, installed, latest }) => (
+        <article key={id}>
+          <header>
+            <strong>{t(`${name} tiene una actualización`, `${name} has an update`)}</strong>
+            <small>{t(`Instalada ${installed}`, `Installed ${installed}`)}</small>
+          </header>
+          <footer>
+            <Button kind="main" onClick={() => void updateAgent(id)}>
+              {t(`Actualizar a ${latest}`, `Update to ${latest}`)}
+            </Button>
           </footer>
         </article>
       ))}

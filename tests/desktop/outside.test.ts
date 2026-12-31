@@ -147,6 +147,15 @@ describe("what a program says of itself", () => {
     await app.type("sleep 1; printf '\\a'\r", id);
     await newTab(app);
     await app.until("the mark", () => document.querySelector(".sidebar .session:not(.active) .who.rang") !== null);
+    // Coming back to it, the light of before is not lit again: from one agent to another it was a flash with no reason.
+    await app.eval(() => document.querySelector<HTMLElement>(".sidebar .session:has(.who.rang) .session-main, .sidebar .session:has(.who.rang)")!.click());
+    await app.until("it in front", (id) => document.querySelector(`[data-pane="${id}"]`) !== null, id);
+    expect(await app.eval(() => document.querySelector(".rang"))).toBeNull();
+    // What rings right after another is the same ring.
+    await sleep(400);
+    await run(app, "printf '\\a'", id);
+    await app.until("a new light", (id) => document.querySelector(`[data-pane="${id}"] .rang`) !== null, id);
+    await newTab(app);
   });
 });
 

@@ -223,42 +223,21 @@ export function startAttention() {
     report(pane, `bell-${Math.floor(Date.now() / 60_000)}`, "maybeWaiting", "untrusted", pane.profile.name, null, pane.agent);
   };
   listeners.exit = (pane) => {
-    if (!pane.agent) return;
+    if (!pane.agent || useWorkspace.getState().statuses[pane.id]) return;
     void import("../term/term").then(({ terms }) => {
       const exit = terms.get(pane.id)?.snapshot().exit;
-      const failed = exit?.exitCode !== 0;
+      if (!exit) return;
+      const failed = exit.exitCode !== 0 || exit.signal !== null;
       report(pane, `exit-${Date.now()}`, failed ? "failed" : "finished", "observed", pane.profile.name, null, pane.agent as string);
     });
   };
-  // When something was last sent to each agent, once it was already there.
-  const sent = new Map<string, number>();
-  const input = listeners.input;
-  listeners.input = (pane, data) => {
-    input(pane, data);
-    if (data.includes("\r") && pane.id in useWorkspace.getState().observed) sent.set(pane.id, Date.now());
-  };
-  /** The answer to what was sent is a task, however short. By itself, a moment of work is not: it is how they start. */
-  const isTask = (id: string, since: number) => Date.now() - since > 3000 || since - (sent.get(id) ?? 0) < 5000;
-  // The ones that say nothing by themselves are seen to stop. A pause is not the end.
-  const stopped = async (id: string, since: number) => {
-    const { observed, statuses, panes } = useWorkspace.getState();
-    const pane = panes[id];
-    if (!pane || observed[id] !== null || statuses[id]) return;
-    // It rang or left a notice at its end: that is the news already. What is scheduled gives its own.
-    if (pane.job || useNotices.getState().all.some((n) => n.state === "open" && n.sessionId === id && n.createdAt >= since)) return flash(id);
-    const [{ agentOf }, { agentName }] = await Promise.all([import("./plans"), import("./installed")]);
-    const agent = agentOf(pane);
-    report(pane, `stopped-${Date.now()}`, "finished", "observed", agent ? agentName(agent) : pane.profile.name, null, agent ?? "terminal");
-  };
-  useWorkspace.subscribe((now, before) => {
-    if (now.observed === before.observed) return;
-    for (const [id, since] of Object.entries(before.observed)) if (since !== null && now.observed[id] === null && !now.statuses[id] && isTask(id, since)) setTimeout(() => void stopped(id, since), 1500);
-  });
   const finished = listeners.finished;
   listeners.finished = (pane, block) => {
     finished(pane, block);
-    const took = (block.endedAt ?? 0) - block.startedAt;
-    if (took < settings().longCommandSeconds * 1000) return;
-    report(pane, block.id, block.exit ? "failed" : "longCommand", "observed", block.command.split("\n")[0], block.id, "shell");
+    if (pane.remote || pane.job) return;
+    void ipc.termWaitForJobs(pane.id, block.startedAt).then((endedAt) => {
+      if (endedAt === null || endedAt - block.startedAt < settings().longCommandSeconds * 1000) return;
+      report(pane, block.id, block.exit ? "failed" : "longCommand", "observed", block.command.split("\n")[0], block.id, "shell");
+    }).catch(() => {});
   };
 }

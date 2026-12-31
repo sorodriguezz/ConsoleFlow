@@ -69,6 +69,8 @@ async function ask(command) {
   if (answer.behavior === "allow") await tell("PostToolUse", input);
 }
 
+// As the real one does, on the other screen of the terminal.
+if (process.env.FAKE_FULL) process.stdout.write("\x1b[?1049h\x1b[H");
 console.log(story.hello ?? "claude de prueba");
 if (other) console.log("con otra cuenta");
 const again = process.argv.indexOf("--resume");

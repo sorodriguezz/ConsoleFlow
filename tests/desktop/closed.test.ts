@@ -73,7 +73,27 @@ it("the list is there another day, opens the chosen one and forgets the one that
   await app.shows(/de-la-tienda[\s\S]*(Restaurado|Restored)[\s\S]*%/, id);
   expect(await app.eval((id) => window.__cf.terms.get(id).snapshot().cwd as string, id)).toBe(join(work, "tienda"));
 
+  // One by one, and the list stays: with its button, or with the keys.
+  for (const name of ["una", "dos", "tres"]) {
+    mkdirSync(join(work, name));
+    const one = await newTab(app);
+    await app.shows(/%/, one);
+    await run(app, `cd '${work}/${name}'`);
+    await run(app, `echo de-${name}`);
+    await closePane(app);
+  }
   await perform(app, "layout.closed");
+  await eventually("them", async () => (await options())[0]?.startsWith("tres"));
+  const many = await closed();
+  if (process.env.SHOTS) (await sleep(500), await app.snapshot(join(process.env.SHOTS, "cerradas-olvidar.png")));
+  await app.click("Olvidar: dos");
+  await eventually("one less", async () => (await closed()) === many - 1);
+  expect((await options()).slice(0, 2).map((one) => one.split(" ")[0])).toEqual(["tres", "una"]);
+  await app.eval(() => document.querySelector(".chooser input")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true, cancelable: true })));
+  await eventually("another less", async () => (await closed()) === many - 2);
+  expect((await options())[0]).toMatch(/^una /);
+  expect(await app.eval(() => document.activeElement?.matches(".chooser input"))).toBe(true);
+
   await app.click("Olvidarlas todas");
   await eventually("none", async () => (await closed()) === 0);
   await sleep(900);

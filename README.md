@@ -125,7 +125,14 @@ are told if something fails. ConsoleFlow has to be open, even if its window is c
 - **Dictation** on Mac: speak instead of typing. Your voice does not leave your computer.
 - **Protected keys**: an agent can use a password without seeing it.
 - **Your servers** in the sidebar, one click away, with their files.
-- **Reader Mode**: read the final answer of an agent with headings, tables and text letters, or only what matters. Turn it on in Settings → Terminal.
+- **Reader** shows the final answer of Claude Code, Codex or Antigravity as a page, with its titles, tables and lists. The button stands out when it is worth it; you can also have long ones open by themselves, or turn it off.
+- **Attach** pictures, files or folders to the message of an agent from its header.
+- **Flow Lens** opens command output from the block menu as a JSON tree, a CSV table you can search, filter and sort, or a test report (Node.js and TAP, Vitest, Jest, pytest and Rust) that jumps to the first failure. The original output is always one click away.
+- **Flow Handoff** prepares a reviewable draft for another agent with several terminal outputs, selections, diffs, and notes. Each source is editable and files can be attached.
+- **Flow Watch and Pins** keep important values visible and report matching text, exit codes, or changes in a local HTTP service. Rules and static pins are saved per project. Monitor readings are refreshed when a project terminal is open.
+- **Flow Time Machine** shows what happened in a project: commands, results and handoffs, each with what is left of it, and exports it to Markdown. It only reads, and only has what your history settings let it keep.
+- **Flow Workspaces** saves a project's layout, folders, monitors and startup commands to a `consoleflow.json`, and opens it elsewhere. Secrets go by name. You read every command before allowing it to run.
+- **Flow Replay and Compare** turns commands from the history into a recipe with variables. It stops at the first error, asks before each step that publishes, and compares two runs by the criteria you set.
 - **Type in several terminals at once.**
 - **Close the window and everything goes on**, with a notice if an agent needs you.
 - **One-button updates**, and only when you press it.

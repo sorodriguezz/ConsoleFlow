@@ -364,6 +364,22 @@ describe("writing with an editor", () => {
 });
 
 describe("long commands", () => {
+  it("waits for a background command after the prompt comes back", async () => {
+    await set(app, "longCommandSeconds", 1);
+    const id = await front(app);
+    await perform(app, "tab.new");
+    await eventually("another tab", async () => (await front(app)) !== id);
+    const command = "sleep 4 &";
+    await app.type(`${command}\r`, id);
+    await app.shows(/\[1\] \d+/, id);
+    const notice = async () => (await notices(app)).find((n) => n.sessionId === id && n.title === command);
+    await sleep(1300);
+    expect(await notice()).toBeUndefined();
+    expect(await eventually("completion after the job exits", notice)).toMatchObject({ kind: "longCommand" });
+    // It was read: what comes after looks for its own.
+    await app.eval((id) => window.__cf.ipc.noticesSeen(id), id);
+  });
+
   it("one that takes long is told of only when nobody is looking", async () => {
     await set(app, "longCommandSeconds", 1);
     const left = await front(app);
@@ -371,11 +387,11 @@ describe("long commands", () => {
     await app.eval(() => window.__cf.workspace.setState({ windowFocused: true }));
     await run(app, "sleep 1.1", left);
     await sleep(200);
-    expect((await notices(app)).filter((n) => n.kind === "longCommand" && n.state === "open")).toHaveLength(0);
+    expect((await notices(app)).filter((n) => n.sessionId === left && n.kind === "longCommand" && n.state === "open")).toHaveLength(0);
     await perform(app, "tab.new");
     await eventually("another tab", async () => (await front(app)) !== left);
     await app.type("sleep 1.2\r", left);
-    const notice = await eventually("the notice", async () => (await notices(app)).find((n) => n.kind === "longCommand" && n.state === "open"));
+    const notice = await eventually("the notice", async () => (await notices(app)).find((n) => n.sessionId === left && n.kind === "longCommand" && n.state === "open"));
     expect(notice).toMatchObject({ sessionId: left, certainty: "observed" });
     await perform(app, "attention.next");
     await eventually("to be back in it", async () => (await front(app)) === left);

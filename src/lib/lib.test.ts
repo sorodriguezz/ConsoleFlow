@@ -1,6 +1,6 @@
 import type { UsageRow } from "./contracts";
 import { until } from "./format";
-import { agentIn, levelOf, modelName, summarize, tightest } from "./usage";
+import { agentIn, levelOf, mainWindows, modelName, summarize, tightest } from "./usage";
 import { describe, expect, test } from "vitest";
 import { readCsv } from "./csv";
 import { duration } from "./format";
@@ -170,6 +170,14 @@ describe("usage", () => {
     expect(tightest({ ...plan, limits: [limit(95, now - 1), limit(20, now + 1)] }, now)?.used).toBe(20);
     expect(tightest({ ...plan, limits: [] }, now)).toBeNull();
   });
+  test("session and weekly readings stay visible in that order", () => {
+    const week = { kind: "weekly" as const, scope: null, used: 67, resetsAt: null, minutes: null };
+    const session = { ...week, kind: "session" as const, used: 5 };
+    const model = { ...week, scope: "Model", used: 97 };
+    const plan = { id: "x", account: "", name: "x", plan: null, problem: null, detail: null, readAt: 0 };
+    expect(mainWindows({ ...plan, limits: [model, week, session] }, now)).toEqual([session, week]);
+    expect(mainWindows({ ...plan, limits: [model] }, now)).toEqual([model]);
+  });
   test("an agent typed by hand is known by its name", () => {
     expect(["claude", "FOO=1 codex --yolo", "/opt/bin/claude -c", "claude.exe", "echo claude", "claudia", ""].map(agentIn)).toEqual(["claude", "codex", "claude", "claude", null, null, null]);
   });
@@ -203,6 +211,7 @@ test("templates: only what is filled in changes", () => {
 
 test("csv: quotes, breaks inside them and other separators", () => {
   expect(readCsv('a;b\r\n"x;1";"di ""eso""\nya"\n;\n')).toEqual([["a", "b"], ["x;1", 'di "eso"\nya'], ["", ""]]);
+  expect(readCsv('"one,two,three";value\nname;7')).toEqual([["one,two,three", "value"], ["name", "7"]]);
   expect(readCsv("a,b")).toEqual([["a", "b"]]);
   expect(readCsv("a\n".repeat(50), 10)).toHaveLength(10);
 });

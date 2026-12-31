@@ -106,5 +106,4 @@ Qué puede hacer cada agente, y con qué se probó, está en [CAPACIDADES.md](CA
 ## Más
 
 - [Decisiones de arquitectura](DECISIONES.md)
-- [Reader Mode](READER.md)
 - [Dependencias](DEPENDENCIAS.md) y [sus licencias](../THIRD-PARTY-NOTICES.md)

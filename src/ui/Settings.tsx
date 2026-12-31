@@ -23,7 +23,6 @@ import { FontField } from "./Fonts";
 import { LimitLooks } from "./Limits";
 import { ArrowLooks, DropLooks, Flash, FlashLooks, FlashPlaces, LineLooks, UnreadLooks } from "./Looks";
 import { moves } from "../lib/motion";
-import { ReaderPart } from "../reader/Settings";
 import { showFlash } from "../state/attention";
 import { TypingField } from "./TypingField";
 import { PromptPart } from "./Prompt";
@@ -539,7 +538,6 @@ function TerminalPart() {
         {isMac() && <Switch label={t("⌥ como tecla Meta", "⌥ as Meta")} note={t("Con un teclado en español, ⌥ escribe @, # y |: déjalo apagado si los necesitas.", "On many keyboards ⌥ types @, # and |: leave it off if you need them.")} checked={values.optionIsMeta} onChange={(on) => set("optionIsMeta", on)} />}
         <Switch label={t("Lector de pantalla", "Screen reader")} note={t("La terminal dice lo que aparece. Consume algo más.", "The terminal says what appears. Uses a little more.")} checked={values.screenReader} onChange={(on) => set("screenReader", on)} />
       </Group>
-      <ReaderPart />
       <Reset keys={["fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "copyOnSelect", "programsCopy", "scrollSpeed", "scrollback", "optionIsMeta", "screenReader"]} />
     </>
   );
@@ -704,6 +702,11 @@ function Agents() {
         })}
         <AddAgent onDone={look} />
       </Group>
+      <Group title={t("Leer respuestas", "Reading answers")} note={t("La respuesta final de un agente como una página: títulos, tablas y listas. Es su texto, sin resumir ni cambiar, y no sale de este equipo.", "The final answer of an agent as a page: titles, tables and lists. It is its own text, neither summed up nor changed, and it does not leave this computer.")}>
+        <Item label={t("Modo lectura", "Reader mode")}>
+          <Segmented label={t("Modo lectura", "Reader mode")} value={values.reader} onChange={(reader) => set("reader", reader)} options={[{ value: "off", text: t("Apagado", "Off") }, { value: "ask", text: t("Al pedirlo", "When asked") }, { value: "auto", text: t("Abrir las largas", "Open the long ones") }]} />
+        </Item>
+      </Group>
       <GitPart />
     </>
   );
@@ -853,7 +856,7 @@ function HistoryPart() {
   return (
     <>
       <Group title={t("En todos los proyectos", "In all projects")}>
-        <Switch label={t("Recordar los comandos", "Remember commands")} note={t("Para sugerirlos y buscarlos. Lo que parece una clave se oculta antes de guardarse.", "To suggest and search them. What looks like a key is hidden before it is saved.")} checked={values.historyDefault} onChange={(on) => set("historyDefault", on)} />
+        <Switch label={t("Recordar los comandos", "Remember commands")} note={t("Para sugerirlos, buscarlos y verlos en Flow Time Machine, con los traspasos y las recetas ejecutadas. Lo que parece una clave se oculta antes de guardarse.", "To suggest them, search them and see them in Flow Time Machine, with the handoffs and the recipes that ran. What looks like a key is hidden before it is saved.")} checked={values.historyDefault} onChange={(on) => set("historyDefault", on)} />
         <Numeric label={t("Se guardan durante", "They are kept for")} name="historyDays" min={1} max={3650} unit={t("días", "days")} />
         <Field label={t("Nunca se guardan", "Never saved")} note={t("Uno por línea; basta con el principio. Tampoco los que empiezan por un espacio.", "One per line; the beginning is enough. Nor the ones that start with a space.")}>
           {(id) => <textarea id={id} className="mono" rows={3} spellCheck={false} defaultValue={values.historyExclude.join("\n")} onChange={(e) => set("historyExclude", e.target.value.split("\n").map((line) => line.trim()).filter(Boolean))} />}

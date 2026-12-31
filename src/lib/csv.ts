@@ -1,7 +1,15 @@
 /** The rows of a CSV or TSV, with quotes, quoted line breaks and whichever separator it uses. */
 export function readCsv(text: string, max = 200_000): string[][] {
-  const first = text.slice(0, text.indexOf("\n") < 0 ? undefined : text.indexOf("\n"));
-  const separator = [",", ";", "\t", "|"].map((one) => ({ one, count: first.split(one).length })).sort((a, b) => b.count - a.count)[0].one;
+  const separators = new Map([[",", 0], [";", 0], ["\t", 0], ["|", 0]]);
+  let inQuotes = false;
+  for (const char of text) {
+    if (char === '"') inQuotes = !inQuotes;
+    else if (!inQuotes) {
+      if (char === "\n" || char === "\r") break;
+      if (separators.has(char)) separators.set(char, (separators.get(char) ?? 0) + 1);
+    }
+  }
+  const [separator] = [...separators].sort((a, b) => b[1] - a[1])[0];
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";

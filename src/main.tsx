@@ -17,13 +17,15 @@ import { grabFrom } from "./ui/drag";
 import { openAsked } from "./ui/outside";
 import { cameBack, startAttention, useNotices } from "./state/attention";
 import { settleAll, startEditor, useEditor } from "./state/editor";
+import { startFlow } from "./state/flow";
+import { startReader } from "./state/reader";
+import { startRuns } from "./state/run";
 import { offerGit } from "./state/git";
 import { forget, forgetAll, useGiven } from "./state/given";
 import { startAssist } from "./state/assist";
 import { startFar } from "./state/far";
 import { startHistory } from "./state/history";
 import { startInstalled } from "./state/installed";
-import { startReader } from "./reader/state";
 import { startPlans } from "./state/plans";
 import { startPorts } from "./state/ports";
 import { keepScreens, readScreens, startScreens } from "./state/screens";
@@ -75,7 +77,6 @@ async function start() {
   startVoiceKeys();
   // Sent, or given up: what is written next has nothing with it. It goes first, and the rest go on from it.
   listeners.input = (pane, data) => data === "\r" ? sendGiven(pane.id) : data === "\x03" && forget(pane.id);
-  startReader();
   startAttention();
   startEditor();
   startProgress();
@@ -91,6 +92,9 @@ async function start() {
   listeners.view = (file) => (peekAt(null), show(file));
   listeners.closed = forgetAll;
   startScreens();
+  startFlow();
+  startRuns();
+  startReader();
   startAssist();
   startTogether();
   startFar();

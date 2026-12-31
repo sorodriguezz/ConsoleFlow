@@ -61,6 +61,21 @@ export interface ProjectPrefs {
   folded?: boolean;
   inspectorWidth?: number;
 }
+/** Something that happened in a project: a command, or what was prepared for an agent. */
+export interface TimelineEvent {
+  kind: "command" | "handoff";
+  id: number;
+  at: number;
+  title: string;
+  cwd: string | null;
+  exitCode: number | null;
+  durationMs: number | null;
+  target: string | null;
+  evidence: boolean;
+  /** Only when it is asked for whole. */
+  body: string | null;
+}
+export type TimelineKind = "all" | "command" | "failed" | "handoff";
 export interface Suggestion {
   command: string;
   uses: number;
@@ -106,6 +121,12 @@ export interface LangPlace {
 }
 export type LangSaid = { message: string } | { ended: string };
 /** What an agent ended a turn with, as it wrote it. */
+export interface Answer {
+  id: string;
+  at: number;
+  text: string;
+}
+/** What an agent said at the end of a turn, exactly as it wrote it. */
 export interface Answer {
   id: string;
   at: number;
@@ -216,7 +237,7 @@ export interface AgentStatus {
   sessionId: string;
   runId: string;
   conversation: string;
-  state: "ready" | "working" | "waiting" | "failed" | "ended";
+  state: "ready" | "working" | "waiting" | "completed" | "failed" | "ended";
   task: string;
   since: number;
   lastActivity: number;

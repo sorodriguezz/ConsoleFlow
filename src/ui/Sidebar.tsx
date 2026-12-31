@@ -11,7 +11,7 @@ import { shortPath } from "../lib/platform";
 import { addressOf, type Remote } from "../lib/remote";
 import { ACCENTS, sampleOf } from "../lib/theme";
 import { accentNames } from "./accents";
-import { amountOf, amountText, limitName, tightest } from "../lib/usage";
+import { amountOf, amountText, limitName, mainWindows } from "../lib/usage";
 import { brieflyOf, isUnread, needsAnswer, useBells, useNotices } from "../state/attention";
 import { hasAgents, hasGit, hasMeter, hasTalks } from "../state/installed";
 import { agentOf } from "../state/plans";
@@ -26,7 +26,7 @@ import { Divider, IconButton, Mark, ProgressBar, Segmented } from "./bits";
 import { Lines } from "./Diff";
 import { profileEntries, remoteEntries } from "./entries";
 import { useDragged } from "./drag";
-import { Left } from "./Limits";
+import { hasSession, PlanLine } from "./Limits";
 import { UnreadLight, useUnread } from "./Looks";
 import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu } from "./Menu";
@@ -569,12 +569,16 @@ function Plans({ compact }: { compact: boolean }) {
     return { id, left: box.left, bottom: window.innerHeight - box.top + 8 };
   };
   if (known.length === 0) return null;
+  const both = hasSession(known);
   const peek = open ? undefined : known.find((plan) => plan.id === seen?.id);
   return (
-    <div className="plan-box" data-look={look} role="group" aria-label={t("Consumo", "Usage")}>
+    <div className="plan-box" data-look={look} data-both={both || undefined} role="group" aria-label={t("Consumo", "Usage")}>
       {known.map((plan) => {
-        const limit = tightest(plan);
-        const again = limit?.resetsAt ? t(` · se renueva en ${until(limit.resetsAt - Date.now())}`, ` · renews in ${until(limit.resetsAt - Date.now())}`) : "";
+        const windows = mainWindows(plan);
+        const summary = windows.map((limit) => {
+          const again = limit.resetsAt ? t(` · se renueva en ${until(limit.resetsAt - Date.now())}`, ` · renews in ${until(limit.resetsAt - Date.now())}`) : "";
+          return `${limitName(limit)}: ${amountText(Math.round(amountOf(limit.used, all.limitShows)), all.limitShows)}${again}`;
+        });
         const name = hasMany(plan.id, all) ? nameOf(plan.id, plan.account, all) : null;
         return (
           <button
@@ -583,7 +587,7 @@ function Plans({ compact }: { compact: boolean }) {
             className="plan-left"
             aria-haspopup="dialog"
             aria-expanded={open?.id === plan.id}
-            aria-label={`${plan.name}${name ? ` · ${name}` : ""}${limit ? `, ${limitName(limit)}: ${amountText(Math.round(amountOf(limit.used, all.limitShows)), all.limitShows)}${again}` : ""}`}
+            aria-label={[plan.name, name, ...summary].filter(Boolean).join(", ")}
             onPointerEnter={(e) => setSeen(over(plan.id, e.currentTarget))}
             onPointerLeave={() => setSeen(null)}
             onFocus={(e) => e.currentTarget.matches(":focus-visible") && setSeen(over(plan.id, e.currentTarget))}
@@ -594,7 +598,7 @@ function Plans({ compact }: { compact: boolean }) {
               setOpen((was) => (was?.id === plan.id ? null : at));
             }}
           >
-            <Left plan={plan} look={look} whose={name && initialsOf(plan.id, plan.account, all)} />
+            <PlanLine plan={plan} look={look} both={both} compact={compact} whose={name && initialsOf(plan.id, plan.account, all)} />
           </button>
         );
       })}

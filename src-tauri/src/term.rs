@@ -128,6 +128,7 @@ pub struct Launch {
     pub args: Vec<String>,
     pub cwd: String,
     pub env: Vec<(String, String)>,
+    pub wait_for_jobs: bool,
     pub cols: u16,
     pub rows: u16,
 }
@@ -260,12 +261,22 @@ impl Terminals {
             reading.update(|state| state.closed = true);
         });
 
-        // Knows when the program itself ends, whatever it left running with the terminal open.
+        // Local sessions can still have work in their process tree once the main program exits.
         let (waiting, ended, master) = (flow.clone(), session.ended.clone(), session.master.clone());
         let (told, status) = mpsc::channel();
+        let wait_for_jobs = launch.wait_for_jobs;
         std::thread::spawn(move || {
             let status = child.wait().ok();
             ended.store(true, Ordering::SeqCst);
+            if let Some(pid) = pid.filter(|_| wait_for_jobs) {
+                while !waiting.lock().gone {
+                    let table = procs::Table::read();
+                    if !table.tree(pid).into_iter().any(|job| job.pid != pid && table.alive(job)) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+            }
             let _ = told.send(status);
             // On Windows this is what ends the output; on Unix it only lets go of this side.
             drop(master.lock().unwrap_or_else(|p| p.into_inner()).take());
@@ -319,16 +330,22 @@ impl Terminals {
                 }
             }
             // The last word, after every byte: how it ended.
-            let status = status.recv_timeout(Duration::from_secs(2)).ok().flatten();
+            let status = if wait_for_jobs && !flow.lock().gone {
+                status.recv().ok().flatten()
+            } else {
+                status.recv_timeout(Duration::from_secs(2)).ok().flatten()
+            };
             let exit = Exit {
                 exit_code: status.as_ref().map(|s| s.exit_code()),
                 signal: status.as_ref().and_then(|s| s.signal().map(str::to_string)),
             };
             let _ = output.send(InvokeResponseBody::Json(serde_json::to_string(&exit).unwrap_or_default()));
-            let session = all.sessions().remove(&id);
-            if let Some(session) = session {
-                finish(&session);
+            let mut sessions = all.sessions();
+            if sessions.get(&id).is_some_and(|current| Arc::ptr_eq(current, &session)) {
+                sessions.remove(&id);
             }
+            drop(sessions);
+            finish(&session);
         });
         Ok(pid)
     }
@@ -380,6 +397,45 @@ impl Terminals {
         Some(Foreground { name: procs::Table::read().name(leader)?, is_shell: leader == shell })
     }
 
+    /// Waits for the local processes left by a command when its shell returned to the prompt.
+    pub async fn wait_for_jobs(&self, id: &str, since: u64) -> Option<i64> {
+        let session = self.get(id).ok()?;
+        let shell = session.pid?;
+        let mut jobs = None;
+        loop {
+            if session.flow.lock().gone {
+                return None;
+            }
+            let previous: Option<Vec<procs::ProcId>> = jobs.take();
+            let left = tokio::task::spawn_blocking(move || {
+                let table = procs::Table::read();
+                if let Some(previous) = previous {
+                    previous
+                        .into_iter()
+                        .filter(|job| table.alive(*job))
+                        .flat_map(|job| table.tree(job.pid))
+                        .filter(|job| table.alive(*job))
+                        .collect::<std::collections::HashSet<_>>()
+                        .into_iter()
+                        .collect()
+                } else {
+                    table
+                        .tree(shell)
+                        .into_iter()
+                        .filter(|job| job.pid != shell && job.started >= since / 1000 && table.alive(*job))
+                        .collect::<Vec<_>>()
+                }
+            })
+            .await
+            .ok()?;
+            if left.is_empty() {
+                return (!session.flow.lock().gone).then(crate::db::now);
+            }
+            jobs = Some(left);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
     pub fn stats(&self) -> Vec<Stats> {
         self.sessions()
             .iter()
@@ -425,6 +481,10 @@ mod tests {
     }
 
     fn open(terminals: &Arc<Terminals>, script: &str) -> mpsc::Receiver<Said> {
+        open_with_jobs(terminals, script, false)
+    }
+
+    fn open_with_jobs(terminals: &Arc<Terminals>, script: &str, wait_for_jobs: bool) -> mpsc::Receiver<Said> {
         let (tx, rx) = mpsc::channel();
         let channel = Channel::new(move |body| {
             let _ = tx.send(match body {
@@ -437,6 +497,7 @@ mod tests {
             program: "/bin/sh".into(),
             args: vec!["-c".into(), script.into()],
             cwd: "/tmp".into(),
+            wait_for_jobs,
             cols: 80,
             rows: 24,
             ..Default::default()
@@ -522,6 +583,17 @@ mod tests {
         assert!(String::from_utf8_lossy(&out).contains("bye"));
         assert_eq!(exit["exitCode"], 0);
         assert!(started.elapsed() < Duration::from_secs(4));
+    }
+
+    #[test]
+    fn exit_waits_for_local_jobs_when_requested() {
+        let terminals = Arc::<Terminals>::default();
+        let done = std::path::Path::new("/tmp").join(format!("consoleflow-job-{}", uuid::Uuid::new_v4()));
+        let script = format!("(trap '' HUP; sleep 2; touch '{}') & sleep .2", done.display());
+        let rx = open_with_jobs(&terminals, &script, true);
+        let (_, exit) = read_all(&terminals, &rx);
+        assert!(std::fs::remove_file(done).is_ok(), "the background job must finish before exit");
+        assert_eq!(exit["exitCode"], 0);
     }
 
     #[test]

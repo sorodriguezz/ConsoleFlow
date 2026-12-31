@@ -124,7 +124,14 @@ plano y te avisa si algo falla. ConsoleFlow tiene que estar abierto, aunque sea 
 - **Dictado** en Mac: habla en vez de escribir. Tu voz no sale de tu equipo.
 - **Claves protegidas**: un agente puede usar una contraseña sin verla.
 - **Tus servidores** en la barra lateral, a un clic, con sus archivos.
-- **Reader Mode**: lee la respuesta final de un agente con títulos, tablas y letra de texto, o solo lo importante. Se activa en Ajustes → Terminal.
+- **Leer** muestra la respuesta final de Claude Code, Codex o Antigravity como una página, con sus títulos, tablas y listas. El botón resalta cuando merece la pena; también puedes hacer que las largas se abran solas, o apagarlo.
+- **Adjuntar** imágenes, archivos o carpetas al mensaje de un agente desde su cabecera.
+- **Flow Lens** abre la salida de un comando desde el menú del bloque como árbol JSON, tabla CSV con búsqueda, filtros y orden, o informe de pruebas (Node.js y TAP, Vitest, Jest, pytest y Rust) que lleva al primer fallo. La salida original siempre está a un clic.
+- **Flow Handoff** prepara un borrador revisable para otro agente con varias salidas de terminal, selecciones, diffs y notas. Puedes revisar cada fuente y adjuntar archivos.
+- **Flow Watch y Pins** muestran valores fijados y avisan de coincidencias de texto, códigos de salida o cambios en un servicio HTTP local. Las reglas y los pines fijos se guardan por proyecto. Los valores de los monitores se calculan al abrir una terminal del proyecto.
+- **Flow Time Machine** muestra lo que pasó en un proyecto: comandos, resultados y traspasos, cada uno con lo que queda de él, y lo exporta a Markdown. Solo lee, y solo tiene lo que tus ajustes de historial dejan guardar.
+- **Flow Workspaces** guarda la distribución, las carpetas, los monitores y los comandos de inicio de un proyecto en un `consoleflow.json`, y lo abre en otro sitio. Los secretos van por su nombre. Lees cada comando antes de permitir que se ejecute.
+- **Flow Replay y Compare** convierte comandos del historial en una receta con variables. Se detiene en el primer error, pide permiso antes de cada paso que publica y compara dos ejecuciones con los criterios que pongas.
 - **Escribe en varias terminales a la vez.**
 - **Cierra la ventana y todo sigue**, con un aviso si un agente te necesita.
 - **Se actualiza con un botón**, y solo cuando tú lo pulsas.

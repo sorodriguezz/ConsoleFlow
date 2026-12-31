@@ -1,15 +1,16 @@
 import { create } from "zustand";
 import type { AgentStatus, Attachment, Changed, Cli, GitInfo, Profile, Project, ProjectPrefs, Secret, Snippet } from "../lib/contracts";
+import type { HandoffSource } from "../lib/flow";
 import { t } from "../lib/i18n";
 import { errorText, ipc } from "../lib/ipc";
 import { baseName, platform, samePath, within } from "../lib/platform";
 import { isCompact } from "../lib/room";
 import { addressOf, OURS, readArgs, type Remote, sshArgs, wrongWith } from "../lib/remote";
 import type { Job } from "../lib/schedule";
+import type { WorkspaceFile } from "../lib/workspaceFile";
 import type { SessionSays } from "../term/osc";
 import { type Block, closeTerm, type Held, terms, termOf, type Typed } from "../term/term";
 import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, resize, split, type Tab } from "./layout";
-import type { Wish } from "../reader/looks";
 import { flushSettings, settings, useSettings } from "./settings";
 import { accountOf, accountsNow } from "./whose";
 
@@ -27,8 +28,6 @@ export interface Pane {
   remote?: { id: string | null; at: string; /** It takes files there or brings them, and ends. */ copy?: boolean; /** The terminal whose connection it goes through. */ via?: string; /** What runs there stays there, and in which session. */ persist?: boolean; session?: string };
   /** The account of each agent there, when it is not the main one. It does not change while the terminal is open. */
   accounts?: Record<string, string>;
-  /** How the answers of its agent are shown, when it is not as everywhere (`src/reader`). */
-  reader?: Wish;
   /** What is scheduled that it belongs to. It needs no tab: it is behind until somebody wants to see it. */
   job?: string;
   /** What an agent was started with. Not kept: a restored agent starts empty. */
@@ -39,6 +38,16 @@ export type Dialog =
   | { type: "palette"; query?: string }
   | { type: "settings"; section?: string }
   | { type: "history" }
+  | { type: "lens"; pane: string; block: string; command: string; output: string; truncated: boolean }
+  | { type: "handoff"; pane: string | null; source?: HandoffSource }
+  | { type: "watch"; pane: string; selection?: string }
+  /** What happened in a project, to look at it. */
+  | { type: "timeline"; project: string }
+  /** The project as a file, to take it out, or one to look at before opening it. */
+  /** What is done step by step: one of them, or one to write down. */
+  | { type: "recipes"; project: string; id?: string; draft?: string[] }
+  | { type: "workspaceOut"; project: string }
+  | { type: "workspaceIn"; project: string; file: WorkspaceFile }
   /** A file to look at, and not to edit. */
   | { type: "view"; file: Attachment; line: number | null }
   /** Where a name is used, to go to one of them. */
@@ -247,7 +256,11 @@ export function setPrefs(id: string, prefs: Partial<ProjectPrefs>, name?: string
 export async function forgetProject(id: string) {
   await ipc.forgetProject(id);
   set((s) => ({ projects: s.projects.filter((one) => one.id !== id), closed: s.closed.filter((one) => one.panes.every((pane) => pane.projectId !== id)) }));
-  const { prompts } = settings();
+  const { prompts, projectFlows } = settings();
+  if (projectFlows[id]) {
+    const { [id]: _removed, ...remaining } = projectFlows;
+    useSettings.getState().set("projectFlows", remaining);
+  }
   if (prompts.some((one) => one.projectId === id)) useSettings.getState().set("prompts", prompts.filter((one) => one.projectId !== id));
   settle();
   void listeners.keeping();
@@ -343,12 +356,6 @@ export const canResume = (pane: Pane) => pane.agent !== null && pane.agent in RE
 export function noteConversation(id: string, conversation: string | undefined) {
   if (!get().panes[id] || get().panes[id].conversation === conversation) return;
   set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], conversation } } }));
-  settle();
-}
-
-export function noteReader(id: string, reader: Wish | undefined) {
-  if (!get().panes[id] || get().panes[id].reader === reader) return;
-  set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], reader } } }));
   settle();
 }
 
@@ -927,6 +934,19 @@ export function openSaved(raw: unknown) {
   if (!saved) return toast(t("Esa distribución ya no se puede abrir.", "That layout can no longer be opened."));
   bringBack(renamed(saved));
   settle();
+}
+/** Tabs that come from a file, each terminal in its folder: nothing is run in them, and an agent waits to be started. By
+ *  the name each terminal had in the file, the one it has now. */
+export async function openArranged(tabs: { title: string | null; root: Node }[], openings: Record<string, Opening>): Promise<Record<string, string>> {
+  const made = Object.fromEntries(await Promise.all(Object.entries(openings).map(async ([name, opening]) => [name, await newPane(opening)] as const)));
+  const placed = (node: Node): Node => (node.type === "pane" ? { type: "pane", pane: made[node.pane].id } : { ...node, id: crypto.randomUUID(), a: placed(node.a), b: placed(node.b) });
+  const all = tabs.map(({ title, root }): Tab => {
+    const own = placed(root);
+    return { id: crypto.randomUUID(), title, root: own, focused: panesOf(own)[0], maximized: false };
+  });
+  bringBack({ version: 1, tabs: all, active: all[0].id, panes: Object.values(made) });
+  settle();
+  return Object.fromEntries(Object.entries(made).map(([name, pane]) => [name, pane.id]));
 }
 /** The last one that was closed, or that one, under what it showed. */
 export async function reopen(which?: Closed) {

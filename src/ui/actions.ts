@@ -4,8 +4,6 @@ import { type Action, defaultKey, keymap, keyOf, showKey } from "../lib/keys";
 import { isMac, platform } from "../lib/platform";
 import { goToNext } from "../state/attention";
 import { closeInFront, fileInFront, useEditor } from "../state/editor";
-import { toggleReader } from "../reader/Shell";
-import { pick } from "../reader/state";
 import { isPossible } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
 import { toggleTogether } from "../state/together";
@@ -13,9 +11,14 @@ import { toggleVoice, voiceKey } from "../state/voice";
 import {
   activePane, activeTab, closePane, closeWindow, equalizePanes, folderInFront, type InspectorTab, openDialog, openTab, requestQuit, restartPane, reopen, rootInFront, saveLayoutAs,
   selectTab, splitPane, stepPane, stepTab, tabsInOrder, toast, toggleMaximize, useWorkspace, listeners,
+  activeProject,
 } from "../state/workspace";
 import { terms } from "../term/term";
 import { attachPaths, openFile, tellAgent } from "./files";
+import { seeOutput } from "./Lens";
+import { toggleReader } from "../state/reader";
+import { takeWorkspace } from "./Workspaces";
+import { captureSelection } from "./Handoff";
 import { showPast } from "./Past";
 
 export const actionName = (action: Action): string =>
@@ -59,8 +62,14 @@ export const actionName = (action: Action): string =>
     "block.previousFailed": t("Error anterior", "Previous error"),
     "block.attachError": t("Pasar el último error al agente", "Give the last error to the agent"),
     "block.filter": t("Filtrar la última salida…", "Filter the last output…"),
-    "reader.toggle": t("Leer la respuesta final, o volver a la terminal", "Read the final answer, or go back to the terminal"),
-    "reader.selection": t("Leer la selección en Reader Mode", "Read the selection in Reader Mode"),
+    "flow.lens": t("Flow Lens · Ver la última salida", "Flow Lens · View last output"),
+    "flow.handoff": "Flow Handoff…",
+    "flow.watch": "Flow Watch…",
+    "reader.toggle": t("Leer la respuesta del agente", "Read the answer of the agent"),
+    "flow.replay": t("Flow Replay · Recetas y comparaciones", "Flow Replay · Recipes and comparisons"),
+    "flow.workspaceExport": t("Flow Workspaces · Guardar en consoleflow.json…", "Flow Workspaces · Save to consoleflow.json…"),
+    "flow.workspaceImport": t("Flow Workspaces · Abrir un consoleflow.json…", "Flow Workspaces · Open a consoleflow.json…"),
+    "flow.timeline": t("Flow Time Machine · Lo que pasó en el proyecto", "Flow Time Machine · What happened in the project"),
     "file.openUnderCursor": t("Abrir archivo bajo el cursor", "Open file under cursor"),
     "file.attach": t("Adjuntar un archivo…", "Attach a file…"),
     "file.find": t("Buscar un archivo del proyecto", "Find a file of the project"),
@@ -182,7 +191,6 @@ export function perform(action: Action) {
       return zoom(1);
     case "terminal.find":
       if (inEditor()) return void window.dispatchEvent(new Event("cf:find-in-file"));
-      if (document.activeElement?.closest(".reader")) return void window.dispatchEvent(new Event("cf:find-in-answer"));
       return useWorkspace.setState({ finding: activePane()?.id ?? null });
     case "terminal.clear":
       return term()?.xterm.clear();
@@ -198,23 +206,48 @@ export function perform(action: Action) {
       const pane = activePane();
       return pane && useWorkspace.setState({ folded: null, filtering: { pane: pane.id, block: term()?.snapshot().blocks.at(-1)?.id ?? null } });
     }
+    case "flow.lens": {
+      const pane = activePane();
+      const block = term()?.snapshot().blocks.at(-1);
+      if (pane && block) return seeOutput(pane.id, block);
+      return toast(t("Todavía no hay un bloque de salida.", "There is no output block yet."));
+    }
+    case "flow.handoff":
+      return openDialog({ type: "handoff", pane: activePane()?.id ?? null, source: captureSelection(term()?.xterm.getSelection() ?? "", activePane()?.id ?? null) });
+    case "flow.watch": {
+      const pane = activePane();
+      if (pane) return openDialog({ type: "watch", pane: pane.id });
+      return;
+    }
     case "reader.toggle": {
       const pane = activePane();
       return void (pane && toggleReader(pane.id));
     }
-    case "reader.selection": {
-      const [pane, chosen] = [activePane(), term()?.xterm.getSelection() ?? ""];
-      if (!pane || !chosen.trim()) return toast(t("Selecciona antes el texto en la terminal.", "Select the text in the terminal first."));
-      return pick(pane.id, chosen);
+    case "flow.replay": {
+      const project = activeProject();
+      if (project) return openDialog({ type: "recipes", project: project.id });
+      return;
+    }
+    case "flow.workspaceExport": {
+      const project = activeProject();
+      if (project) return openDialog({ type: "workspaceOut", project: project.id });
+      return;
+    }
+    case "flow.workspaceImport":
+      return void takeWorkspace();
+    case "flow.timeline": {
+      const project = activeProject();
+      if (project) return openDialog({ type: "timeline", project: project.id });
+      return;
     }
     case "file.openUnderCursor": {
       const pane = activePane();
       return void (pane && openFile(pane, term()?.underCursor() ?? ""));
     }
     case "file.attach":
-      return void ipc.pickFile().then((path) => {
+      return void ipc.pickFiles().then((paths) => {
         const pane = activePane();
-        if (path && pane) void attachPaths(pane, [path]);
+        if (paths.length && pane) void attachPaths(pane, paths);
       });
     case "file.find":
     case "file.search":

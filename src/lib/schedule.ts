@@ -28,7 +28,7 @@ export interface Job {
 export interface Run {
   at: number;
   end?: number;
-  how: "running" | "ok" | "failed" | "stopped" | "missed";
+  how: "running" | "ok" | "failed" | "stopped" | "detached" | "missed";
   /** Why, or how it was left. */
   says?: string;
   /** The times it was its turn again and this one was still at it. */

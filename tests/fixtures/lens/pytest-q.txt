@@ -1,0 +1,46 @@
+.FF.FsxE                                                                 [100%]
+==================================== ERRORS ====================================
+_________________________ ERROR at setup of test_error _________________________
+
+    @pytest.fixture
+>   def bad(): raise RuntimeError("fixture")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E   RuntimeError: fixture
+
+test_a.py:13: RuntimeError
+=================================== FAILURES ===================================
+_________________________________ test_breaks __________________________________
+
+>   def test_breaks(): assert 1 == 2
+                       ^^^^^^^^^^^^^
+E   assert 1 == 2
+
+test_a.py:3: AssertionError
+____________________________ TestGroup.test_nested _____________________________
+
+self = <test_a.TestGroup object at 0x10b46d3d0>
+
+>   def test_nested(self): assert "a" == "b"
+                           ^^^^^^^^^^^^^^^^^
+E   AssertionError: assert 'a' == 'b'
+E     
+E     - b
+E     + a
+
+test_a.py:5: AssertionError
+________________________________ test_param[2] _________________________________
+
+x = 2
+
+    @pytest.mark.parametrize("x", [1, 2])
+>   def test_param(x): assert x == 1
+                       ^^^^^^^^^^^^^
+E   assert 2 == 1
+
+test_a.py:7: AssertionError
+=========================== short test summary info ============================
+FAILED test_a.py::test_breaks - assert 1 == 2
+FAILED test_a.py::TestGroup::test_nested - AssertionError: assert 'a' == 'b'
+FAILED test_a.py::test_param[2] - assert 2 == 1
+ERROR test_a.py::test_error - RuntimeError: fixture
+3 failed, 2 passed, 1 skipped, 1 xfailed, 1 error in 0.04s

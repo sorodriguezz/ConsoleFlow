@@ -1,5 +1,5 @@
-import { BookOpen,
-  ArchiveRestore, Bell, Bookmark, Bot, CalendarClock, Columns2, CornerUpLeft, FileSearch, Files, Focus, Folder, FolderOpen, Gauge, GitCommitHorizontal, GitCompare, History, Info, Keyboard, KeyRound, LayoutGrid, ListCollapse, ListFilter, LogOut, type LucideIcon, Maximize2, MessageSquareQuote, Mic, MessagesSquare, PanelLeft, PanelRight, Paperclip, PenLine, Plus, RotateCw, Rows2, Save, Search, Server, Settings2,
+import {
+  ArchiveRestore, Bell, BookOpen, Bookmark, Bot, CalendarClock, Columns2, CornerUpLeft, FileSearch, Files, Focus, Folder, FolderOpen, Gauge, GitCommitHorizontal, GitCompare, History, Info, Keyboard, KeyRound, LayoutGrid, ListCollapse, ListFilter, LogOut, type LucideIcon, Maximize2, MessageSquareQuote, Mic, MessagesSquare, PanelLeft, PanelRight, Paperclip, PenLine, Plus, RotateCw, Rows2, Save, Search, Server, Settings2,
   SquareTerminal, SunMoon, TextSearch, X,
 } from "lucide-react";
 import { t } from "../lib/i18n";
@@ -30,6 +30,8 @@ export interface Row {
   group?: string;
   /** Only when it is searched for. */
   quiet?: boolean;
+  /** Takes it out of the list, which stays open. */
+  forget?: { label: string; run: () => void };
   run: (event: { meta: boolean }) => void;
 }
 
@@ -45,13 +47,15 @@ const ICONS: Partial<Record<Action, LucideIcon>> = {
   "file.search": TextSearch,
   "changes.past": GitCommitHorizontal,
   "history.search": History,
+  "flow.timeline": History,
+  "flow.replay": RotateCw,
+  "flow.workspaceExport": LayoutGrid,
+  "flow.workspaceImport": LayoutGrid,
   "command.saved": Bookmark,
   "job.list": CalendarClock,
   "secret.list": KeyRound,
   "pane.together": Keyboard,
   "block.filter": ListFilter,
-  "reader.toggle": BookOpen,
-  "reader.selection": BookOpen,
   "layout.restore": CornerUpLeft,
   "layout.closed": ArchiveRestore,
   "layout.open": LayoutGrid,
@@ -67,6 +71,7 @@ const ICONS: Partial<Record<Action, LucideIcon>> = {
   "draft.edit": PenLine,
   "voice.toggle": Mic,
   "file.attach": Paperclip,
+  "reader.toggle": BookOpen,
   "view.files": Files,
   "changes.show": GitCompare,
   "usage.show": Gauge,
@@ -116,7 +121,7 @@ export function paletteRows(): Row[] {
     ...act(open, ["tab.new", "tab.newWith", "remote.connect", "agent.launch", "agent.prompts", "agent.past", "project.open", "file.find", "file.search", "command.saved", "job.list", "secret.list", "history.search", "layout.restore", "layout.closed", "layout.open"], { "layout.restore": closed.length > 0, "layout.closed": closed.length > 0, "layout.open": layouts.length > 0 }),
     ...shellsInOrder().map(({ profile }) => ({ id: `shell ${profile.id}`, name: t(`Nueva terminal con ${profile.name}`, `New terminal with ${profile.name}`), detail: profile.program, group: open, quiet: true, icon: icon(SquareTerminal), run: () => void openTab({ profile }) })),
     ...[...settings().remotes].sort(byName).map((one, at) => ({ id: `remote ${one.id}`, name: t(`Conectar con ${one.name}`, `Connect to ${one.name}`), detail: addressOf(one), group: servers, quiet: at >= 5, icon: icon(Server), run: () => void connect(one) })),
-    ...act(terminal, ["pane.splitRight", "pane.splitDown", "pane.maximize", "pane.together", "terminal.find", "block.filter", "reader.toggle", "reader.selection", "draft.edit", "voice.toggle", "file.attach", "pane.restart", "pane.close"], { "pane.maximize": several, "pane.together": several, "block.filter": (terms.get(here?.id ?? "")?.snapshot().blocks.length ?? 0) > 0 }),
+    ...act(terminal, ["pane.splitRight", "pane.splitDown", "pane.maximize", "pane.together", "terminal.find", "block.filter", "flow.lens", "flow.handoff", "flow.watch", "flow.timeline", "flow.replay", "flow.workspaceExport", "flow.workspaceImport", "draft.edit", "voice.toggle", "file.attach", "reader.toggle", "pane.restart", "pane.close"], { "pane.maximize": several, "pane.together": several, "block.filter": (terms.get(here?.id ?? "")?.snapshot().blocks.length ?? 0) > 0 }),
     ...hidden(terminal, "terminal.clear", "pane.next", "pane.previous", "pane.equalize", "tab.next", "tab.previous", "layout.save", "block.previous", "block.next", "block.previousFailed", "block.attachError", "file.openUnderCursor"),
     ...act(view, ["view.files", "changes.show", "changes.past", "attention.show", "usage.show", "view.sidebar", "view.inspector", "view.focus", "view.theme"]),
     ...hidden(view, "view.blocks", "view.folded", "zoom.in", "zoom.out", "zoom.reset"),

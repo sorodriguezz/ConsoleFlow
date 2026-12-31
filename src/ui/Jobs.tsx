@@ -42,7 +42,7 @@ function useNow(job: Job) {
   const now = Date.now();
   const soon = running ? (waits ? t("te espera", "waiting for you") : t(`en marcha, ${brief(now - last.at)}`, `running, ${brief(now - last.at)}`)) : next != null ? t(`en ${inShort(next - now)}`, `in ${inShort(next - now)}`) : job.when.kind === "once" && last ? t("ya se hizo", "done") : t("en pausa", "paused");
   const why = last?.says ? `: ${last.says}` : "";
-  const went = !last || running ? "" : last.how === "ok" ? t(`Bien a las ${clock(last.at)}${why}`, `Went well at ${clock(last.at)}${why}`) : last.how === "failed" ? t(`Falló a las ${clock(last.at)}${why}`, `Failed at ${clock(last.at)}${why}`) : last.how === "missed" ? t(`No se ejecutó a las ${clock(last.at)}`, `Did not run at ${clock(last.at)}`) : t(`Se detuvo a las ${clock(last.at)}`, `Stopped at ${clock(last.at)}`);
+  const went = !last || running ? "" : last.how === "ok" ? t(`Bien a las ${clock(last.at)}${why}`, `Went well at ${clock(last.at)}${why}`) : last.how === "failed" ? t(`Falló a las ${clock(last.at)}${why}`, `Failed at ${clock(last.at)}${why}`) : last.how === "detached" ? t("Sigue en el servidor", "Still running on the server") : last.how === "missed" ? t(`No se ejecutó a las ${clock(last.at)}`, `Did not run at ${clock(last.at)}`) : t(`Se detuvo a las ${clock(last.at)}`, `Stopped at ${clock(last.at)}`);
   const skipped = last?.skipped ? t(`se saltó ${last.skipped} ${last.skipped === 1 ? "vez" : "veces"} por seguir en marcha`, `skipped ${last.skipped} ${last.skipped === 1 ? "time" : "times"}, still running`) : "";
   return { running, waits, soon, went, skipped, pane, bad: last?.how === "failed" || last?.how === "missed" };
 }

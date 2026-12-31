@@ -125,8 +125,8 @@ fn claude(answer: &Value) -> Result<(Option<String>, Vec<PlanLimit>), &'static s
             })
         })
         .collect();
-    if limits.is_empty() {
-        for (key, kind) in [("five_hour", "session"), ("seven_day", "weekly")] {
+    for (key, kind) in [("five_hour", "session"), ("seven_day", "weekly")] {
+        if !limits.iter().any(|limit| limit.kind == kind && limit.scope.is_none()) {
             if let Some(used) = used(&rates[key], "utilization_precise", "utilization") {
                 limits.push(PlanLimit {
                     kind,

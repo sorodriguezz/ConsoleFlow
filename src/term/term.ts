@@ -581,6 +581,10 @@ export class Term {
     this.focus();
     return true;
   }
+  /** Its shell waits for a command. Only a shell that marks its prompt says it. */
+  atPrompt(): boolean {
+    return this.view.phase === "running" && !this.view.busy && !this.view.alternate && !!this.promptMarker && !this.promptMarker.isDisposed;
+  }
   /** What is on it, to be read. */
   drawn(): Screen {
     const buffer = this.xterm.buffer.active;
@@ -1579,6 +1583,21 @@ export class Term {
     if (at >= 0) this.view.blocks[at].decoration = decoration ?? null;
   }
 
+  /** Recent logical lines for monitors, read only when a rule is active. */
+  watchOutput(): string {
+    const buffer = this.xterm.buffer.normal;
+    const end = buffer.baseY + buffer.cursorY + 1;
+    const block = this.view.blocks.at(-1);
+    const output = block?.output;
+    const prompt = this.promptMarker;
+    const from = Math.max(output && !output.isDisposed ? output.line : 0, end - 200, 0);
+    // A command typed at a prompt is not a matching line of output.
+    const lines = prompt && !prompt.isDisposed && prompt.line >= from && prompt.line < end
+      ? this.lines(from, prompt.line) + "\n" + this.lines(prompt.line + 1, end)
+      : this.lines(from, end);
+    return lines.slice(-32_768);
+  }
+
   /** What a command printed, as it is in the terminal's memory now. */
   textOf(block: Block, maxLines = 100_000): string {
     const buffer = this.xterm.buffer.normal;
@@ -1601,13 +1620,13 @@ export class Term {
     return out.join("\n").replace(/\s+$/, "");
   }
   /** The same line by line, with where each one is, to go to it. */
-  rowsOf(block: Block | null): { line: number; text: string }[] {
+  rowsOf(block: Block | null, maxLines = Infinity): { line: number; text: string }[] {
     const buffer = this.xterm.buffer.normal;
     const here = buffer.baseY + buffer.cursorY;
     const from = !block || block.output.isDisposed ? 0 : block.output.line;
     const end = block?.end && !block.end.isDisposed ? block.end.line : here + 1;
     const out: { line: number; text: string }[] = [];
-    for (let at = from; at < end; at++) {
+    for (let at = Math.max(from, end - maxLines); at < end; at++) {
       const line = buffer.getLine(at);
       if (!line) continue;
       const wraps = buffer.getLine(at + 1)?.isWrapped === true && at + 1 < end;
@@ -1621,10 +1640,35 @@ export class Term {
   /** That line in the middle of the screen, told apart for a moment. */
   goToLine(line: number) {
     const buffer = this.xterm.buffer.normal;
-    this.xterm.scrollToLine(Math.max(0, line - Math.floor(this.xterm.rows / 3)));
+    this.unfollow();
+    const place = (at: number) => Math.min(buffer.baseY, Math.max(0, at - Math.floor(this.xterm.rows / 3)));
+    this.xterm.scrollToLine(place(line));
     const marker = this.xterm.registerMarker(line - buffer.baseY - buffer.cursorY);
-    if (marker) this.flash(marker);
+    if (!marker) return;
+    this.flash(marker);
+    // A terminal that comes into view can take another width right after, and the line another place. xterm.js goes no further
+    // than the height of its last frame, and a frame can be late: it is looked at until it stays, or whoever reads moves.
+    const box = this.xterm.element;
+    const gestures = ["wheel", "pointerdown", "keydown"];
+    const until = Date.now() + 10_000;
+    let still = 0;
+    const timer = setInterval(() => {
+      if (marker.isDisposed || Date.now() > until) return this.unfollow();
+      if (buffer.viewportY === place(marker.line)) {
+        if (++still > 12) this.unfollow();
+        return;
+      }
+      still = 0;
+      this.xterm.scrollToLine(place(marker.line));
+    }, 60);
+    this.unfollow = () => {
+      clearInterval(timer);
+      for (const what of gestures) box?.removeEventListener(what, this.unfollow, true);
+      this.unfollow = () => {};
+    };
+    for (const what of gestures) box?.addEventListener(what, this.unfollow, { capture: true, passive: true });
   }
+  private unfollow = () => {};
   /** The last lines on screen, for a shell that marks nothing. */
   tail(count = 200): string {
     const buffer = this.xterm.buffer.normal;

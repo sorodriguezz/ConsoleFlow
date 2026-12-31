@@ -247,7 +247,7 @@ async function pictures(language: Language, to: string) {
   const ran: [string, number, number][] = [["pnpm dev", 14, 0], ["pnpm test", 11, 0], ["git push", 8, 0], ["docker compose up -d", 6, 0], ["pnpm build", 5, 1], ["git switch -c cart", 2, 0], ["psql -h localhost shop", 3, 0], ["curl -s localhost:3000/health", 4, 0]];
   await app.eval(async ({ projectId, cwd, ran }) => {
     await window.__cf.ipc.historyClear(projectId);
-    for (const [command, times, exitCode] of ran) for (let n = 0; n < times; n++) await window.__cf.ipc.historyAdd(projectId, { command, cwd, exitCode, startedAt: Date.now() - n * 7_200_000 - 60_000, durationMs: 900 }, 90);
+    for (const [command, times, exitCode] of ran) for (let n = 0; n < times; n++) await window.__cf.ipc.historyAdd(projectId, { command, cwd, exitCode, startedAt: Date.now() - n * 7_200_000 - 60_000, durationMs: 900, output: null }, 90);
   }, { projectId, cwd: shop, ran });
   await goTo(shell1);
   await perform(app, "history.search");

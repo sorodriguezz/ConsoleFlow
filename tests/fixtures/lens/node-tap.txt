@@ -1,0 +1,103 @@
+TAP version 13
+# Subtest: adds
+ok 1 - adds
+  ---
+  duration_ms: 0.412041
+  type: 'test'
+  ...
+# Subtest: breaks
+not ok 2 - breaks
+  ---
+  duration_ms: 0.410334
+  type: 'test'
+  location: '/work/node/a.test.mjs:3:1'
+  failureType: 'testCodeFailure'
+  error: '1 == 2'
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: 2
+  actual: 1
+  operator: '=='
+  stack: |-
+    TestContext.<anonymous> (file:///work/node/a.test.mjs:3:29)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3)
+  ...
+# Subtest: group
+    # Subtest: nested ok
+    ok 1 - nested ok
+      ---
+      duration_ms: 0.21275
+      type: 'test'
+      ...
+    # Subtest: nested breaks
+    not ok 2 - nested breaks
+      ---
+      duration_ms: 0.399667
+      type: 'test'
+      location: '/work/node/a.test.mjs:4:54'
+      failureType: 'testCodeFailure'
+      error: "'a' == 'b'"
+      code: 'ERR_ASSERTION'
+      name: 'AssertionError'
+      expected: 'b'
+      actual: 'a'
+      operator: '=='
+      stack: |-
+        TestContext.<anonymous> (file:///work/node/a.test.mjs:4:87)
+        Test.runInAsyncScope (node:async_hooks:226:14)
+        Test.run (node:internal/test_runner/test:1402:25)
+        Suite.processPendingSubtests (node:internal/test_runner/test:974:18)
+        Test.postRun (node:internal/test_runner/test:1542:19)
+        Test.run (node:internal/test_runner/test:1467:12)
+        async Promise.all (index 0)
+        async Suite.run (node:internal/test_runner/test:1905:7)
+        async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+      ...
+    1..2
+not ok 3 - group
+  ---
+  duration_ms: 1.579125
+  type: 'suite'
+  location: '/work/node/a.test.mjs:4:1'
+  failureType: 'subtestsFailed'
+  error: '1 subtest failed'
+  code: 'ERR_TEST_FAILURE'
+  ...
+# Subtest: skipped one
+ok 4 - skipped one # SKIP
+  ---
+  duration_ms: 0.113459
+  type: 'test'
+  ...
+# Subtest: todo one
+not ok 5 - todo one # TODO
+  ---
+  duration_ms: 0.080917
+  type: 'test'
+  location: '/work/node/a.test.mjs:6:1'
+  failureType: 'testCodeFailure'
+  error: 'todo fails'
+  code: 'ERR_TEST_FAILURE'
+  stack: |-
+    TestContext.<anonymous> (file:///work/node/a.test.mjs:6:48)
+    Test.runInAsyncScope (node:async_hooks:226:14)
+    Test.run (node:internal/test_runner/test:1402:25)
+    Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    Test.postRun (node:internal/test_runner/test:1542:19)
+    Test.run (node:internal/test_runner/test:1467:12)
+    async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+  ...
+1..5
+# tests 6
+# suites 1
+# pass 2
+# fail 2
+# cancelled 0
+# skipped 1
+# todo 1
+# duration_ms 578.168792

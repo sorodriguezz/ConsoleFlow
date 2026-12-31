@@ -155,9 +155,6 @@ export function palette(theme: Theme, accent: string, highContrast: boolean): Re
     "--ok": both(theme.dark ? "#5bd08a" : "#14773a"),
     "--warn": both(theme.dark ? "#f0c05a" : "#8a5a00"),
     "--bad": both(theme.dark ? "#ff6b6b" : "#c4281f"),
-    // What an answer refers to, and what it proposes (`src/reader`).
-    "--refers": both(theme.dark ? "#7db7ff" : "#1f5fbf"),
-    "--plans": both(theme.dark ? "#c39bff" : "#7a3fc4"),
     // Drawn and not written: a yellow that can be read as text on white is brown.
     "--nearly": theme.dark ? "#ffcc33" : "#f0b400",
     "--over": theme.dark ? "#ff5a52" : "#e5342b",

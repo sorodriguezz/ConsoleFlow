@@ -9,7 +9,7 @@
 //! * **Antigravity**: `brain/<id>/.system_generated/logs/transcript_full.jsonl`, its last words before the next message.
 //!
 //! The conversation is the one that is named, or the ones of that folder that said something since then. When there is more
-//! than one, whoever asked knows which one is on its screen (`src/reader/state.ts`).
+//! than one, whoever asked knows which one is on its screen (`src/state/reader.ts`).
 
 use std::collections::HashSet;
 use std::fs::File;

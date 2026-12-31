@@ -86,17 +86,6 @@ Ajustes → Terminal → «Lector de pantalla». VoiceOver: recorre la barra lat
 
 Retoma una de Claude Code, una de Codex y una de Antigravity desde la paleta: cada una debe abrir la conversación elegida, no la última.
 
-## Reader Mode
-
-Con Reader Mode encendido, y con Claude Code, Codex y Antigravity reales, abiertos desde la aplicación y escritos en un shell:
-
-- Al terminar se enciende «Leer» y abre la respuesta correcta, y la línea donde escribes queda a la vista.
-- Con Claude Code escrito en un shell y ya terminado, enciende Reader Mode: debe encenderse el mismo botón.
-- Al pedir permiso, o con un menú como `/model`, se ve la terminal.
-- Dos agentes en la misma carpeta: cada terminal muestra la suya.
-- Interrumpir con Esc no muestra una respuesta anterior como si fuera la nueva.
-- Con VoiceOver, la respuesta se lee entera y las etiquetas se anuncian.
-
 ## Prompts guardados
 
 Guarda uno con un hueco y úsalo en Claude Code, en Codex y en Antigravity. Debe quedar escrito en su mensaje, entero y sin enviarse,
@@ -165,3 +154,19 @@ Con texto en la terminal, sal y vuelve a abrir. Lo anterior debe estar arriba, a
 
 Con la aplicación instalada: suelta una carpeta en su icono del Dock, usa «Abrir con» y ejecuta `open -a ConsoleFlow .`, con ella abierta y
 cerrada. Desde otra aplicación, `sleep 5; printf '\a'` debe hacer saltar el icono. Arrastra texto desde el navegador a una terminal.
+
+
+## Herramientas Flow
+
+- Ejecuta `printf '%s\n' '{"servicio":{"puerto":3000}}'` y abre «Ver salida como…». Expande «servicio», cambia a texto y vuelve a la terminal.
+- Ejecuta `printf '%s\n' 'nombre,estado' 'api,listo'`. Flow Lens debe mostrar el encabezado y una fila CSV.
+- Abre Flow Handoff desde un bloque o un diff. Añade otra salida, un diff y una nota. Revisa o quita cada fuente, elige otro agente abierto y pulsa «Preparar mensaje». El contenido queda en su borrador hasta que lo envíes.
+- En Flow Watch añade una regla con `p95: (.+)` y marca «Fijar valor». Emite `p95: 0.66 ms` y después otro valor. El pin cambia con la última coincidencia. Comprueba también una salida con código distinto de cero. Añade un pin fijo, abre otra terminal del proyecto y reinicia ConsoleFlow. Las reglas y el pin fijo deben reaparecer en el mismo proyecto.
+- Añade un monitor HTTP para un servidor local. Comprueba que el pin cambia al detener el servidor y que Avisos refleja el cambio cuando activaste esa acción.
+- Ejecuta unas pruebas con un fallo y ábrelas en Flow Lens. «Ir al primer fallo» debe llevar a su línea, también después de cambiar el ancho de la ventana.
+- Con el historial activado, abre Flow Time Machine: están los comandos y los traspasos del proyecto, y ninguno de otro. Exporta a Markdown.
+- Guarda un `consoleflow.json` y ábrelo en otro proyecto. Antes de aceptar no debe abrirse ni ejecutarse nada. Un comando con un secreto que no está en ese equipo no se puede elegir.
+- Crea una receta con `git push` en un repositorio de prueba. Debe pedir permiso al llegar a ese paso, y otra vez en la siguiente ejecución. Marca dos ejecuciones y compáralas.
+- Haz sonar una terminal con `printf '\a'`, ve a otra y vuelve: el borde no debe encenderse otra vez.
+- Pide a un agente real una respuesta con una tabla. Al terminar, «Leer» debe resaltar y mostrarla entera. Vuelve con Escape y escribe: la terminal sigue como estaba.
+- Con el clip de la cabecera adjunta una imagen, varios archivos a la vez y una carpeta. Quedan en el mensaje sin enviarse.

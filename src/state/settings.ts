@@ -1,7 +1,7 @@
+import { type FlowRules, readProjectFlows } from "../lib/flow";
+import { readRecipes, type Recipe } from "../lib/recipes";
 import type { Tone } from "../lib/chime";
 import { create } from "zustand";
-import { READER, type ReaderSettings } from "../reader/looks";
-import type { Trial } from "../reader/Trial";
 import type { Plan, Profile, Snippet } from "../lib/contracts";
 import type { Shades, TypingEffect } from "../lib/bursts";
 import { lang, setLanguage } from "../lib/i18n";
@@ -127,14 +127,15 @@ export interface Settings {
   limitShows: LimitShows;
   /** The accounts that were added, besides the main one of each agent. */
   accounts: Account[];
+  projectFlows: Record<string, FlowRules>;
+  /** What somebody does more than once, step by step (Flow Replay). */
+  recipes: Recipe[];
+  /** Reading the answer of an agent as a page: never, when somebody asks, or by itself when it is worth it. */
+  reader: "off" | "ask" | "auto";
   /** What the main one is called, by agent. */
   accountNames: Record<string, string>;
   /** The one that is used in what is opened from now on, by agent. Without it, the main one. */
   accountNow: Record<string, string>;
-  /** How the final answers of the agents are read. */
-  reader: ReaderSettings;
-  /** What came out of comparing the ways of reading, only here. */
-  readerTrials: Trial[];
   /** The window lights up for a moment when an agent finishes. */
   flash: boolean;
   flashLook: FlashLook;
@@ -243,10 +244,11 @@ export const DEFAULTS: Settings = {
   limitLook: "bars",
   limitShows: "left",
   accounts: [],
+  projectFlows: {},
+  recipes: [],
+  reader: "ask",
   accountNames: {},
   accountNow: {},
-  reader: READER,
-  readerTrials: [],
   flash: true,
   flashLook: "edge",
   flashPlace: "window",
@@ -324,8 +326,10 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   const merged = { ...DEFAULTS, ...known };
   merged.prompt = { ...DEFAULTS.prompt, ...merged.prompt };
   merged.versions = { ...DEFAULTS.versions, ...merged.versions };
+  merged.projectFlows = readProjectFlows(merged.projectFlows);
+  merged.recipes = readRecipes(merged.recipes);
+  if (!["off", "ask", "auto"].includes(merged.reader)) merged.reader = DEFAULTS.reader;
   merged.quiet = { ...DEFAULTS.quiet, ...merged.quiet };
-  merged.reader = { ...DEFAULTS.reader, ...merged.reader };
   // Before there were accounts, they were all of the main one.
   merged.plans = merged.plans.map((plan) => ({ ...plan, account: plan.account ?? "" }));
   // There was one theme for both, and an imported one took the place of the light and of the dark.

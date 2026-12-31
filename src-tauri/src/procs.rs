@@ -6,10 +6,10 @@ use std::time::Duration;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
 
 /// A process named by pid *and* start time: a pid reused in the meantime is never signalled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ProcId {
     pub pid: u32,
-    started: u64,
+    pub started: u64,
 }
 
 pub struct Table(System);
@@ -21,7 +21,6 @@ impl Table {
         Table(system)
     }
 
-    #[cfg(unix)]
     pub fn alive(&self, id: ProcId) -> bool {
         self.0.process(Pid::from_u32(id.pid)).is_some_and(|p| {
             p.start_time() == id.started

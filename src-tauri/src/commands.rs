@@ -18,7 +18,7 @@ use crate::agents::{self, Hooks};
 use crate::attach::{Attachment, Attachments, DocBlock};
 use crate::attention::{Attention, Certainty, Kind, Notice, Source};
 use crate::contracts::Approval;
-use crate::db::{Db, HistoryEntry, Project, Snippet, Suggestion};
+use crate::db::{Asked, Db, Event, Handoff, HistoryEntry, Project, Run, Snippet, Suggestion};
 use crate::ledger::{self, UsageRow};
 use crate::net::Failure;
 use crate::term::{self, Terminals};
@@ -185,6 +185,33 @@ pub async fn pick_file(app: AppHandle) -> Result<Option<String>> {
     Ok(pick(&app, |dialog| dialog.blocking_pick_file()).await?.map(|p| p.to_string_lossy().into_owned()))
 }
 
+/// Several at once, of any kind or only pictures.
+#[tauri::command]
+pub async fn pick_files(app: AppHandle, pictures: bool) -> Result<Vec<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    #[cfg(feature = "test-bridge")]
+    if let Some(path) = crate::test_bridge::chosen() {
+        return Ok(vec![path]);
+    }
+    let mut dialog = app.dialog().file();
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
+    if pictures {
+        dialog = dialog
+            .add_filter("PNG, JPEG, GIF, WebP, SVG", &["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "heic"]);
+    }
+    away(move || {
+        let all = dialog.blocking_pick_files().unwrap_or_default();
+        Ok(all
+            .into_iter()
+            .filter_map(|one| one.into_path().ok())
+            .map(|one| one.to_string_lossy().into_owned())
+            .collect())
+    })
+    .await
+}
+
 // ---------------------------------------------------------------------------------------------------
 // Terminals
 
@@ -250,6 +277,7 @@ pub async fn term_open(
         args: spec.args,
         cwd: cwd.clone(),
         env: spec.env,
+        wait_for_jobs: !spec.remote,
         cols: spec.cols,
         rows: spec.rows,
     };
@@ -346,6 +374,11 @@ pub async fn term_foreground(terminals: State<'_, Arc<Terminals>>, id: String) -
 }
 
 #[tauri::command]
+pub async fn term_wait_for_jobs(terminals: State<'_, Arc<Terminals>>, id: String, since: u64) -> Result<Option<i64>> {
+    Ok(terminals.wait_for_jobs(&id, since).await)
+}
+
+#[tauri::command]
 pub async fn term_stats(terminals: State<'_, Arc<Terminals>>) -> Result<Vec<term::Stats>> {
     Ok(terminals.stats())
 }
@@ -415,8 +448,59 @@ pub async fn forget_project(db: State<'_, Db>, id: String) -> Result<()> {
 
 #[tauri::command]
 pub async fn history_add(db: State<'_, Db>, project_id: String, entry: HistoryEntry, keep_days: i64) -> Result<()> {
-    let entry = HistoryEntry { command: secret_scan::hide(&entry.command), ..entry };
+    let entry = away(move || {
+        let output = entry.output.as_deref().map(secret_scan::hide);
+        Ok(HistoryEntry { command: secret_scan::hide(&entry.command), output, ..entry })
+    })
+    .await?;
     db.add_history(&project_id, &entry, keep_days)
+}
+
+#[tauri::command]
+pub async fn handoff_add(db: State<'_, Db>, project_id: String, handoff: Handoff, keep_days: i64) -> Result<()> {
+    let handoff = away(move || {
+        Ok(Handoff { title: secret_scan::hide(&handoff.title), body: secret_scan::hide(&handoff.body), ..handoff })
+    })
+    .await?;
+    db.add_handoff(&project_id, &handoff, keep_days)
+}
+
+#[tauri::command]
+pub async fn timeline(db: State<'_, Db>, project_id: String, asked: Asked) -> Result<Vec<Event>> {
+    db.timeline(&project_id, &asked)
+}
+
+#[tauri::command]
+pub async fn timeline_evidence(
+    db: State<'_, Db>,
+    project_id: String,
+    kind: String,
+    id: i64,
+    keep_days: i64,
+) -> Result<Option<String>> {
+    db.evidence(&project_id, &kind, id, keep_days)
+}
+
+/// What is in it was already hidden, text by text (`hide_secrets`).
+#[tauri::command]
+pub async fn run_add(db: State<'_, Db>, project_id: String, run: Run, keep_days: i64) -> Result<()> {
+    db.add_run(&project_id, &run, keep_days)
+}
+
+#[tauri::command]
+pub async fn runs(db: State<'_, Db>, project_id: String, recipe: String, keep_days: i64) -> Result<Vec<Run>> {
+    db.runs(&project_id, &recipe, keep_days)
+}
+
+/// The same texts with what looks like a credential hidden: what goes to a file is looked at first.
+#[tauri::command]
+pub async fn hide_secrets(texts: Vec<String>) -> Result<Vec<String>> {
+    away(move || Ok(texts.iter().map(|one| secret_scan::hide(one)).collect())).await
+}
+
+#[tauri::command]
+pub async fn history_forget_outputs(db: State<'_, Db>) -> Result<()> {
+    db.forget_outputs()
 }
 
 #[tauri::command]

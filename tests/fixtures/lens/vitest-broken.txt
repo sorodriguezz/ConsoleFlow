@@ -1,0 +1,22 @@
+
+ RUN  v5.1.2 /work/js
+
+ ❯ only/b.test.js (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  only/b.test.js [ only/b.test.js ]
+Error: suite broken
+ ❯ only/b.test.js:1:7
+      1| throw new Error("suite broken");
+       |       ^
+      2|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  14:57:18
+   Duration  348ms (worker 98%, environment 2%)
+

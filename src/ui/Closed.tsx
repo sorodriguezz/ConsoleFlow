@@ -22,7 +22,8 @@ export function Closed() {
         // The folder last: it is what can be cut, and when is what tells two alike apart.
         detail: [what !== one.name && what, t(`hace ${brief(now - one.at)}`, `${brief(now - one.at)} ago`), pane.remote ? pane.remote.at : shortPath(pane.cwd)].filter(Boolean).join(" · "),
         icon: <PaneMark pane={pane} size={15} />,
-        run: ({ meta }) => (meta ? (forgetClosed(one), toast(t(`Se olvidó «${one.name}».`, `“${one.name}” was forgotten.`))) : void reopen(one)),
+        forget: { label: t("Olvidar", "Forget"), run: () => forgetClosed(one) },
+        run: () => void reopen(one),
       };
     });
   }, [closed]);

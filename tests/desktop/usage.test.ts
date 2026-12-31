@@ -56,8 +56,8 @@ describe("the subscriptions", () => {
     const said = await plans();
     expect(said.find((one) => one.id === "claude")).toMatchObject({ plan: "max", problem: null, limits: [{ used: 42 }, { used: 68 }, { used: 12 }] });
     await shut();
-    // The fullest window is the one that matters.
-    expect(await app.eval(() => document.querySelector(".plan-left")?.getAttribute("aria-label"))).toMatch(/^Claude Code, Semana: queda 32 %/);
+    // Both main windows are visible in the sidebar.
+    expect(await app.eval(() => document.querySelector(".plan-left")?.getAttribute("aria-label"))).toMatch(/^Claude Code, Sesión: queda 58 %.*, Semana: queda 32 %/);
     // Its mark says whose it is; pointing at it shows the rest.
     expect(await app.eval(() => document.querySelector(".plan-left svg.mark") !== null)).toBe(true);
     const point = (type: string) => app.eval((type) => { document.querySelector(".plan-left")!.dispatchEvent(new PointerEvent(type, { bubbles: true, relatedTarget: document.body })); }, type);
@@ -83,7 +83,7 @@ describe("the row of what is left", () => {
     for (const width of [160, 232, 420]) {
       await set(app, "sidebarWidth", width);
       await sleep(150);
-      expect(await seen(), String(width)).toEqual({ says: width === 160 ? ["100", "19", "44m"] : ["100%", "19%", "44m"], cut: false, inside: true, settings: true, word: true });
+      expect(await seen(), String(width)).toEqual({ says: width === 160 ? ["100", "100", "40", "19", "44m", "70"] : ["100%", "100%", "40%", "19%", "44m", "70%"], cut: false, inside: true, settings: true, word: true });
       if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, `limites-${width}.png`));
     }
     // The others fit too, from the narrowest one.
@@ -99,11 +99,14 @@ describe("the row of what is left", () => {
       }
     }
     await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "usage" } }));
-    // Whose it is and its number are level in all of them.
-    const level = () => app.eval(() => [...document.querySelectorAll(".left")].every((one) => { const [a, b] = [one.querySelector(".who-left")!, one.querySelector("b")!].map((it) => it.getBoundingClientRect()); return Math.abs(a.top + a.height / 2 - b.top - b.height / 2) < 2 && b.left > a.left; }));
+    // Each agent has its mark once, and its limits are level and under the ones of the others.
+    const level = () => app.eval(() => [...document.querySelectorAll(".plan-box")].every((box) => {
+      const lines = [...box.querySelectorAll(".plan-left")].map((line) => ({ marks: line.querySelectorAll("svg.mark").length, cells: [...line.querySelectorAll(".left")].map((one) => one.getBoundingClientRect()) }));
+      return lines.every(({ marks, cells }) => marks === 1 && cells.length === 2 && Math.abs(cells[0].top - cells[1].top) < 1 && cells.every((cell, at) => Math.abs(cell.left - lines[0].cells[at].left) < 1));
+    }));
     await app.until("each one, to choose", () => document.querySelectorAll(".limit-look").length === 6);
     expect(await level()).toBe(true);
-    expect(await app.eval(() => [...document.querySelectorAll<HTMLElement>(".limit-look, .limit-look b")].some((one) => one.scrollWidth > one.clientWidth || one.scrollHeight > one.clientHeight + 1))).toBe(false);
+    expect(await app.eval(() => [...document.querySelectorAll<HTMLElement>(".limit-look, .limit-look b")].filter((one) => one.scrollWidth > one.clientWidth || one.scrollHeight > one.clientHeight + 1).map((one) => `${one.className} ${one.textContent} ${one.scrollWidth}/${one.clientWidth} ${one.scrollHeight}/${one.clientHeight}`))).toEqual([]);
     if (process.env.SHOTS) {
       await app.eval(() => document.querySelector(".limit-look")!.scrollIntoView({ block: "center" }));
       await sleep(400);
@@ -127,6 +130,14 @@ describe("the row of what is left", () => {
       await app.snapshot(join(process.env.SHOTS, "limites-iconos.png"));
       await app.resize(1280, 800);
     }
+    // One that only has a week keeps it under the weeks of the others.
+    await app.eval((week) => window.__cf.settings.setState((s: any) => ({ settings: { ...s.settings, limitLook: "fill", theme: "dark", plans: s.settings.plans.map((plan: any) => (plan.id === "agy" ? { ...plan, limits: [week] } : plan)) } })), { kind: "weekly", scope: null, minutes: null, used: 94, resetsAt: null });
+    await sleep(600);
+    const lefts = await app.eval(() => [...document.querySelectorAll(".sidebar .plan-left")].map((line) => [...line.querySelectorAll(".left")].at(-1)!.getBoundingClientRect().left));
+    expect(new Set(lefts).size).toBe(1);
+    if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, "limites-solo-semana.png"));
+    await set(app, "limitLook", "bars");
+    await set(app, "theme", "light");
     await app.eval((all) => window.__cf.settings.setState((s: any) => ({ settings: { ...s.settings, plans: all } })), before);
   });
 });
@@ -231,66 +242,22 @@ describe("agents at work", () => {
     await eventually("gone", async () => (await row()) === null);
   });
 
-  // Nothing but its screen says that it stopped: `claude` typed in a shell is like this too.
-  it.each(["codex", "agy"])("%s that finished where nobody was looking stays unread until it is opened", async (name) => {
+  it.each(["codex", "agy"])("%s does not announce completion when the terminal becomes quiet", async (name) => {
     const program = join(work, name);
     copyFileSync(quiet, program);
-    // Whoever is at the machine may be in another window, and what ends behind it is not seen.
-    const inFront = () => app.eval(() => window.__cf.workspace.setState({ windowFocused: true }));
     const id = await newTab(app);
     await app.shows(/%/, id);
-    const look = () => app.eval((id) => {
-      const row = document.querySelector(`[data-session="${id}"] .session`)!;
-      const { tabs, active } = window.__cf.workspace.getState();
-      const tab = tabs.find((one: { focused: string }) => one.focused === id);
-      return { unread: !!row.closest(".entry.unread") && !!row.querySelector(".who.done") && row.textContent!.includes("Sin leer"), working: !!row.querySelector(".who.working"), front: tab.id === active };
-    }, id);
     await app.type(`${program}\r`, id);
     await app.shows("agente callado", id);
-    // In front, its end is seen as it happens.
     await app.type("hola\r", id);
-    await eventually("at work", async () => (await look()).working);
-    await sleep(3300);
+    const observed = () => app.eval((id) => window.__cf.workspace.getState().observed[id], id);
+    await eventually("at work", async () => (await observed()) != null);
+    await newTab(app);
     await app.type("basta\r", id);
-    await eventually("at rest", async () => !(await look()).working);
+    await eventually("at rest", async () => (await observed()) === null);
     await sleep(2500);
-    await inFront();
-    await sleep(300);
-    expect(await look()).toEqual({ unread: false, working: false, front: true });
-    // From another tab, it is not.
-    await app.type("hola\r", id);
-    await eventually("at work again", async () => (await look()).working);
-    await newTab(app);
-    await sleep(3300);
-    await app.type("basta\r", id);
-    await eventually("unread", async () => (await look()).unread);
-    expect(await look()).toEqual({ unread: true, working: false, front: false });
-    // Its row says it, and not a message over the rest.
-    expect(await app.eval(() => document.querySelector(".toasts")?.textContent ?? "")).not.toMatch(/terminó/);
-    if (process.env.SHOTS) {
-      await set(app, "theme", name === "agy" ? "dark" : "light");
-      for (const at of [0, 1]) {
-        await app.snapshot(join(process.env.SHOTS, `sin-leer-${name}-${at}.png`));
-        await sleep(3000);
-      }
-    }
-    // Working again is what counts, and its new end is news again.
-    await app.type("hola\r", id);
-    await eventually("busy", async () => (await look()).working && !(await look()).unread);
-    await app.type("basta\r", id);
-    await eventually("unread again", async () => (await look()).unread);
-    await app.eval((id) => document.querySelector<HTMLElement>(`[data-session="${id}"] .session`)!.click(), id);
-    await eventually("read", async () => {
-      await inFront();
-      const now = await look();
-      return now.front && !now.unread;
-    });
-    // An answer of a moment is news too, if something was asked.
-    await newTab(app);
-    await app.type("hola\r", id);
-    await eventually("a moment", async () => (await look()).working);
-    await app.type("basta\r", id);
-    await eventually("unread, though short", async () => (await look()).unread);
+    const ended = await app.eval(async (id) => (await window.__cf.ipc.notices()).some((n: { kind: string; sessionId: string }) => n.kind === "finished" && n.sessionId === id), id);
+    expect(ended).toBe(false);
     await app.type("fin\r", id);
   });
 });
