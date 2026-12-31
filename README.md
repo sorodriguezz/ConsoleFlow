@@ -125,6 +125,7 @@ are told if something fails. ConsoleFlow has to be open, even if its window is c
 - **Dictation** on Mac: speak instead of typing. Your voice does not leave your computer.
 - **Protected keys**: an agent can use a password without seeing it.
 - **Your servers** in the sidebar, one click away, with their files.
+- **Reader Mode**: read the final answer of an agent with headings, tables and text letters, or only what matters. Turn it on in Settings → Terminal.
 - **Type in several terminals at once.**
 - **Close the window and everything goes on**, with a notice if an agent needs you.
 - **One-button updates**, and only when you press it.

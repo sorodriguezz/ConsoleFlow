@@ -77,6 +77,18 @@ pantalla real, y ahí medir latencia no dice nada.
   teclado dio 2,6 % y 2,8 %, dentro del margen que ya se había visto. Lo demás varía lo mismo que de una vez a otra. La memoria tras 100 terminales sube y baja según cuándo limpie WebKit, así que
   ahora se cuenta también cuántas terminales cerradas siguen en ella.
 
+- **El historial ocupaba 16 veces lo necesario** (corregido, 30-12-2026). Con 10.000 líneas de 142 columnas, las celdas de cada terminal
+  pasan de 16,3 MB a 1,0 MB. Con cuatro terminales así, el proceso de la interfaz dio una mediana de 263 MB sin el cambio (de 205 a 326, 8
+  tandas) y de 194 MB con él (de 138 a 300, 8 tandas), alternando las dos formas en el mismo binario. La dispersión es de WebKit, que en una
+  aplicación quieta no recoge lo que ya no se usa. La velocidad con salida masiva queda igual: unos 85 MB/s de `cat` y unos 36 MiB/s con
+  ocho terminales, de las dos formas.
+- **Las marcas de los comandos que ya no se recuerdan quedaban vivas** (corregido, 30-12-2026). Tras 1.200 comandos en una terminal había
+  3.602 marcas; ahora, 1.502, y no crecen.
+- **Las luces de «sin leer» que siguen hasta leerlo se repintaban en cada cuadro** (corregido, 30-12-2026). «Luz que recorre» gastaba
+  cerca de un 30 % de un núcleo entre los tres procesos, y ahora un 3 %. «Aurora», de 29 % a 2 %. «Reflejo», de 25 % a 3 %.
+- **Un agente trabajando cuesta** alrededor de un 15 % de un núcleo a la vista y entre un 6 % y un 9 % en otra pestaña, con doce dibujos por segundo.
+  Espaciar los acuses de recibo de 20 a 500 ms no dio una diferencia clara, y se dejó como estaba.
+
 El arranque se reparte así, en una muestra de 8 con el equipo cargado: unos 320 ms de macOS preparando la ventana y WebKit, 50 ms de la página
 y 165 ms del shell y su primer prompt.
 

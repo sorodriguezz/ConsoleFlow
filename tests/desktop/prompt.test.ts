@@ -90,6 +90,44 @@ describe("the prompt", () => {
     await app.shows(/\ue0b4 ❯$/);
   });
 
+  it("the ones that were already drawn take the new colours too, also the one that waits", async () => {
+    await change(app, { style: "ribbon", twoLines: true, icons: true, scheme: "accent" });
+    await app.eval(() => window.__cf.settings.getState().set("accent", "neon-pink"));
+    await sleep(400);
+    await app.type("clear\r");
+    await sleep(500);
+    await run(app, "echo uno");
+    await run(app, "echo dos");
+    /** The grounds and the colours of letter that there are, and in how many lines. */
+    const colors = () => app.eval(() => {
+      const term = [...window.__cf.terms.values()].find((one: { snapshot(): { integrated: boolean } }) => one.snapshot().integrated)!;
+      const { active } = term.xterm.buffer;
+      const lines: string[][] = [];
+      for (let y = 0; y < active.length; y++) {
+        const found = new Set<string>();
+        for (let x = 0; x < term.xterm.cols; x++) {
+          const cell = active.getLine(y)?.getCell(x);
+          if (cell?.isBgRGB()) found.add(`bg ${cell.getBgColor().toString(16)}`);
+          if (cell?.isFgRGB()) found.add(`fg ${cell.getFgColor().toString(16)}`);
+        }
+        if ([...found].some((one) => one.startsWith("bg"))) lines.push([...found]);
+      }
+      return lines;
+    }) as Promise<string[][]>;
+    const pink = await colors();
+    expect(pink.length).toBeGreaterThanOrEqual(3);
+    if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, "prompt-rosa.png"));
+    await app.eval(() => window.__cf.settings.getState().set("accent", "neon-yellow"));
+    await eventually("the new ones", async () => (await colors()).flat().every((one) => !pink[0].slice(0, 2).includes(one)));
+    const yellow = await colors();
+    expect(yellow.length).toBe(pink.length);
+    if (process.env.SHOTS) await app.snapshot(join(process.env.SHOTS, "prompt-amarillo.png"));
+    // The next one that the shell draws is one more like them.
+    await run(app, "echo tres");
+    expect(new Set((await colors()).slice(0, -1).map(String)).size).toBeLessThanOrEqual(new Set(yellow.map(String)).size);
+    await app.eval(() => window.__cf.settings.getState().set("accent", "theme"));
+  });
+
   it("is drawn in the order that was chosen, and counts what changed and what is left to push and to pull", async () => {
     const far = repo("web/lejos", "main");
     const git = (...args: string[]) => execFileSync("git", ["-C", far, "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", ...args]);

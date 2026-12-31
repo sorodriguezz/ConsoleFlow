@@ -7,6 +7,7 @@ import { Bursts, type Cell, drawnOf } from "../lib/bursts";
 import { duration } from "../lib/format";
 import { lang, t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
+import { today } from "../lib/marked";
 import { moves } from "../lib/motion";
 import { isMac, isWindows, platform } from "../lib/platform";
 import { terminalTheme } from "../lib/theme";
@@ -17,6 +18,8 @@ import type { Attachment, Run } from "../lib/contracts";
 import { around, chosenIn, compare, mayAsk, placeIn, type Piece, type Screen, sentAt, sentText, steps, traceOf, writtenBefore } from "./message";
 import { headOf, hopDown, hopUp, type Inside, seenIn } from "./hop";
 import { type Progress, readClipboard, readCommand, readCwd, readNotification, readPieces, readProgress, readSession, type SessionSays } from "./osc";
+import { Packer, recolor, startOf } from "./pack";
+import { retintPrinted } from "./chosen";
 import { runsOf } from "./runs";
 import { Typing } from "./typing";
 
@@ -133,9 +136,13 @@ export type Held = { kind: "text" | "path"; text: string } | { kind: "file"; tex
 /** Letters with a colour that is not in the terminal, and which ones they were. */
 interface Painted {
   decoration: IDecoration;
+  marker: IMarker;
+  color: string;
   x: number;
   width: number;
   text: string;
+  /** Seen as it was once its line had gone up, where nobody writes any more. */
+  settled?: boolean;
 }
 
 /** Acknowledged in portions of this size: often enough not to stop the program, not once per write. */
@@ -182,6 +189,7 @@ export class Term {
   readonly xterm: Terminal;
   readonly search = new SearchAddon();
   private readonly fitter = new FitAddon();
+  private readonly packer: Packer;
   private gl: WebglAddon | null = null;
   private readonly host = document.createElement("div");
   private view: TermView;
@@ -250,11 +258,14 @@ export class Term {
     this.host.className = "term-host";
     const { xterm } = this;
     mendColors(xterm);
+    retintPrinted(xterm, () => (this.agent && xterm.modes.mouseTrackingMode !== "none" ? (xterm.options.theme?.selectionBackground ?? null) : null), today);
+    this.packer = new Packer(xterm, () => this.parsed);
     xterm.loadAddon(this.fitter);
     xterm.loadAddon(this.search);
     xterm.loadAddon(new Unicode11Addon());
     xterm.unicode.activeVersion = "11";
     xterm.onWriteParsed(() => {
+      this.packer.stir();
       this.fade();
       this.typed();
       this.burst();
@@ -272,10 +283,17 @@ export class Term {
     });
     xterm.onBell(() => this.events.bell?.());
     xterm.onResize(({ cols, rows }) => {
+      this.packer.stir();
+      // With another width the letters go to other places, and the colours do not.
+      for (const one of this.painted) one.settled = false;
+      this.fade();
       this.resized(cols, rows);
       this.seekAsked();
     });
-    xterm.buffer.onBufferChange((buffer) => this.update({ alternate: buffer.type === "alternate" }));
+    xterm.buffer.onBufferChange((buffer) => {
+      this.setAside(buffer.type === "alternate");
+      this.update({ alternate: buffer.type === "alternate" });
+    });
     xterm.onScroll(() => this.scrolled());
     xterm.onSelectionChange(() => {
       // Finding selects too, with the keyboard in its own field: that is not somebody choosing what to copy.
@@ -333,6 +351,11 @@ export class Term {
     }
     this.xterm.options.theme = theme;
     this.fit();
+  }
+
+  /** The prompts that are already drawn, with the colours they have now. */
+  repaint() {
+    recolor(this.xterm, today);
   }
 
   // --- What the interface sees --------------------------------------------------------------------
@@ -891,6 +914,7 @@ export class Term {
     this.xterm.focus();
   }
   private scrolled() {
+    this.packer.stir();
     const { viewportY, baseY, type } = this.xterm.buffer.active;
     const scrolled = viewportY < baseY;
     // Only while somebody goes through it: following the end, it would cover a line of what is being printed.
@@ -922,9 +946,9 @@ export class Term {
     const least = Math.max(busy && !busy.start.isDisposed ? busy.start.line + 1 : 0, buffer.viewportY - 20_000);
     const read = (y: number) => buffer.getLine(y)?.translateToString(true) ?? "";
     for (let y = by > 0 ? Math.max(from, least) : from; y >= least && y < buffer.length; y += by) {
-      const line = buffer.getLine(y);
+      const line = startOf(this.xterm, y);
       // Looking at two cells is a small part of reading the line.
-      if (!line || line.isWrapped || !mayAsk(line.getCell(0)?.getChars() ?? "", line.getCell(1)?.getChars() ?? "")) continue;
+      if (!line || line.wrapped || !mayAsk(line.first, line.second)) continue;
       const text = sentText([y, y + 1, y + 2, y + 3].map(read), y > 0 ? read(y - 1) : "");
       if (text) return { line: y, text };
     }
@@ -1048,6 +1072,20 @@ export class Term {
     if (!screen) return least;
     const [top, row] = [screen.top - this.host.getBoundingClientRect().top, screen.height / this.xterm.rows];
     return Math.round(top + row * Math.max(1, Math.ceil((least - top) / row)));
+  }
+
+  /** Where the message that is being written begins, from the top of the terminal: what goes over the rest leaves it in
+   *  sight. `null` when it is not known, or not at the bottom. */
+  askTop(): number | null {
+    const screen = this.host.querySelector(".xterm-screen")?.getBoundingClientRect();
+    const { viewportY, baseY } = this.xterm.buffer.active;
+    if (!screen || viewportY !== baseY) return null;
+    const drawn = this.drawn();
+    let [top] = around(drawn);
+    if (!mayAsk(drawn.cells[top].join(""), "")) return null;
+    // The frame over it is of it.
+    if (top > 0 && /^[\s\u2500-\u257f]*[\u2500-\u257f]{8}[\s\u2500-\u257f]*$/.test(drawn.cells[top - 1].join(""))) top--;
+    return top < this.xterm.rows * 0.45 ? null : Math.floor(screen.top - this.host.getBoundingClientRect().top + (top * screen.height) / this.xterm.rows);
   }
 
   /** The wheel, for a program that has the whole screen or takes the mouse: one step for each line the fingers went over.
@@ -1206,6 +1244,7 @@ export class Term {
     // The colours stay with what was run, while it is there.
     this.painted = [...this.painted, ...this.paint.decorations].slice(-400);
     this.paint = { key: "", decorations: [] };
+    if (this.xterm.buffer.active.type === "alternate") this.setAside(true);
     if (this.wrote === "") return;
     this.wrote = "";
     this.events.typed?.(null);
@@ -1214,14 +1253,31 @@ export class Term {
   private fade() {
     if (this.painted.length === 0) return;
     const buffer = this.xterm.buffer.normal;
-    this.painted = this.painted.filter(({ decoration, x, width, text }) => {
-      const { marker } = decoration;
+    this.painted = this.painted.filter((one) => {
+      const { decoration, marker, x, width, text } = one;
       if (marker.isDisposed) return false;
-      // What went up is not written on any more.
-      if (marker.line < buffer.baseY || buffer.getLine(marker.line)?.translateToString(false, x, x + width) === text) return true;
+      if (one.settled) return true;
+      // It may have been drawn over and gone up at once: it is looked at there one last time.
+      if (buffer.getLine(marker.line)?.translateToString(false, x, x + width) === text) {
+        one.settled = marker.line < buffer.baseY;
+        return true;
+      }
       decoration.dispose();
       return false;
     });
+  }
+  /** xterm.js colours by the number of the row, whatever screen it is of: the ones of a command would be seen over the program
+   *  that takes the whole screen, on the words that fall there. */
+  private setAside(away: boolean) {
+    for (const one of this.painted) {
+      one.decoration.dispose();
+      if (!away) one.decoration = this.tint(one.marker, one.x, one.width, one.color) ?? one.decoration;
+    }
+  }
+  private tint(marker: IMarker, x: number, width: number, color: string) {
+    const decoration = this.xterm.registerDecoration({ marker, x, width, foregroundColor: color });
+    decoration?.onRender((element) => (element.style.pointerEvents = "none"));
+    return decoration;
   }
   /** Looked at each time something is drawn: the shell is who writes the line, with its own keys and its own history. */
   private typed() {
@@ -1314,10 +1370,9 @@ export class Term {
         while (next < to && places[next]?.row === row) next++;
         const last = places[next - 1];
         const marker = this.xterm.registerMarker(row - buffer.baseY - buffer.cursorY);
-        const decoration = marker && this.xterm.registerDecoration({ marker, x, width: last.x + last.width - x, foregroundColor: color });
-        decoration?.onRender((element) => (element.style.pointerEvents = "none"));
         const width = last.x + last.width - x;
-        if (decoration) this.paint.decorations.push({ decoration, x, width, text: buffer.getLine(row)?.translateToString(false, x, x + width) ?? "" });
+        const decoration = marker && this.tint(marker, x, width, color);
+        if (decoration) this.paint.decorations.push({ decoration, marker, color, x, width, text: buffer.getLine(row)?.translateToString(false, x, x + width) ?? "" });
         at = next;
       }
     }
@@ -1460,7 +1515,13 @@ export class Term {
       end: null,
       decoration: null,
     };
-    const blocks = [...this.view.blocks, block].slice(-MAX_BLOCKS);
+    const all = [...this.view.blocks, block];
+    const blocks = all.slice(-MAX_BLOCKS);
+    // The ones that are no longer in the index leave nothing behind: neither their line nor their places.
+    for (const one of all.slice(0, -MAX_BLOCKS)) {
+      one.decoration?.dispose();
+      for (const place of [one.start, one.output, one.end]) place?.dispose();
+    }
     this.update({ blocks, busy: block });
     this.decorate(block);
     if (!this.agent && agentIn(command)) this.follow(true);
@@ -1716,6 +1777,7 @@ export class Term {
   dispose() {
     this.gone = true;
     clearTimeout(this.rests);
+    this.packer.stop();
     this.over.stop();
     this.follow(false);
     this.generation++;

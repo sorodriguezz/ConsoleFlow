@@ -87,7 +87,7 @@ fn latest(files: impl Iterator<Item = PathBuf>) -> Vec<(PathBuf, i64)> {
     all.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
     all
 }
-fn inside(folder: &Path) -> impl Iterator<Item = PathBuf> {
+pub fn inside(folder: &Path) -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(folder).into_iter().flatten().flatten().map(|entry| entry.path())
 }
 
@@ -160,6 +160,31 @@ fn claude_one(file: &Path, at: i64) -> Option<Talk> {
     talk(file.file_stem()?.to_str()?, &title, &dir, at)
 }
 
+/// Where a conversation of Claude Code began, unless a program had it.
+pub fn claude_dir(file: &Path) -> Option<String> {
+    let mut found = None;
+    begin(file, |line| {
+        let program = line["entrypoint"].as_str().is_some_and(|from| from.starts_with("sdk"));
+        found = line["cwd"].as_str().filter(|_| !program).map(str::to_string);
+        program || found.is_some()
+    });
+    found
+}
+/// Which one of Codex it is and where, unless a program had it.
+pub fn codex_meta(file: &Path) -> Option<(String, String)> {
+    let mut found = None;
+    begin(file, |line| {
+        let what = &line["payload"];
+        let program = what["source"] == "exec" || what["source"].is_object();
+        if line["type"] == "session_meta" && !program {
+            found = what["id"].as_str().zip(what["cwd"].as_str()).map(|(id, dir)| (id.into(), dir.into()));
+        }
+        // It is what they begin with.
+        true
+    });
+    found
+}
+
 fn codex(home: &Path) -> Vec<Talk> {
     let names: HashMap<String, String> = std::fs::read_to_string(home.join("session_index.jsonl"))
         .unwrap_or_default()
@@ -196,7 +221,7 @@ fn codex_one(file: &Path, at: i64, names: &HashMap<String, String>) -> Option<Ta
 }
 
 /// Its database may be open, with the last of it still apart: a copy is read, with both.
-fn agy(home: &Path) -> Option<Vec<Talk>> {
+pub fn agy(home: &Path) -> Option<Vec<Talk>> {
     let from = home.join("conversation_summaries.db");
     if !from.is_file() {
         return None;

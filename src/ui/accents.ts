@@ -22,4 +22,5 @@ export const accentNames = (): Record<(typeof ACCENTS)[number]["id"], string> =>
   "neon-orange": t("Naranja neón", "Neon orange"),
   "neon-pink": t("Rosa neón", "Neon pink"),
   "neon-purple": t("Morado neón", "Neon purple"),
+  "neon-rainbow": t("Arcoíris neón", "Neon rainbow"),
 });

@@ -4,6 +4,8 @@ import { type Action, defaultKey, keymap, keyOf, showKey } from "../lib/keys";
 import { isMac, platform } from "../lib/platform";
 import { goToNext } from "../state/attention";
 import { closeInFront, fileInFront, useEditor } from "../state/editor";
+import { toggleReader } from "../reader/Shell";
+import { pick } from "../reader/state";
 import { isPossible } from "../state/installed";
 import { settings, useSettings } from "../state/settings";
 import { toggleTogether } from "../state/together";
@@ -57,6 +59,8 @@ export const actionName = (action: Action): string =>
     "block.previousFailed": t("Error anterior", "Previous error"),
     "block.attachError": t("Pasar el último error al agente", "Give the last error to the agent"),
     "block.filter": t("Filtrar la última salida…", "Filter the last output…"),
+    "reader.toggle": t("Leer la respuesta final, o volver a la terminal", "Read the final answer, or go back to the terminal"),
+    "reader.selection": t("Leer la selección en Reader Mode", "Read the selection in Reader Mode"),
     "file.openUnderCursor": t("Abrir archivo bajo el cursor", "Open file under cursor"),
     "file.attach": t("Adjuntar un archivo…", "Attach a file…"),
     "file.find": t("Buscar un archivo del proyecto", "Find a file of the project"),
@@ -178,6 +182,7 @@ export function perform(action: Action) {
       return zoom(1);
     case "terminal.find":
       if (inEditor()) return void window.dispatchEvent(new Event("cf:find-in-file"));
+      if (document.activeElement?.closest(".reader")) return void window.dispatchEvent(new Event("cf:find-in-answer"));
       return useWorkspace.setState({ finding: activePane()?.id ?? null });
     case "terminal.clear":
       return term()?.xterm.clear();
@@ -192,6 +197,15 @@ export function perform(action: Action) {
     case "block.filter": {
       const pane = activePane();
       return pane && useWorkspace.setState({ folded: null, filtering: { pane: pane.id, block: term()?.snapshot().blocks.at(-1)?.id ?? null } });
+    }
+    case "reader.toggle": {
+      const pane = activePane();
+      return void (pane && toggleReader(pane.id));
+    }
+    case "reader.selection": {
+      const [pane, chosen] = [activePane(), term()?.xterm.getSelection() ?? ""];
+      if (!pane || !chosen.trim()) return toast(t("Selecciona antes el texto en la terminal.", "Select the text in the terminal first."));
+      return pick(pane.id, chosen);
     }
     case "file.openUnderCursor": {
       const pane = activePane();

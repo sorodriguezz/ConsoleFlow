@@ -25,9 +25,11 @@ import { AskedHere } from "./Secrets";
 import { isPossible } from "../state/installed";
 import { Above, Filter, Hops, Together } from "./Reading";
 import { profileEntries, remoteEntries } from "./entries";
-import { DropZone } from "./Looks";
+import { DropZone, Flash } from "./Looks";
 import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu, paste } from "./Menu";
+import { ReaderChip, ReaderOver } from "../reader/Shell";
+import { pick } from "../reader/state";
 import { useTerm } from "./TopBar";
 import { Select } from "./Select";
 
@@ -141,6 +143,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         )}
         {!pane.agent && !pane.remote && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
         <span className="spacer" />
+        <ReaderChip pane={pane} />
         <AccountChip pane={pane} />
         {shared && <Together onStop={toggleTogether} />}
         <span className="pane-tools">
@@ -182,6 +185,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         {blocks && view.blocks.length > 0 && !view.alternate && !folded && <BlockIndex id={id} />}
         {!folded && !filtering && <Above id={id} />}
         {!folded && !filtering && <Hops id={id} />}
+        {!folded && !filtering && !finding && <ReaderOver id={id} />}
         {folded && <Folded id={id} />}
         {filtering && <Filter key={filtering.block ?? ""} id={id} block={filtering.block} />}
         {finding && <Find id={id} />}
@@ -193,6 +197,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
         {!many && !pane.agent && view.phase === "running" && view.integrated && !view.recalled && view.blocks.length === 0 && !view.busy && !view.alternate && <Hint />}
         <Drop id={id} />
       </div>
+      <Flash where={id} />
       <Given id={id} />
       <AskedHere id={id} />
       {(view.phase === "exited" || view.phase === "failed" || view.phase === "restored") && (
@@ -323,6 +328,7 @@ function terminalEntries(id: string): Entry[] {
     ...(chosen && termOf(id).canWipe ? [{ label: t("Borrar lo seleccionado", "Delete the selection"), key: isMac() ? "⌫" : t("Retroceso", "Backspace"), run: () => (termOf(id).focus(), void termOf(id).wipe()) }] : []),
     { label: t("Seleccionar todo", "Select all"), run: () => (termOf(id).focus(), xterm.selectAll()) },
     "-",
+    ...(settings().reader.on ? [{ label: t("Leer la selección", "Read the selection"), disabled: !chosen.trim(), run: () => pick(id, chosen) }] : []),
     ...(canTell() ? [{ label: t("Pasar la selección al agente", "Give the selection to the agent"), disabled: !chosen, run: () => tellAgent(`${chosen}\n`) }, { label: t("Guardar la selección como prompt…", "Save the selection as a prompt…"), disabled: !chosen, run: () => editPrompt({ command: chosen }) }] : []),
     ...(pane.remote
       ? [{ label: t("Abrir el archivo", "Open the file"), key: keyFor("file.openUnderCursor"), run: () => void openFile(pane, termOf(id).underCursor()) }]

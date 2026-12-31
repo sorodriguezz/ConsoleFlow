@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { create } from "zustand";
+import { chime, type Says } from "../lib/chime";
 import type { AgentStatus, Notice } from "../lib/contracts";
 import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
@@ -89,17 +90,22 @@ const inFront = (sessionId: string) => {
   return s.windowFocused && !coversTerminals() && visiblePanes(s).includes(sessionId);
 };
 
-/** How many times the window lit up: each one starts the light again. */
-export const useFlash = create<{ times: number; look: FlashLook }>(() => ({ times: 0, look: "edge" }));
+/** How many times each place lit up, by terminal, or the whole window: each one starts the light again. */
+export const useFlash = create<Record<string, { times: number; look: FlashLook }>>(() => ({}));
 /** With the look of that moment: choosing another does not light it again by itself. */
-export const showFlash = () => useFlash.setState(({ times }) => ({ times: times + 1, look: settings().flashLook }));
-let lit = 0;
-/** An agent finished. Several at once are one light. */
-export function flash() {
+const light = (where: string) => useFlash.setState((all) => ({ [where]: { times: (all[where]?.times ?? 0) + 1, look: settings().flashLook } }));
+/** To see it from the settings, that are over the terminals: there, the light of a terminal is on their own page. */
+export const showFlash = () => light(settings().flashPlace === "pane" ? "settings" : "window");
+const lit = new Map<string, number>();
+/** An agent finished in that terminal. Several at once in the same place are one light. With its pane chosen, one that is not in
+ *  sight has nowhere to light up: its row in the list says it. */
+export function flash(id: string) {
   const s = settings();
-  if (!s.flash || isQuiet(s, new Date()) || Date.now() - lit < 1500) return;
-  lit = Date.now();
-  showFlash();
+  const where = s.flashPlace === "pane" ? id : "window";
+  if (!s.flash || isQuiet(s, new Date()) || Date.now() - (lit.get(where) ?? 0) < 1500) return;
+  if (where === id && !visiblePanes().includes(id)) return;
+  lit.set(where, Date.now());
+  light(where);
 }
 
 /** The terminals that rang: how many times, to light up again, and whether nobody has been there since. */
@@ -127,9 +133,17 @@ const heard = () => {
   if (seen.length > 0) useBells.setState(Object.fromEntries(seen.map((id) => [id, { ...now[id], unseen: false }])));
 };
 
+/** Whether the system still has to sound: only if it could not be done here. */
+export async function sound(says: Says, looking: boolean): Promise<boolean> {
+  const s = settings();
+  if (!s.sound || isQuiet(s, new Date()) || (looking && !s.soundAlways)) return false;
+  return !(await chime(says, s.soundTone, s.soundLevel).catch(() => false));
+}
+
 async function arrived(n: Notice) {
   if (needsAnswer(n) || n.kind === "finished") bounce();
-  if (n.kind === "finished") flash();
+  if (n.kind === "finished") flash(n.sessionId);
+  const missing = sound(needsAnswer(n) || n.kind === "failed" || n.kind === "maybeWaiting" ? "asks" : "ends", inFront(n.sessionId));
   if (inFront(n.sessionId)) {
     // It is on screen: saying it again would be noise. A request stays in the tray until answered.
     if (!needsAnswer(n)) void ipc.noticesSeen(n.sessionId);
@@ -138,7 +152,7 @@ async function arrived(n: Notice) {
   const s = settings();
   if (!s.notify || isQuiet(s, new Date())) return;
   const { title, body } = notificationText(n, projectOf(n.projectId)?.name ?? "", s.notifyDetail);
-  const shown = !useWorkspace.getState().windowFocused && (await ipc.notifyNative(n.id, title, body, s.sound).catch(() => false));
+  const shown = !useWorkspace.getState().windowFocused && (await ipc.notifyNative(n.id, title, body, await missing).catch(() => false));
   // What ended lights up its row and its tab: no words over the rest for that.
   if (!shown && n.kind !== "finished" && n.kind !== "longCommand") toast(describe(n), { label: t("Ir", "Go"), run: () => void goTo(n.id) });
 }
@@ -231,7 +245,7 @@ export function startAttention() {
     const pane = panes[id];
     if (!pane || observed[id] !== null || statuses[id]) return;
     // It rang or left a notice at its end: that is the news already. What is scheduled gives its own.
-    if (pane.job || useNotices.getState().all.some((n) => n.state === "open" && n.sessionId === id && n.createdAt >= since)) return flash();
+    if (pane.job || useNotices.getState().all.some((n) => n.state === "open" && n.sessionId === id && n.createdAt >= since)) return flash(id);
     const [{ agentOf }, { agentName }] = await Promise.all([import("./plans"), import("./installed")]);
     const agent = agentOf(pane);
     report(pane, `stopped-${Date.now()}`, "finished", "observed", agent ? agentName(agent) : pane.profile.name, null, agent ?? "terminal");

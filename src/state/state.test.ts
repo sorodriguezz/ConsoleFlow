@@ -92,3 +92,43 @@ test("the history leaves out what the user leaves out", () => {
   expect(mayKeep("vault read x", ["vault "])).toBe(false);
   expect(mayKeep("vaulted", ["vault "])).toBe(true);
 });
+
+describe("which agents are asked how much is left", () => {
+  test("the ones in use and, once, the ones that are here and never said it", async () => {
+    const { toAsk } = await import("./plans");
+    const plan = (id: string, readAt: number) => ({ id, readAt }) as never;
+    const here = ["claude", "codex", "agy"];
+    const now = 10_000_000_000;
+    expect(toAsk(new Set([null]), { plans: [], agentsHere: here }, now)).toEqual([]);
+    expect(toAsk(new Set(["claude"]), { plans: [plan("claude", now), plan("codex", 0)], agentsHere: here }, now)).toEqual(["agy"]);
+    expect(toAsk(new Set(["claude"]), { plans: [plan("claude", 0), plan("codex", 0), plan("agy", 0)], agentsHere: here }, now)).toEqual(["claude"]);
+    expect(toAsk(new Set(["claude"]), { plans: [plan("claude", now)], agentsHere: ["claude"] }, now)).toEqual([]);
+  });
+});
+
+describe("how an answer is shown", () => {
+  test("what is chosen for it goes before its session, and its session before all", async () => {
+    const { modeOf, wishOf } = await import("../reader/state");
+    const { READER } = await import("../reader/looks");
+    // Off until somebody turns it on.
+    expect(READER).toMatchObject({ on: false, mode: "original" });
+    const answer = { id: "a", at: 1, text: "corta" };
+    const shown = { agent: "claude", conversation: "c", all: [answer], at: 0, modes: {}, live: true, picked: null };
+    const pane = (reader?: string) => ({ reader }) as never;
+    const s = { ...READER, mode: "quick" as const };
+    expect([wishOf(pane(), s), wishOf(pane("focus"), s), wishOf(pane("focus"), { ...s, own: false })]).toEqual(["quick", "focus", "quick"]);
+    expect(modeOf(shown, answer, "focus", s, false)).toBe("focus");
+    expect(modeOf({ ...shown, modes: { a: "original" } }, answer, "focus", s, false)).toBe("original");
+    expect(modeOf({ ...shown, modes: { b: "original" } }, answer, "focus", s, false)).toBe("focus");
+    expect(modeOf(shown, answer, "auto", s, false)).toBe("original");
+    expect(modeOf(shown, answer, "auto", { ...s, autoFrom: 1 }, false)).toBe("smart");
+    expect(modeOf(shown, answer, "smart", s, true)).toBe("original");
+  });
+  test("it is of a terminal only if its end is there", async () => {
+    const { isIn } = await import("../reader/state");
+    const text = "# Listo\n\nCorregí **el cálculo** de los totales del carrito y todas las pruebas de la tienda pasan sin problemas.";
+    expect(isIn("● Listo\n  Corregí el cálculo de los totales del\n  carrito y todas las pruebas de la\n│ tienda pasan sin problemas.\n❯ ", text)).toBe(true);
+    expect(isIn("● Otra cosa que no tiene nada que ver con las pruebas de la tienda\n❯ ", text)).toBe(false);
+    expect([isIn("● Hola\n❯", "Hola"), isIn("● Chao", "Hola"), isIn("lo que sea", "")]).toEqual([true, false, false]);
+  });
+});

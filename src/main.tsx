@@ -23,6 +23,7 @@ import { startAssist } from "./state/assist";
 import { startFar } from "./state/far";
 import { startHistory } from "./state/history";
 import { startInstalled } from "./state/installed";
+import { startReader } from "./reader/state";
 import { startPlans } from "./state/plans";
 import { startPorts } from "./state/ports";
 import { keepScreens, readScreens, startScreens } from "./state/screens";
@@ -57,7 +58,10 @@ async function start() {
   useSettings.subscribe((now, before) => {
     paint();
     clearTimeout(later);
-    later = setTimeout(() => void paintPrompt(), 120);
+    later = setTimeout(async () => {
+      if (!(await paintPrompt())) return;
+      for (const term of terms.values()) term.repaint();
+    }, 120);
     if (now.settings.zoom !== before.settings.zoom) zoom(now.settings.zoom);
     if (now.settings.fontFamily !== before.settings.fontFamily) void getFont();
     for (const term of terms.values()) term.restyle();
@@ -71,6 +75,7 @@ async function start() {
   startVoiceKeys();
   // Sent, or given up: what is written next has nothing with it. It goes first, and the rest go on from it.
   listeners.input = (pane, data) => data === "\r" ? sendGiven(pane.id) : data === "\x03" && forget(pane.id);
+  startReader();
   startAttention();
   startEditor();
   startProgress();

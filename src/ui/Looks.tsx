@@ -1,8 +1,8 @@
 import { Paperclip } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { t } from "../lib/i18n";
-import { type ArrowLook, type DividerLook, type DropLook, type FlashLook, typingShades, type UnreadLook, useSettings } from "../state/settings";
-import { showFlash } from "../state/attention";
+import { type ArrowLook, type DividerLook, type DropLook, type FlashLook, type FlashPlace, typingShades, type UnreadLook, useSettings } from "../state/settings";
+import { showFlash, useFlash } from "../state/attention";
 import { Arrows, DividerLine, Segmented } from "./bits";
 
 /** What is over a terminal while something is held there. */
@@ -45,7 +45,7 @@ function Papers() {
   ));
 }
 
-/** The light of the window, once. */
+/** The light, once, over what it is in. */
 export function FlashLight({ look }: { look: FlashLook }) {
   return (
     <span className="flash" data-look={look} aria-hidden="true">
@@ -55,6 +55,13 @@ export function FlashLight({ look }: { look: FlashLook }) {
       {look === "confetti" && <Papers />}
     </span>
   );
+}
+
+/** A light over one place, once, when an agent finishes. What it had before being there is not shown again. */
+export function Flash({ where }: { where: string }) {
+  const one = useFlash((s) => s[where]);
+  const [before] = useState(one?.times ?? 0);
+  return one && one.times > before && <FlashLight key={one.times} look={one.look} />;
 }
 
 const drops = (): [DropLook, string][] => [
@@ -88,6 +95,17 @@ const unreads = (): [UnreadLook, string][] => [
 export function useUnread(unread: boolean) {
   const { unreadLook, unreadKeeps, unreadAccent } = useSettings((s) => s.settings);
   return unread ? { "data-unread": unreadLook, "data-keeps": unreadKeeps || undefined, "data-tint": unreadAccent ? "accent" : undefined } : {};
+}
+/** The light that goes on until it is read. It is a piece that the graphics card moves: painted again at each frame, it took a
+ *  third of a core for as long as nobody came. */
+export function UnreadLight({ unread }: { unread: boolean }) {
+  const { unreadLook, unreadKeeps } = useSettings((s) => s.settings);
+  if (!unread || !unreadKeeps || !["orbit", "aurora", "shine"].includes(unreadLook)) return null;
+  return (
+    <i className="unread-light" aria-hidden="true">
+      <b />
+    </i>
+  );
 }
 
 /** A small window or terminal, still until it is pointed at: all of them moving at once could not be looked at. */
@@ -231,6 +249,25 @@ export function FlashLooks() {
         set("flash", value !== "none");
         if (value === "none") return;
         set("flashLook", value);
+        showFlash();
+      }}
+    />
+  );
+}
+
+export function FlashPlaces() {
+  const place = useSettings((s) => s.settings.flashPlace);
+  const set = useSettings((s) => s.set);
+  return (
+    <Segmented<FlashPlace>
+      label={t("Dónde se ve el destello", "Where the flash is seen")}
+      value={place}
+      options={[
+        { value: "window", text: t("Toda la ventana", "Whole window") },
+        { value: "pane", text: t("Solo su panel", "Only its pane") },
+      ]}
+      onChange={(value) => {
+        set("flashPlace", value);
         showFlash();
       }}
     />

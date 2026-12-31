@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t } from "../lib/i18n";
-import { ACCENTS, accentOf, type Theme } from "../lib/theme";
+import { ACCENTS, accentOf, sampleOf, type Theme } from "../lib/theme";
 import { type Family, mixed, THEMES, themeById } from "../lib/themes";
 import { accentIn, schemeOf, useSettings } from "../state/settings";
 import { fontFamily } from "../term/term";
@@ -149,7 +149,7 @@ export function Accents({ theme }: { theme: Theme }) {
   const accent = useSettings((s) => s.settings.accent);
   const set = useSettings((s) => s.set);
   const names = accentNames();
-  const one = (id: string, name: string) => <button key={id} type="button" role="radio" aria-checked={accent === id} aria-label={name} title={name} style={{ background: accentOf(id, theme) }} onClick={() => set("accent", id)} />;
+  const one = (id: string, name: string) => <button key={id} type="button" role="radio" aria-checked={accent === id} aria-label={name} title={name} style={{ background: sampleOf(id, theme) }} onClick={() => set("accent", id)} />;
   const plain = ACCENTS.filter(({ id }) => !id.startsWith("neon"));
   const neon = ACCENTS.filter(({ id }) => id.startsWith("neon"));
   return (

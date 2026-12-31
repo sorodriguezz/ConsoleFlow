@@ -4,7 +4,7 @@ import { errorText, ipc } from "../lib/ipc";
 import { addressOf, sshArgs, wrongWith } from "../lib/remote";
 import { type Job, nextAfter, type Run, shellFor } from "../lib/schedule";
 import { terms } from "../term/term";
-import { isQuiet } from "./attention";
+import { isQuiet, sound } from "./attention";
 import { lookForSsh, withoutSsh } from "./remotes";
 import { settings, useSettings } from "./settings";
 import { accountsNow } from "./whose";
@@ -68,7 +68,8 @@ function finish(id: string, how: Exclude<Run["how"], "running">, says?: string) 
     // It did not get to open: there is no terminal to take anybody to.
     toast(t(`Falló «${job.name}»: ${says}`, `“${job.name}” failed: ${says}`), undefined, 12_000);
     const s = settings();
-    if (!useWorkspace.getState().windowFocused && s.notify && !isQuiet(s, new Date())) void ipc.notifyNative(`job-${id}`, t("Algo programado falló", "Something scheduled failed"), s.notifyDetail ? job.name : "", s.sound).catch(() => {});
+    const missing = sound("asks", false);
+    if (!useWorkspace.getState().windowFocused && s.notify && !isQuiet(s, new Date())) void missing.then((missing) => ipc.notifyNative(`job-${id}`, t("Algo programado falló", "Something scheduled failed"), s.notifyDetail ? job.name : "", missing)).catch(() => {});
     return;
   }
   // One that nobody gave a name is called as its command, which is not to be said outside the app.

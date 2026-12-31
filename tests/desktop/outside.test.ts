@@ -166,6 +166,28 @@ describe("reading it", () => {
     expect(found.filter((one) => one === long).length).toBeGreaterThan(1);
     expect(found.filter((one) => one !== long && one.startsWith("http"))).toEqual([]);
   });
+  it("what an agent draws as selected has the colour of the selection here, and only while it has the mouse", async () => {
+    const id = await newTab(app);
+    await app.shows(/%/, id);
+    const said = await app.eval(async (id) => {
+      const term = window.__cf.terms.get(id);
+      const write = (text: string) => new Promise<void>((done) => term.xterm.write(text, done));
+      const ground = () => `#${term.xterm.buffer.active.getLine(0).getCell(0).getBgColor().toString(16).padStart(6, "0")}`;
+      const draw = "\x1b[H\x1b[48;2;25;76;127mhola\x1b[0m";
+      const out: string[] = [];
+      await write(`\x1b[?1049h${draw}`);
+      out.push(ground());
+      term.agent = true;
+      await write(draw);
+      out.push(ground());
+      await write(`\x1b[?1000h${draw}`);
+      out.push(ground() === term.xterm.options.theme.selectionBackground ? "here" : ground());
+      term.agent = false;
+      await write("\x1b[?1000l\x1b[?1049l");
+      return out;
+    }, id);
+    expect(said).toEqual(["#194c7f", "#194c7f", "here"]);
+  });
   it("the wheel moves one line for each one gone over, in a program that takes the mouse", async () => {
     const id = await front(app);
     await app.type("printf '\\033[?1049h\\033[?1000h\\033[?1006h'; sleep 4; printf '\\033[?1000l\\033[?1049l'\r", id);
@@ -205,6 +227,46 @@ describe("reading it", () => {
     await app.type("\r", id);
     await sleep(300);
     expect((await colours()).left).toBeGreaterThan(0);
+  });
+  it("nor are they seen over a program that takes the whole screen, and they are there on leaving it", async () => {
+    const id = await newTab(app);
+    await app.shows(/%/, id);
+    // What xterm.js would colour, by row, whatever screen it is of.
+    const colours = () => app.eval((id) => { const { xterm } = window.__cf.terms.get(id); return [xterm.buffer.active.type, [...xterm._core._decorationService.decorations].filter((one: any) => one.options.foregroundColor).length > 0]; }, id);
+    await app.type("printf '\\033[?1049h\\033[Hpero prefiere su libertad'; sleep 2; printf '\\033[?1049l'", id);
+    await eventually("its colours", async () => (await colours())[1]);
+    await app.type("\r", id);
+    await app.shows(/^pero prefiere/m, id);
+    expect(await colours()).toEqual(["alternate", false]);
+    await eventually("back with them", async () => (await colours()).join() === "normal,true");
+  });
+  it("nor when it is drawn over and goes up at once, nor when the terminal changes its width", async () => {
+    const id = await newTab(app);
+    await app.shows(/%/, id);
+    const colours = () => app.eval((id) => { const term = window.__cf.terms.get(id); return { written: term.paint.decorations.length as number, left: term.painted.length as number }; }, id);
+    // As an agent that draws its whole conversation again, in one go.
+    const script = join(work, "agente");
+    writeFileSync(script, `#!/usr/bin/env node\nprocess.stdout.write("\\x1b[H" + Array.from({ length: 200 }, (_, i) => "\\x1b[KRead " + i + " files").join("\\r\\n") + "\\r\\n");\n`, { mode: 0o755 });
+    await app.type("clear\r", id);
+    await app.type(`node ${script}`, id);
+    await eventually("its colours", async () => (await colours()).written > 0);
+    await app.type("\r", id);
+    await app.shows("Read 199 files", id);
+    await eventually("none left", async () => (await colours()).left === 0);
+    // What only went up, and is as it was, keeps its own; but not where another width takes its letters elsewhere.
+    await app.type(`echo ${"a".repeat(60)} | cat; seq 1 100`, id);
+    await eventually("its colours", async () => (await colours()).written > 0);
+    await app.type("\r", id);
+    await app.shows(/^100$/m, id);
+    await sleep(300);
+    expect((await colours()).left).toBeGreaterThan(0);
+    const wrong = () => app.eval((id) => { const term = window.__cf.terms.get(id); const buffer = term.xterm.buffer.normal; return term.painted.filter((one: any) => buffer.getLine(one.decoration.marker.line)?.translateToString(false, one.x, one.x + one.width) !== one.text).length as number; }, id);
+    await app.resize(700, 800);
+    await sleep(500);
+    expect(await wrong()).toBe(0);
+    await app.resize(1280, 800);
+    await sleep(500);
+    expect(await wrong()).toBe(0);
   });
   it("nor when what is drawn over it erased the line of another one", async () => {
     // Which one is erased matters: xterm.js looks for each colour by its line, and one without a line sent it astray.

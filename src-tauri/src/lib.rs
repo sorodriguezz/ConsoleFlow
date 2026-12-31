@@ -5,6 +5,7 @@
 
 mod accounts;
 mod agents;
+mod answers;
 mod attach;
 mod attention;
 mod commands;
@@ -306,6 +307,7 @@ pub fn run() {
             commands::far_look,
             commands::far_sessions,
             commands::agent_talks,
+            commands::agent_answers,
             commands::lang_list,
             commands::lang_find,
             commands::lang_start,

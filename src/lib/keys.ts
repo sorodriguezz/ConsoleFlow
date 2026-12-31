@@ -41,6 +41,8 @@ export const ACTIONS = {
   "block.previousFailed": "mod+shift+up",
   "block.attachError": "mod+shift+e",
   "block.filter": "",
+  "reader.toggle": "mod+alt+r",
+  "reader.selection": "",
   "file.openUnderCursor": "mod+shift+f",
   "file.attach": "mod+shift+a",
   "file.find": "mod+p",
@@ -77,6 +79,7 @@ const OTHERWISE: Partial<Record<Action, string>> = {
   "file.find": "ctrl+shift+n",
   "file.search": "alt+shift+f",
   "pane.together": "alt+shift+i",
+  "reader.toggle": "alt+shift+r",
   "agent.prompts": "alt+shift+p",
   // The one of the other is the one that divides downwards.
   "command.saved": "alt+shift+s",

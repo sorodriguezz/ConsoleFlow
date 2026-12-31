@@ -48,6 +48,34 @@ describe("themes", () => {
     expect((await term()).red).toBe("#ff3355");
   });
 
+  it("the rainbow is one more neon, and high contrast does without it", async () => {
+    await app.click("Arcoíris neón");
+    expect(await setting("accent")).toBe("neon-rainbow");
+    await app.until("it is on", () => "rainbow" in document.documentElement.dataset);
+    expect(await app.eval(() => getComputedStyle(document.querySelector('[aria-label="Arcoíris neón"]')!).backgroundImage)).toContain("conic-gradient");
+    await app.eval(() => document.querySelector(".accent-rows")!.scrollIntoView({ block: "center" }));
+    await look("arcoiris");
+    await set(app, "highContrast", true);
+    await app.until("it is off", () => !("rainbow" in document.documentElement.dataset));
+    await set(app, "highContrast", false);
+    await app.until("it is on again", () => "rainbow" in document.documentElement.dataset);
+    if (process.env.SHOTS) {
+      await set(app, "neon", true);
+      await sleep(300);
+      await look("arcoiris-neon");
+      await app.click("Cerrar", { within: ".settings .page > header" });
+      await perform(app, "pane.splitRight");
+      await sleep(900);
+      await look("arcoiris-paneles");
+      await perform(app, "pane.close");
+      await perform(app, "app.settings");
+      await section("Apariencia");
+      await set(app, "neon", false);
+    }
+    await set(app, "accent", "theme");
+    await app.until("without it", () => !("rainbow" in document.documentElement.dataset));
+  });
+
   it("the glow is only of the dark", async () => {
     await app.click(/^Brillo neón/);
     await app.until("it is on", () => "neon" in document.documentElement.dataset);

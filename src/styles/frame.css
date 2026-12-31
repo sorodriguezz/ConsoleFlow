@@ -173,7 +173,12 @@
 /* Three buttons beside it: its name needs the room, and pointing at it says the key. */
 .sidebar > header .new-agent kbd { display: none; }
 .sidebar > .segmented { display: flex; margin: 0 0 6px; }
-.sidebar > .segmented button { flex: 1; padding: 0 4px; font-size: 12px; text-align: center; white-space: nowrap; }
+.sidebar > .segmented button { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 5px; min-width: 0; padding: 0 4px; font-size: 12px; white-space: nowrap; }
+.sidebar > .segmented button:first-child { flex-shrink: 0; }
+.how-many { flex: none; min-width: 17px; padding: 0 5px; border-radius: 9px; background: color-mix(in srgb, var(--accent) 24%, transparent); color: color-mix(in srgb, var(--accent) 70%, var(--text)); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 17px; text-align: center; animation: how-many 220ms cubic-bezier(.2, 0, 0, 1); }
+/* These need somebody. */
+.how-many.waiting { background: var(--warn); color: var(--on-ink); }
+@keyframes how-many { from { scale: .5; opacity: 0; } }
 .sidebar-list, .file-list { flex: 1; min-height: 0; overflow: hidden scroll; }
 .sidebar-list { margin-right: -5px; }
 :is(.sidebar-list, .file-list)::-webkit-scrollbar { width: 6px; }

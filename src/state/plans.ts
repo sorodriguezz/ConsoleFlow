@@ -7,7 +7,7 @@ import { agentIn, amountOf, amountText, levelOf, limitName, tightest } from "../
 import { terms } from "../term/term";
 import { roomier, useAccountFrom } from "./accounts";
 import { METERED } from "./installed";
-import { settings, useSettings } from "./settings";
+import { type Settings, settings, useSettings } from "./settings";
 import { accountsOf, currentOf, hasMany, nameOf } from "./whose";
 import { openDialog, type Pane, toast, useWorkspace } from "./workspace";
 
@@ -60,14 +60,20 @@ function warn(before: Plan[], now: Plan[]) {
   }
 }
 
-/** Only the subscriptions in use, and only while somebody looks: opening the app asks nobody. */
+/** Which ones to ask now: the ones in use whose reading is old and, with them and only once, the ones that are here and never
+ *  said anything. Without that, nobody would know that they can say it. */
+export function toAsk(used: Set<string | null>, { plans, agentsHere }: Pick<Settings, "plans" | "agentsHere">, now: number): string[] {
+  const inUse = METERED.filter((id) => used.has(id));
+  if (inUse.length === 0) return [];
+  const old = inUse.filter((id) => now - (plans.find((plan) => plan.id === id)?.readAt ?? 0) > FRESH);
+  return [...old, ...METERED.filter((id) => !used.has(id) && agentsHere.includes(id) && !plans.some((plan) => plan.id === id))];
+}
+/** Only while somebody looks: opening the app asks nobody. */
 export function startPlans() {
   const look = () => {
     if (document.hidden || !settings().planMeter) return;
-    const used = new Set(Object.values(useWorkspace.getState().panes).map(agentOf));
-    const { plans } = settings();
-    const old = METERED.filter((id) => used.has(id) && Date.now() - (plans.find((plan) => plan.id === id)?.readAt ?? 0) > FRESH);
-    if (old.length > 0) void readPlans(old);
+    const ids = toAsk(new Set(Object.values(useWorkspace.getState().panes).map(agentOf)), settings(), Date.now());
+    if (ids.length > 0) void readPlans(ids);
   };
   setInterval(look, 30_000);
 }

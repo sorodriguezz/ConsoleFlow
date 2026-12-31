@@ -105,3 +105,22 @@ it("a session closes from its row, and a split is seen to be one", async () => {
   await eventually("closed", async () => (await panes(app)).length === before - 1);
   await eventually("alone", () => app.eval(() => document.querySelectorAll(".sidebar .joined").length === 0));
 });
+
+it("a name somebody gave is the one that is seen, even if it is the one of the project", async () => {
+  const id = await enter("runeval");
+  const shown = () => app.eval((id) => document.querySelector(`[data-session="${id}"] .name`)?.textContent, id);
+  await eventually("the shell's", async () => (await shown()) === "Zsh");
+  const rename = async (name: string) => {
+    await app.eval((id) => document.querySelector<HTMLElement>(`[data-session="${id}"] .session`)!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })), id);
+    await app.fill("[role=dialog] input", name);
+    await app.click("Guardar", { within: "[role=dialog]" });
+  };
+  await rename("runeval");
+  await eventually("the one given", async () => (await shown()) === "runeval");
+  // Empty gives it back the one it had.
+  await rename("");
+  await eventually("the shell's again", async () => (await shown()) === "Zsh");
+  // Given in its tab, while the sidebar was away.
+  await app.eval((id) => window.__cf.workspace.setState((s: any) => ({ tabs: s.tabs.map((tab: any) => (tab.focused === id ? { ...tab, title: "runeval" } : tab)) })), id);
+  await eventually("the one of the tab", async () => (await shown()) === "runeval");
+});

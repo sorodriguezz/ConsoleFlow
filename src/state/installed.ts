@@ -38,6 +38,8 @@ const NEEDS: Partial<Record<Action, () => boolean>> = {
   "tab.newWith": () => profiles().length > 1,
   "block.attachError": hasAgents,
   "usage.show": hasMeter,
+  "reader.toggle": () => settings().reader.on,
+  "reader.selection": () => settings().reader.on,
   "changes.show": hasGit,
   "changes.past": hasGit,
   "voice.toggle": isMac,

@@ -23,7 +23,8 @@ use crate::ledger::{self, UsageRow};
 use crate::net::Failure;
 use crate::term::{self, Terminals};
 use crate::{
-    accounts, far, files, git, git_tool, lang, plans, prompt, secret_scan, secrets, shell_integration, shells, talks,
+    accounts, answers, far, files, git, git_tool, lang, plans, prompt, secret_scan, secrets, shell_integration, shells,
+    talks,
 };
 
 type Result<T> = std::result::Result<T, String>;
@@ -1067,6 +1068,29 @@ pub async fn agent_talks(app: AppHandle, agents: Vec<String>) -> Result<Vec<talk
         homes.push(("agy", String::new(), accounts::antigravity()));
         homes.retain(|(agent, ..)| agents.iter().any(|one| one == agent));
         Ok(talks::read(&homes))
+    })
+    .await
+}
+
+/// The last answers, whole, of the conversations that an agent may have in a terminal: the ones with some since then.
+#[tauri::command]
+pub async fn agent_answers(
+    app: AppHandle,
+    agent: String,
+    account: String,
+    dir: String,
+    conversation: Option<String>,
+    since: i64,
+) -> Result<Vec<answers::Answers>> {
+    away(move || {
+        let mut homes = accounts::homes(&app.state::<Db>());
+        homes.push(("agy", String::new(), accounts::antigravity()));
+        let homes: Vec<_> = homes
+            .into_iter()
+            .filter(|(of, whose, _)| *of == agent && *whose == account)
+            .map(|(.., home)| home)
+            .collect();
+        Ok(answers::read(&agent, &homes, &dir, conversation.as_deref(), since))
     })
     .await
 }

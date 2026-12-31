@@ -3,8 +3,7 @@ import { type CSSProperties, useEffect, useRef } from "react";
 import { leaving, startMoving, useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { useCompact } from "../lib/room";
-import { useFlash } from "../state/attention";
-import { FlashLight } from "./Looks";
+import { Flash } from "./Looks";
 import { useSettings } from "../state/settings";
 import { dismissToast, useWorkspace } from "../state/workspace";
 import { keyFor, perform } from "./actions";
@@ -58,7 +57,7 @@ export function App() {
       <MenuHost />
       <Toasts />
       <Dragged />
-      <Flash />
+      <Flash where="window" />
     </div>
   );
 }
@@ -71,12 +70,6 @@ function Dragged() {
       {held.name}
     </div>
   );
-}
-
-/** A light over the window, once, when an agent finishes. */
-function Flash() {
-  const { times, look } = useFlash();
-  return times > 0 && <FlashLight key={times} look={look} />;
 }
 
 function Toasts() {

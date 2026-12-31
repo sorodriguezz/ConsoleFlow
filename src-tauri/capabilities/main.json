@@ -116,6 +116,7 @@
     "allow-far-look",
     "allow-far-sessions",
     "allow-agent-talks",
+    "allow-agent-answers",
     "allow-lang-list",
     "allow-lang-find",
     "allow-lang-start",

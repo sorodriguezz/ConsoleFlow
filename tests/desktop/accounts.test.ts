@@ -110,6 +110,84 @@ it("the window lights up when an agent finishes, and not when that is off", asyn
   await eventually("the light", async () => (await lit()) === "none");
 });
 
+it("or only the pane where it finished, exactly over it, and nothing when it is not in sight", async () => {
+  const agent = (await panes(app)).findLast((pane) => pane.agent)!.id;
+  await set(app, "flashPlace", "pane");
+  await sleep(1600);
+  const lights = () => app.eval(() => [...document.querySelectorAll<HTMLElement>(".pane > .flash")].map((one) => {
+    const box = (what: Element) => { const { left, top, width, height } = what.getBoundingClientRect(); return [left, top, width, height].map(Math.round).join(); };
+    return { of: one.parentElement!.dataset.pane, fits: box(one) === box(one.parentElement!) };
+  }));
+  expect(await lights()).toEqual([]);
+  const many = await app.eval(() => document.querySelectorAll(".pane").length);
+  expect(many).toBeGreaterThan(1);
+  await app.type("hola\r", agent);
+  await app.type("termina\r", agent);
+  await eventually("its light", async () => (await lights()).length > 0);
+  expect(await lights()).toEqual([{ of: agent, fits: true }]);
+  await picture("destello-panel");
+  // Behind another tab nothing lights up, and coming back does not show it late.
+  await newTab(app);
+  await sleep(1600);
+  await app.type("hola\r", agent);
+  await app.type("termina\r", agent);
+  await sleep(1500);
+  expect(await lights()).toEqual([]);
+  await perform(app, "pane.close");
+  await eventually("back", () => app.eval((id) => !!document.querySelector(`[data-pane="${id}"]`), agent));
+  await sleep(300);
+  expect(await lights()).toEqual([]);
+  await set(app, "flashPlace", "window");
+});
+
+it("a sound is made when an agent finishes where nobody is looking, though the app is in front", async () => {
+  // What gets to the speakers is measured, at almost no volume.
+  await app.eval(() => {
+    const heard: { state: string; peak: number }[] = ((window as any).heard = []);
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function (this: AudioNode, to: any, ...rest: any[]) {
+      if (to === this.context.destination) {
+        const one = { state: "", peak: 0 };
+        heard.push(one);
+        const meter = this.context.createAnalyser();
+        connect.call(this, meter as any);
+        const read = setInterval(() => {
+          const all = new Float32Array(meter.fftSize);
+          meter.getFloatTimeDomainData(all);
+          one.peak = Math.max(one.peak, ...all);
+          if (one.state !== "closed") one.state = this.context.state;
+          if (one.state === "closed") clearInterval(read);
+        }, 10);
+      }
+      return connect.call(this, to, ...rest);
+    } as typeof connect;
+  });
+  const heard = () => app.eval(() => (window as any).heard as { state: string; peak: number }[]);
+  const inFront = () => app.eval(() => window.__cf.workspace.setState({ windowFocused: true }));
+  const agent = (await panes(app)).findLast((pane) => pane.agent)!.id;
+  const ends = async () => {
+    await inFront();
+    await app.type("hola\r", agent);
+    await inFront();
+    await app.type("termina\r", agent);
+    await sleep(1500);
+  };
+  await set(app, "soundLevel", 10);
+  await app.eval((id) => document.querySelector<HTMLElement>(`[data-session="${id}"] .session`)!.click(), agent);
+  await set(app, "sound", true);
+  await ends();
+  expect(await heard()).toEqual([]);
+  await newTab(app);
+  await set(app, "sound", false);
+  await ends();
+  expect(await heard()).toEqual([]);
+  await set(app, "sound", true);
+  await ends();
+  await eventually("it sounds, once, and leaves nothing open", async () => (await heard()).length === 1 && (await heard())[0].state === "closed");
+  expect((await heard())[0].peak).toBeGreaterThan(0.001);
+  await set(app, "sound", false);
+});
+
 it("what is taken from the list of files to a terminal is written there: a file, and a folder", async () => {
   // Not in the temporary folder of the system: what comes from there is copied.
   const there = join(realpathSync(mkdtempSync(process.platform === "win32" ? join(work, "cf-") : process.platform === "darwin" ? "/tmp/cf-" : "/var/tmp/cf-")), "mis cosas");

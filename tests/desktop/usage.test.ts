@@ -164,6 +164,24 @@ describe("agents at work", () => {
   });
 
   it("the list can show only the ones that wait, or the ones that work", async () => {
+    expect(await app.eval(() => [...document.querySelectorAll(".sidebar .how-many")].map((one) => one.textContent))).toEqual(["1", "1"]);
+    // However narrow, what is cut is the word and never the number.
+    await set(app, "sidebarWidth", 160);
+    await sleep(400);
+    if (process.env.SHOTS) await app.snapshot(`${process.env.SHOTS}/estrecha.png`);
+    expect(await app.eval(() => {
+      const box = document.querySelector(".sidebar > .segmented")!.getBoundingClientRect();
+      return [...document.querySelectorAll(".sidebar .how-many")].every((one) => one.getBoundingClientRect().right <= box.right && one.scrollWidth <= one.clientWidth);
+    })).toBe(true);
+    await set(app, "sidebarWidth", 232);
+    if (process.env.SHOTS) {
+      await sleep(400);
+      await app.snapshot(`${process.env.SHOTS}/numeros.png`);
+      await set(app, "theme", "dark");
+      await sleep(500);
+      await app.snapshot(`${process.env.SHOTS}/numeros-oscuro.png`);
+      await set(app, "theme", "light");
+    }
     await app.click(/^Esperan 1/, { within: ".sidebar" });
     await eventually("one", async () => (await rows()).length === 1 && (await rows())[0].includes("cargo test"));
     await app.click(/^Trabajan 1/, { within: ".sidebar" });

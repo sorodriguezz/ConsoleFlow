@@ -9,6 +9,7 @@ import type { Job } from "../lib/schedule";
 import type { SessionSays } from "../term/osc";
 import { type Block, closeTerm, type Held, terms, termOf, type Typed } from "../term/term";
 import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, resize, split, type Tab } from "./layout";
+import type { Wish } from "../reader/looks";
 import { flushSettings, settings, useSettings } from "./settings";
 import { accountOf, accountsNow } from "./whose";
 
@@ -26,6 +27,8 @@ export interface Pane {
   remote?: { id: string | null; at: string; /** It takes files there or brings them, and ends. */ copy?: boolean; /** The terminal whose connection it goes through. */ via?: string; /** What runs there stays there, and in which session. */ persist?: boolean; session?: string };
   /** The account of each agent there, when it is not the main one. It does not change while the terminal is open. */
   accounts?: Record<string, string>;
+  /** How the answers of its agent are shown, when it is not as everywhere (`src/reader`). */
+  reader?: Wish;
   /** What is scheduled that it belongs to. It needs no tab: it is behind until somebody wants to see it. */
   job?: string;
   /** What an agent was started with. Not kept: a restored agent starts empty. */
@@ -325,7 +328,7 @@ const TASK: Record<string, (task: string) => string[]> = {
 };
 export const takesTask = (agent: string) => agent in TASK;
 
-const LAST = "last";
+export const LAST = "last";
 /** How each one goes on with a conversation. Claude Code says which one it had; of the others only the last
  *  one can be asked for, unless it was chosen from the ones before (`Talks.tsx`). */
 const RESUME: Record<string, (pane: Pane) => string[]> = {
@@ -340,6 +343,12 @@ export const canResume = (pane: Pane) => pane.agent !== null && pane.agent in RE
 export function noteConversation(id: string, conversation: string | undefined) {
   if (!get().panes[id] || get().panes[id].conversation === conversation) return;
   set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], conversation } } }));
+  settle();
+}
+
+export function noteReader(id: string, reader: Wish | undefined) {
+  if (!get().panes[id] || get().panes[id].reader === reader) return;
+  set((s) => ({ panes: { ...s.panes, [id]: { ...s.panes[id], reader } } }));
   settle();
 }
 

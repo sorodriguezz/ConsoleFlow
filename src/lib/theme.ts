@@ -50,7 +50,20 @@ export const ACCENTS = [
   { id: "neon-orange", dark: "#ff7a1a", light: "#ad4500" },
   { id: "neon-pink", dark: "#ff2bd6", light: "#b8008f" },
   { id: "neon-purple", dark: "#bf5cff", light: "#7a0be0" },
+  // All of them where there is room for it (`rainbow.css`); where only one fits, this one.
+  { id: "neon-rainbow", dark: "#d46bff", light: "#8a1fd1" },
 ] as const;
+/** In their order. What is written over them is read on any of them. */
+export const RAINBOW = {
+  dark: ["#ff4d6d", "#ff8a1f", "#f5e02a", "#39ff14", "#00e5ff", "#4d9bff", "#c065ff"],
+  light: ["#c4281f", "#ad4500", "#6e6a00", "#1c7500", "#00707a", "#0052d6", "#7a0be0"],
+};
+export const isRainbow = (accent: string) => accent === "neon-rainbow";
+/** What a sample of an accent is painted with. */
+export const sampleOf = (id: string | undefined, theme: Pick<Theme, "dark" | "accent" | "ansi">): string => {
+  const all = RAINBOW[theme.dark ? "dark" : "light"];
+  return id && isRainbow(id) ? `conic-gradient(${all.join(", ")}, ${all[0]})` : accentOf(id, theme);
+};
 
 type Rgb = [number, number, number];
 const HEX = /^#[0-9a-f]{6}$/i;
@@ -142,6 +155,9 @@ export function palette(theme: Theme, accent: string, highContrast: boolean): Re
     "--ok": both(theme.dark ? "#5bd08a" : "#14773a"),
     "--warn": both(theme.dark ? "#f0c05a" : "#8a5a00"),
     "--bad": both(theme.dark ? "#ff6b6b" : "#c4281f"),
+    // What an answer refers to, and what it proposes (`src/reader`).
+    "--refers": both(theme.dark ? "#7db7ff" : "#1f5fbf"),
+    "--plans": both(theme.dark ? "#c39bff" : "#7a3fc4"),
     // Drawn and not written: a yellow that can be read as text on white is brown.
     "--nearly": theme.dark ? "#ffcc33" : "#f0b400",
     "--over": theme.dark ? "#ff5a52" : "#e5342b",

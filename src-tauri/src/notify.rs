@@ -56,7 +56,7 @@ mod os {
                 done: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
             ) {
                 // Whether to notify with the window in front was already decided by the window.
-                done.call((UNNotificationPresentationOptions::Banner,));
+                done.call((UNNotificationPresentationOptions::Banner | UNNotificationPresentationOptions::Sound,));
             }
         }
     );

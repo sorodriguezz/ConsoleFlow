@@ -165,6 +165,9 @@
 .hit mark { border-radius: 3px; background: var(--accent-soft); color: var(--accent); }
 .file { display: flex; align-items: center; gap: 6px; width: 100%; height: 26px; padding-right: 10px; border-radius: var(--inner); }
 .file > svg { flex: none; color: var(--dim); opacity: .8; }
+/* White in the dark and black in the light, also where the name has the colour of its change. */
+.file > .kind { color: var(--text); opacity: 1; }
+.file > .no-fold { flex: none; width: 14px; }
 .file > .name:not(small) { flex: 0 1 auto; }
 .file > small.name { flex: 0 1000 auto; }
 /* Where the terminal is. */

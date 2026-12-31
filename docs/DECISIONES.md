@@ -85,7 +85,8 @@ la persona guarda para usarlas por su nombre, y están en el llavero del sistema
 
 Hay maneras más cómodas que leen la clave que guardó el otro programa. Aquí no se hace: se le pregunta al propio
 programa (`claude`, `codex app-server`, `agy usage`), que responde con su sesión y sin gastar tokens. Se pregunta solo
-al abrir «Consumo» o mientras hay un agente suyo en uso.
+al abrir «Consumo» o mientras hay un agente suyo en uso. La primera vez se pregunta también a los otros instalados: si no, no se
+sabría que pueden decirlo.
 
 La actividad se suma de los registros que esos programas dejan en el equipo, solo si se activa. Se guardan fecha, modelo
 y cantidades por hora. No se guarda texto. El tiempo es aproximado.
@@ -146,6 +147,10 @@ cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta
 ConsoleFlow no instala oh-my-posh ni nada parecido. Los guiones de integración, que ya marcaban los comandos, dibujan
 también el prompt en zsh, bash, fish y PowerShell. Leen un archivo que la aplicación escribe en su propia carpeta con los
 colores y las formas ya resueltos; por eso un cambio en Ajustes se ve en la línea siguiente, sin reabrir nada.
+
+Los prompts que ya estaban dibujados también toman los colores nuevos, sin que el shell haga nada. Cada color lleva en sus dos últimos
+bits de rojo, verde y azul el número de su pieza (`marked.ts`): no se nota, y así se sabe qué era cada celda. Las formas sí se quedan
+como se dibujaron.
 
 - Por defecto solo aparece donde el shell conserva el prompt con el que vino. No se toca ningún archivo del usuario.
 - El nombre de una rama o de una carpeta es texto y nunca se evalúa: hay una prueba con ramas llamadas `$(…)`.
@@ -512,6 +517,10 @@ juntos o por separado: «Fondo de Amoled con los colores de Dracula». Las palet
   temas con todos los acentos y todos los colores del prompt.
 - El acento es el del tema mientras no se elija otro.
 - El brillo neón es solo del modo oscuro. Con alto contraste no se ve.
+- El acento «Arcoíris neón» pinta los rellenos y los contornos con todos los colores, quietos. El texto, el cursor y la selección usan uno
+  solo, porque la terminal no admite degradados. Con alto contraste también se usa uno.
+- Claude Code a pantalla completa dibuja su propia selección en azul. Al mostrarla se cambia por la de aquí, reconociendo los colores exactos
+  que pide la versión 2.1.358 (`src/term/chosen.ts`), y solo en un agente que usa el ratón. Si una versión nueva los cambia, se verá su azul.
 - La luz del panel de enfrente va por dentro: por fuera caía sobre el de al lado.
 
 ## 47. Fuentes y números
@@ -582,3 +591,37 @@ Solo en macOS, con el reconocimiento que trae el sistema: no hay modelo que desc
 En desarrollo la aplicación nace de una terminal, y macOS le atribuiría a esa terminal los permisos. Por eso, solo en las compilaciones de
 desarrollo, el proceso que escucha se inicia de nuevo respondiendo por sí mismo. Como no hay firma de Apple, macOS puede volver a pedir los
 permisos después de actualizar.
+
+## 51. Leer una respuesta de otra manera
+
+Reader Mode muestra la respuesta final de un agente con letra de texto. No contradice «una terminal, no un chat» (§18): no hay
+mensajes ni modelos, solo otra vista de lo que ya se respondió. Está apagado al instalar. Los detalles están en [READER.md](READER.md).
+
+- **La respuesta se lee del registro del agente, no de la pantalla.** En la pantalla está cortada al ancho de la terminal y no se sabe
+  dónde empieza. En el registro está entera y marcada como final. No se añade nada a cómo se inicia el agente.
+- **En la duda, ninguna.** Mostrar la respuesta de otra terminal es peor que no mostrar nada. Queda leer una selección.
+- **Va sobre la terminal y no la cambia.** Moverla cambiaría su tamaño, y el programa se redibujaría. En la
+  cabecera del panel hay un solo botón, «Leer», que al leer dice «Terminal». La primera versión tenía ahí «Reader | Original», copiar,
+  ajustes y el modo de la sesión, con dos «Original» que eran cosas distintas. Lo que se usa poco está en «⋯».
+- **El resumen son frases literales.** Sin modelos no puede inventar; sí puede omitir, y por eso dice cuántas frases deja fuera. Lo que el
+  agente dice haber comprobado se presenta así: «dice que comprobó».
+- **Primero lo que se niega o se supone.** «No se encontraron errores» no es un error, y «si falla» no es un fallo.
+
+## 52. El sonido lo pone la aplicación
+
+Antes lo ponía la notificación del sistema, que solo sale con otra aplicación delante: con ConsoleFlow a la vista no sonaba nada. Ahora se
+genera en la ventana, sin archivos. Son dos toques, uno para lo que terminó y otro para lo que espera o falló, y se eligen el tono y el
+volumen. La terminal que estás viendo no suena, salvo que lo pidas. Varios a la vez son uno. Si la ventana no puede sonar, se pide al
+sistema. No conoce los modos de concentración del equipo: para callarlo está el horario de silencio.
+
+## 53. El historial que no se ve se guarda comprimido
+
+xterm.js guarda doce bytes por celda de todo el ancho, escrita o no. Las líneas fuera de la vista se guardan con un byte por letra y una
+entrada por cambio de color, a los dos segundos de quedar quieta la terminal. Se restauran al pedirlas a su lista (`lines.get`), que es por
+donde pasan la búsqueda, la copia, el cambio de ancho y el dibujo.
+
+- **Toca partes internas de xterm.js.** Antes de empezar comprueba que tienen la forma conocida; si una versión nueva las cambia, no comprime
+  nada y todo sigue igual, con más memoria.
+- **La línea no cambia de forma.** Solo lleva menos números dentro, sin propiedades nuevas ni accesores.
+- **Un solo temporizador.** Quitarlo y ponerlo en cada escritura bajaba la salida masiva a dos tercios de su velocidad.
+- **Durante una salida larga no comprime**, porque esas líneas están a punto de irse.

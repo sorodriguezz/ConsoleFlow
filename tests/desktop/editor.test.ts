@@ -61,6 +61,25 @@ it("the tree shows the project, tells what Git says of each file, and follows th
   await eventually("the new one, marked", () => app.eval(() => document.querySelector('.tree [title="src/nuevo.ts"]')?.classList.contains("untracked") === true));
   expect(await app.eval(() => document.querySelector('.tree [title="src"]')!.classList.contains("touched"))).toBe(true);
 });
+it("each one has its icon, white in the dark and black in the light, whatever Git says of it", async () => {
+  const icon = (title: string) => app.eval((title) => { const one = document.querySelector(`.tree [title="${title}"] .kind`)!; return { kind: one.getAttribute("class")!.match(/lucide-(folder-open|folder|file-[a-z-]+|file)/)?.[1], color: getComputedStyle(one).color, x: Math.round(one.getBoundingClientRect().x) }; }, title);
+  const theme = (to: string) => app.eval((to) => window.__cf.settings.getState().set("theme", to), to);
+  const was = await app.eval(() => window.__cf.settings.getState().settings.theme as string);
+  const light = (color: string) => color.match(/[\d.]+/g)!.slice(0, 3).map(Number).reduce((a, b) => a + b) / 3;
+  expect((await icon("node_modules")).kind).toBe("folder");
+  expect((await icon("src")).kind).toBe("folder-open");
+  expect((await icon("src/nuevo.ts")).kind).toMatch(/^file-code/);
+  // A file is under its folder, and not where the arrow of the folder is.
+  expect((await icon("src/nuevo.ts")).x).toBe((await icon("src")).x + 12);
+  for (const [name, dark] of [["light", false], ["dark", true]] as const) {
+    await theme(name);
+    await eventually(name, async () => light((await icon("src/nuevo.ts")).color) > 200 === dark);
+    if (!dark) expect(light((await icon("src/nuevo.ts")).color)).toBeLessThan(60);
+    expect((await icon("src")).color).toBe((await icon("src/nuevo.ts")).color);
+    if (process.env.SHOTS) { await sleep(400); await app.snapshot(join(process.env.SHOTS, `iconos-${name}.png`)); }
+  }
+  await theme(was);
+});
 it("with the arrows it is gone through, folded and opened", async () => {
   const at = () => app.eval(() => (document.activeElement as HTMLElement).title);
   await app.eval(() => document.querySelector<HTMLElement>('.tree [title="src"]')!.focus());

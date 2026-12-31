@@ -9,7 +9,7 @@ import { leaving, useGlide } from "../lib/motion";
 import { useCompact } from "../lib/room";
 import { shortPath } from "../lib/platform";
 import { addressOf, type Remote } from "../lib/remote";
-import { ACCENTS, accentOf } from "../lib/theme";
+import { ACCENTS, sampleOf } from "../lib/theme";
 import { accentNames } from "./accents";
 import { amountOf, amountText, limitName, tightest } from "../lib/usage";
 import { brieflyOf, isUnread, needsAnswer, useBells, useNotices } from "../state/attention";
@@ -27,13 +27,25 @@ import { Lines } from "./Diff";
 import { profileEntries, remoteEntries } from "./entries";
 import { useDragged } from "./drag";
 import { Left } from "./Limits";
-import { useUnread } from "./Looks";
+import { UnreadLight, useUnread } from "./Looks";
 import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu } from "./Menu";
 import { useDoing, useTerm } from "./TopBar";
 import { AccountList } from "./Accounts";
 import { JobRows } from "./Jobs";
 import { PlanCard } from "./Usage";
+
+/** How many there are, in the colour their rows have. Another number comes in as a new one. */
+const howMany = <T extends string>(value: T, name: string, many: number) => ({
+  value,
+  text: many ? `${name} ${many}` : name,
+  body: (
+    <>
+      <span className="name">{name}</span>
+      {many > 0 && <b key={many} className={`how-many ${value}`}>{many}</b>}
+    </>
+  ),
+});
 
 export function Sidebar() {
   const width = useSettings((s) => s.settings.sidebarWidth);
@@ -100,8 +112,8 @@ export function Sidebar() {
             value={only}
             options={[
               { value: "all", text: t("Todos", "All") },
-              { value: "waiting", text: `${t("Esperan", "Waiting")} ${waiting.length || ""}` },
-              { value: "working", text: `${t("Trabajan", "Working")} ${working.length || ""}` },
+              howMany("waiting", t("Esperan", "Waiting"), waiting.length),
+              howMany("working", t("Trabajan", "Working"), working.length),
             ]}
             onChange={setOnly}
           />
@@ -180,7 +192,7 @@ function ProjectRow({ project, active, recent = false, sessions }: { project: Pr
   };
   const accent = (value: string | undefined) => setPrefs(project.id, { accent: value });
   const names = accentNames();
-  const colorOf = (id: string) => accentOf(id, themeOf(useSettings.getState()));
+  const colorOf = (id: string) => sampleOf(id, themeOf(useSettings.getState()));
   const entries = (): Entry[] => [
     { label: t("Nueva pestaña aquí", "New tab here"), run: () => start({ cwd: project.path }) },
     { label: t("Ver los archivos", "See the files"), run: () => (open(), useWorkspace.setState({ inspectorTab: "files" }), useSettings.getState().set("inspector", true)) },
@@ -219,6 +231,7 @@ function ProjectRow({ project, active, recent = false, sessions }: { project: Pr
   ];
   return (
     <div className={`entry ${active ? "active" : ""} ${folded ? "folded" : ""} ${state === "done" ? "unread" : ""}`} data-project={project.id} {...marked}>
+      <UnreadLight unread={state === "done"} />
       <button
         type="button"
         className={`project ${active ? "active" : ""} ${recent ? "recent" : ""}`}
@@ -369,8 +382,10 @@ function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: b
   }, [agent, state, view.busy]);
   const project = useWorkspace((s) => s.projects.find((one) => one.id === pane.projectId)?.name);
   // Under its project, a shell sitting in the project's folder is told by which shell it is.
-  const title = pane.title ?? alone?.title ?? paneTitle(pane, view.title);
-  const name = title === project ? pane.profile.name : title;
+  // What somebody called it is its name, even if it is the one of the project.
+  const given = pane.title ?? alone?.title;
+  const title = given ?? paneTitle(pane, view.title);
+  const name = !given && title === project ? pane.profile.name : title;
   const last = agent ? undefined : (view.busy ?? view.blocks.at(-1));
   const far = pane.remote;
   const phase = far?.copy && over ? t("Falló", "Failed") : far && (over || view.phase === "restored") ? t("Sin conexión", "Not connected") : view.phase === "restored" ? t("Sin iniciar", "Not started") : over ? t("Terminó", "Ended") : "";
@@ -393,7 +408,7 @@ function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: b
   const resumes = view.phase === "restored" && canResume(pane);
   // An agent typed in a shell goes by what it says it is doing, and until it says something, by what was typed.
   const named = name !== pane.profile.name && name !== paneTitle(pane, "") && !/^[~/]/.test(name);
-  const label = agent && !pane.agent && !pane.title && !named ? view.busy?.command.split("\n")[0] : name;
+  const label = agent && !pane.agent && !given && !named ? view.busy?.command.split("\n")[0] : name;
   const start = view.phase === "restored" ? () => launch(pane, true, resumes) : over ? () => void restartPane(pane.id) : null;
   const beside = (dir: "row" | "column") => {
     focusPane(pane.id, false);
@@ -448,6 +463,7 @@ function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: b
       className={`${held ? "taking " : ""}${shift ? "dragging " : ""}entry ${front ? "active" : ""} ${state === "done" ? "unread" : ""}`}
       style={shift ? { transform: `translateY(${shift}px)` } : undefined}
     >
+      <UnreadLight unread={state === "done"} />
       {front && <Mark group="sessions" />}
       {joined && !compact && <i className={`joined ${joined}`} title={t("En la misma pestaña", "In the same tab")} />}
       {view.progress && <ProgressBar progress={view.progress} />}

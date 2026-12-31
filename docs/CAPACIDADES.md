@@ -15,6 +15,7 @@ simulado demuestra que ConsoleFlow cumple su parte, no que el producto real resp
 | Elegir una conversación anterior | sí | sí | no | sí | no | no |
 | Varias cuentas | sí | sí | no | no: guarda una por equipo | no | no |
 | Avisar de una versión nueva | sí | sí | sí | sí | sí | no |
+| Leer su respuesta final en [Reader Mode](READER.md) | sí | sí | solo una selección | sí | solo una selección | solo una selección |
 | Límites de la suscripción | sí | sí | no los publica | sí | no los publica | no |
 | Actividad (tokens y tiempo) | sí | sí | no | no | no | no |
 | Probado con (hasta 0.1.1) | simulado; el real, solo límites, registros y cómo lee lo adjunto | el real, solo límites y registros | sin probar | el real, solo límites | sin instalar | — |

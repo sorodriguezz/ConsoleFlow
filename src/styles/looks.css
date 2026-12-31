@@ -47,6 +47,11 @@
 
 /* An agent finished. Without movement there is no light. */
 .flash { container-type: size; position: fixed; z-index: 80; inset: 0; overflow: hidden; pointer-events: none; }
+/* Of one terminal, or of the page of the settings that shows how it would be. */
+:is(.pane, .settings .page) > .flash { position: absolute; border-radius: inherit; }
+.pane > .flash { border-radius: var(--tl) var(--tr) var(--br) var(--bl); }
+:is(.pane, .settings .page) > .flash::before, :is(.pane, .settings .page) > .flash > .edge-run { border-radius: inherit; }
+.settings .page { position: relative; }
 .flash[data-look="edge"]::before { content: ""; position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 42px color-mix(in srgb, var(--accent) 55%, transparent); animation: flash 900ms ease-out; }
 @keyframes flash { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }
 /* It goes round once, and is gone when it comes back. */
@@ -130,7 +135,6 @@
 .unread[data-unread="orbit"]::before, .unread[data-unread="orbit"]::after { padding: 1.5px; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 .unread[data-unread="orbit"]::before { background: linear-gradient(100deg, var(--lit), color-mix(in srgb, var(--other) 35%, transparent) 60%, transparent); opacity: .7; }
 .unread[data-unread="orbit"]::after { padding: 2px; background: conic-gradient(from var(--turn), transparent 0 52%, var(--other) 74%, var(--lit) 90%, #fff 99%, transparent); opacity: 0; animation: unread-run 2600ms cubic-bezier(.3, .1, .3, 1) var(--runs); }
-.unread[data-unread="orbit"][data-keeps]::after { opacity: 1; animation: edge-run 2.6s linear infinite; }
 @keyframes unread-run { 0% { --turn: 0deg; opacity: 0; } 8%, 80% { opacity: 1; } 100% { --turn: 1080deg; opacity: 0; } }
 
 /* Colours that flow into one another, all over it. */
@@ -143,7 +147,6 @@
 .unread[data-unread="shine"] { background: color-mix(in srgb, var(--lit) 13%, transparent); }
 .unread[data-unread="shine"]::before { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lit) 50%, transparent), inset 0 1px 0 color-mix(in srgb, white 22%, transparent); }
 .unread[data-unread="shine"]::after { background: linear-gradient(110deg, transparent 42%, color-mix(in srgb, var(--lit) 45%, transparent) 47%, color-mix(in srgb, white 70%, var(--lit)) 50%, color-mix(in srgb, var(--lit) 45%, transparent) 53%, transparent 58%) 130% 0 / 260% 100% no-repeat; opacity: .7; animation: unread-shine 1.7s cubic-bezier(.4, 0, .3, 1) 2; }
-.unread[data-unread="shine"][data-keeps]::after { animation: unread-shine 2.6s cubic-bezier(.4, 0, .3, 1) infinite; }
 @keyframes unread-shine { 0% { background-position: 130% 0; } 70%, 100% { background-position: -30% 0; } }
 
 /* Its light comes and goes, like something that is alive. */
@@ -162,6 +165,21 @@
 /* Lit, and still. */
 .unread[data-unread="none"] { background: linear-gradient(100deg, color-mix(in srgb, var(--lit) 24%, transparent), color-mix(in srgb, var(--lit) 8%, transparent)); }
 .unread[data-unread="none"]::before { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lit) 60%, transparent); }
+
+/* The ones that go on until it is read are moved by the graphics card, as a whole: nothing is painted again. */
+.unread[data-keeps]:is([data-unread="orbit"], [data-unread="shine"])::after, .unread[data-keeps][data-unread="aurora"]::before { content: none; animation: none; }
+.unread-light { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.unread-light b { position: absolute; will-change: transform; }
+[data-unread="orbit"] > .unread-light { padding: 2px; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+[data-unread="orbit"] > .unread-light b { top: 50%; left: 50%; width: 145%; margin: -72.5% 0 0 -72.5%; aspect-ratio: 1; background: conic-gradient(transparent 0 52%, var(--other) 74%, var(--lit) 90%, #fff 99%, transparent); animation: light-round 2.6s linear infinite; }
+[data-unread="aurora"] > .unread-light { z-index: -1; opacity: .3; }
+[data-unread="aurora"] > .unread-light b { inset: 0 auto 0 0; width: 300%; background: linear-gradient(100deg, var(--lit), var(--accent), #b06bff, #ff6bb5, var(--lit)); animation: light-flow 4s ease-in-out infinite; }
+[data-unread="aurora"][data-tint="accent"] > .unread-light b { background: linear-gradient(100deg, var(--accent), color-mix(in srgb, var(--accent) 25%, transparent), var(--other), color-mix(in srgb, var(--accent) 40%, transparent), var(--accent)); }
+[data-unread="shine"] > .unread-light { opacity: .7; }
+[data-unread="shine"] > .unread-light b { inset: 0 auto 0 0; width: 260%; background: linear-gradient(110deg, transparent 42%, color-mix(in srgb, var(--lit) 45%, transparent) 47%, color-mix(in srgb, white 70%, var(--lit)) 50%, color-mix(in srgb, var(--lit) 45%, transparent) 53%, transparent 58%); animation: light-cross 2.6s cubic-bezier(.4, 0, .3, 1) infinite; }
+@keyframes light-round { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes light-flow { 50% { transform: translateX(-66.667%); } }
+@keyframes light-cross { 0% { transform: translateX(-80%); } 70%, 100% { transform: translateX(18.46%); } }
 
 /* The same, small. */
 .of-unread .look-lines { display: none; }

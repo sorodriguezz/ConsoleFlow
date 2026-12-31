@@ -265,6 +265,15 @@ export function go(line: number | null) {
   view.focus();
   useEditor.setState({ jump: null });
 }
+let styled = false;
+/** The editor brings its colours the first time there is one, and there may be none yet. */
+function style() {
+  if (styled) return;
+  styled = true;
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(colors.module?.getRules() ?? "");
+  document.adoptedStyleSheets.push(sheet);
+}
 /** The colours of the editor in a piece of code outside it. */
 export async function paintCode(code: HTMLElement, name: string) {
   const text = code.textContent ?? "";
@@ -278,6 +287,7 @@ export async function paintCode(code: HTMLElement, name: string) {
     parts.push(Object.assign(document.createElement("span"), { className, textContent: text.slice(from, to) }));
     at = to;
   });
+  style();
   code.replaceChildren(...parts, text.slice(at));
 }
 export const find = () => view && openSearchPanel(view);

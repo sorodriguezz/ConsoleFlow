@@ -1,5 +1,6 @@
 import { Bell, Bot, ChevronRight, Ellipsis, FileCode, Gauge, History, Keyboard, Mic, type LucideIcon, Palette, SlidersHorizontal, Sparkles, SquareTerminal, TextCursorInput, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { chime, type Says } from "../lib/chime";
 import type { Cli, Listed, Profile } from "../lib/contracts";
 import { bytes } from "../lib/format";
 import { baseName, isMac, platform, shortPath } from "../lib/platform";
@@ -20,8 +21,9 @@ import { type Entry, menuBelow } from "./Menu";
 import { prepare } from "./Panes";
 import { FontField } from "./Fonts";
 import { LimitLooks } from "./Limits";
-import { ArrowLooks, DropLooks, FlashLooks, LineLooks, UnreadLooks } from "./Looks";
+import { ArrowLooks, DropLooks, Flash, FlashLooks, FlashPlaces, LineLooks, UnreadLooks } from "./Looks";
 import { moves } from "../lib/motion";
+import { ReaderPart } from "../reader/Settings";
 import { showFlash } from "../state/attention";
 import { TypingField } from "./TypingField";
 import { PromptPart } from "./Prompt";
@@ -100,6 +102,7 @@ export function Settings({ section }: { section?: string }) {
           <div className="section" key={shown}>
             <Part />
           </div>
+          <Flash where="settings" />
         </div>
       </div>
     </Modal>
@@ -360,12 +363,15 @@ function Effects() {
       </section>
       <section className="group">
         <h3>{t("Cuando un agente termina", "When an agent finishes")}</h3>
-        <p className="dim">{none ?? t("Una luz breve en la ventana, aunque estés en otra terminal. Respeta el horario de silencio. Al elegir una, la ves.", "A brief light over the window, even if you are in another terminal. It keeps to the quiet hours. Choosing one shows it.")}</p>
+        <p className="dim">{none ?? t("Una luz breve, en toda la ventana o en su panel. Respeta el horario de silencio. Al elegir una, la ves.", "A brief light, over the whole window or its pane. It keeps to the quiet hours. Choosing one shows it.")}</p>
         {!still && <FlashLooks />}
       </section>
       {values.flash && !still && (
         <Group>
-          <Item label={t("Verlo en esta ventana", "See it in this window")}>
+          <Item label={t("Dónde", "Where")} note={values.flashPlace === "pane" ? t("En el panel donde terminó. Si no está a la vista, solo se marca su fila en la lista.", "In the pane where it finished. If it is not in sight, only its row in the list is marked.") : t("Alrededor de toda la aplicación, termine donde termine.", "Around the whole app, wherever it finished.")}>
+            <FlashPlaces />
+          </Item>
+          <Item label={t("Verlo ahora", "See it now")}>
             <Button onClick={showFlash}>{t("Probar", "Try it")}</Button>
           </Item>
         </Group>
@@ -379,7 +385,7 @@ function Effects() {
         <Switch disabled={still || values.unreadLook === "none"} label={t("Seguir en movimiento hasta que lo abras", "Keep moving until you open it")} note={t("Apagado, se mueve solo al terminar y luego queda encendida.", "Off, it only moves when it finishes and then stays lit.")} checked={values.unreadKeeps} onChange={(on) => set("unreadKeeps", on)} />
         <Switch label={t("Con el color de la aplicación", "In the colour of the app")} note={t("Apagado, es verde.", "Off, it is green.")} checked={values.unreadAccent} onChange={(on) => set("unreadAccent", on)} />
       </Group>
-      <Reset keys={["motion", "typeEffect", "typeLevel", "dividerLook", "arrowLook", "dropLook", "flash", "flashLook", "unreadLook", "unreadKeeps", "unreadAccent"]} />
+      <Reset keys={["motion", "typeEffect", "typeLevel", "dividerLook", "arrowLook", "dropLook", "flash", "flashLook", "flashPlace", "unreadLook", "unreadKeeps", "unreadAccent"]} />
     </>
   );
 }
@@ -533,6 +539,7 @@ function TerminalPart() {
         {isMac() && <Switch label={t("⌥ como tecla Meta", "⌥ as Meta")} note={t("Con un teclado en español, ⌥ escribe @, # y |: déjalo apagado si los necesitas.", "On many keyboards ⌥ types @, # and |: leave it off if you need them.")} checked={values.optionIsMeta} onChange={(on) => set("optionIsMeta", on)} />}
         <Switch label={t("Lector de pantalla", "Screen reader")} note={t("La terminal dice lo que aparece. Consume algo más.", "The terminal says what appears. Uses a little more.")} checked={values.screenReader} onChange={(on) => set("screenReader", on)} />
       </Group>
+      <ReaderPart />
       <Reset keys={["fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "copyOnSelect", "programsCopy", "scrollSpeed", "scrollback", "optionIsMeta", "screenReader"]} />
     </>
   );
@@ -769,6 +776,11 @@ function GitPart() {
   );
 }
 
+async function trySound(says: Says) {
+  const { soundTone, soundLevel } = useSettings.getState().settings;
+  if (!(await chime(says, soundTone, soundLevel, true).catch(() => false))) toast(t("El sistema no deja sonar nada ahora.", "The system does not let anything sound now."));
+}
+
 function NoticesPart() {
   const [values, set] = useValues();
   const { notify, quiet } = values;
@@ -777,12 +789,39 @@ function NoticesPart() {
       <Group title={t("Fuera de la aplicación", "Outside the app")}>
         <Switch label={t("Avisar cuando no estoy mirando", "Notify me when I am not looking")} note={t("Permisos, tareas que terminan y comandos largos. Un aviso nunca aprueba nada: lleva al panel.", "Permissions, tasks that finish and long commands. A notification never approves anything: it leads to the pane.")} checked={notify} onChange={(on) => set("notify", on)} />
         <Switch disabled={!notify} label={t("Mostrar el detalle", "Show the detail")} note={t("También el comando, y no solo quién y en qué proyecto.", "The command too, and not only who and in which project.")} checked={values.notifyDetail} onChange={(on) => set("notifyDetail", on)} />
-        <Switch disabled={!notify} label={t("Con sonido", "With sound")} checked={values.sound} onChange={(on) => set("sound", on)} />
-        <Switch disabled={!notify} label={t("Horario de silencio", "Quiet hours")} checked={quiet.on} onChange={(on) => set("quiet", { ...quiet, on })} />
-        {notify && quiet.on && (
+        <Switch disabled={!notify && !values.sound} label={t("Horario de silencio", "Quiet hours")} checked={quiet.on} onChange={(on) => set("quiet", { ...quiet, on })} />
+        {(notify || values.sound) && quiet.on && (
           <>
             <Field label={t("Desde", "From")}>{(id) => <input id={id} type="time" value={quiet.from} onChange={(e) => e.target.value && set("quiet", { ...quiet, from: e.target.value })} />}</Field>
             <Field label={t("Hasta", "To")}>{(id) => <input id={id} type="time" value={quiet.to} onChange={(e) => e.target.value && set("quiet", { ...quiet, to: e.target.value })} />}</Field>
+          </>
+        )}
+      </Group>
+      <Group title={t("Sonido", "Sound")}>
+        <Switch label={t("Sonar cuando algo termina o te espera", "Sound when something finishes or waits for you")} note={t("También con ConsoleFlow delante. Son dos toques distintos. Respeta el horario de silencio.", "With ConsoleFlow in front too. They are two different sounds. It keeps to the quiet hours.")} checked={values.sound} onChange={(on) => { set("sound", on); if (on) void trySound("ends"); }} />
+        {values.sound && (
+          <>
+            <Field label={t("Tono", "Tone")}>
+              {() => (
+                <Segmented
+                  label={t("Tono", "Tone")}
+                  value={values.soundTone}
+                  options={[
+                    { value: "bell", text: t("Campana", "Bell") },
+                    { value: "wood", text: t("Madera", "Wood") },
+                    { value: "drop", text: t("Gota", "Drop") },
+                    { value: "pulse", text: t("Pulso", "Pulse") },
+                  ]}
+                  onChange={(tone) => { set("soundTone", tone); void trySound("ends"); }}
+                />
+              )}
+            </Field>
+            <Numeric label={t("Volumen", "Volume")} name="soundLevel" min={10} max={100} step={10} unit="%" />
+            <Switch label={t("También en la terminal que estoy viendo", "For the terminal I am looking at too")} checked={values.soundAlways} onChange={(on) => set("soundAlways", on)} />
+            <Item label={t("Escucharlos", "Hear them")}>
+              <Button onClick={() => void trySound("ends")}>{t("Terminó", "Finished")}</Button>
+              <Button onClick={() => void trySound("asks")}>{t("Te espera", "Waits for you")}</Button>
+            </Item>
           </>
         )}
       </Group>

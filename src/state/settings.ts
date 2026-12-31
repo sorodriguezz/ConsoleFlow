@@ -1,4 +1,7 @@
+import type { Tone } from "../lib/chime";
 import { create } from "zustand";
+import { READER, type ReaderSettings } from "../reader/looks";
+import type { Trial } from "../reader/Trial";
 import type { Plan, Profile, Snippet } from "../lib/contracts";
 import type { Shades, TypingEffect } from "../lib/bursts";
 import { lang, setLanguage } from "../lib/i18n";
@@ -9,7 +12,8 @@ import { PROMPT, type PromptChoice, promptColors } from "../lib/prompt";
 import type { Remote } from "../lib/remote";
 import type { Job } from "../lib/schedule";
 import { faceOf, readyFont } from "../lib/fonts";
-import { accentOf, DARK, LIGHT, palette, type Theme } from "../lib/theme";
+import { accentOf, DARK, isRainbow, LIGHT, palette, RAINBOW, type Theme } from "../lib/theme";
+import { marked } from "../lib/marked";
 import { mixed, themeById } from "../lib/themes";
 
 export interface Account {
@@ -25,6 +29,7 @@ export type ArrowLook = "arrow" | "double" | "solid" | "pill" | "circles" | "non
 export type DropLook = "acrylic" | "orbit" | "ripple" | "scan" | "float" | "dashes" | "none";
 /** How the row of what ended is marked until it is read. */
 export type UnreadLook = "orbit" | "aurora" | "shine" | "breath" | "bar" | "none";
+export type FlashPlace = "window" | "pane";
 export type FlashLook = "edge" | "comet" | "corners" | "tide" | "ripple" | "confetti";
 export type LimitLook = "bars" | "parts" | "fill" | "rings" | "numbers" | "list";
 export interface Settings {
@@ -102,6 +107,10 @@ export interface Settings {
   notify: boolean;
   notifyDetail: boolean;
   sound: boolean;
+  soundTone: Tone;
+  soundLevel: number;
+  /** Also for the terminal that is being looked at. */
+  soundAlways: boolean;
   quiet: { on: boolean; from: string; to: string };
   mutedUntil: number;
   historyDefault: boolean;
@@ -122,9 +131,15 @@ export interface Settings {
   accountNames: Record<string, string>;
   /** The one that is used in what is opened from now on, by agent. Without it, the main one. */
   accountNow: Record<string, string>;
+  /** How the final answers of the agents are read. */
+  reader: ReaderSettings;
+  /** What came out of comparing the ways of reading, only here. */
+  readerTrials: Trial[];
   /** The window lights up for a moment when an agent finishes. */
   flash: boolean;
   flashLook: FlashLook;
+  /** Where: over all of it, or only in the terminal where it finished. */
+  flashPlace: FlashPlace;
   unreadLook: UnreadLook;
   /** Its light goes on until it is read, and not only when it happens. */
   unreadKeeps: boolean;
@@ -213,6 +228,9 @@ export const DEFAULTS: Settings = {
   notify: true,
   notifyDetail: false,
   sound: false,
+  soundTone: "bell",
+  soundLevel: 70,
+  soundAlways: false,
   quiet: { on: false, from: "22:00", to: "08:00" },
   mutedUntil: 0,
   historyDefault: false,
@@ -227,8 +245,11 @@ export const DEFAULTS: Settings = {
   accounts: [],
   accountNames: {},
   accountNow: {},
+  reader: READER,
+  readerTrials: [],
   flash: true,
   flashLook: "edge",
+  flashPlace: "window",
   unreadLook: "orbit",
   unreadKeeps: false,
   unreadAccent: false,
@@ -304,6 +325,7 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   merged.prompt = { ...DEFAULTS.prompt, ...merged.prompt };
   merged.versions = { ...DEFAULTS.versions, ...merged.versions };
   merged.quiet = { ...DEFAULTS.quiet, ...merged.quiet };
+  merged.reader = { ...DEFAULTS.reader, ...merged.reader };
   // Before there were accounts, they were all of the main one.
   merged.plans = merged.plans.map((plan) => ({ ...plan, account: plan.account ?? "" }));
   // There was one theme for both, and an imported one took the place of the light and of the dark.
@@ -369,20 +391,28 @@ export function paint() {
   const lit = theme.dark && state.settings.neon && !state.settings.highContrast;
   if (lit) root.dataset.neon = "";
   else delete root.dataset.neon;
+  // In high contrast, what is chosen is told by one colour.
+  if (isRainbow(accentIn(state)) && !state.settings.highContrast) {
+    const all = RAINBOW[theme.dark ? "dark" : "light"];
+    root.dataset.rainbow = "";
+    root.style.setProperty("--rainbow", all.join(", "));
+    root.style.setProperty("--rainbow-first", all[0]);
+  } else delete root.dataset.rainbow;
   root.style.setProperty("--neon", String(state.settings.neonLevel / 100));
 }
 
 let told = "";
-/** Tells the shells how the prompt looks, when that is not what they already know. */
+/** Tells the shells how the prompt looks, when that is not what they already know: whether it was something new. */
 export async function paintPrompt() {
   const state = useSettings.getState();
   const chosen = state.settings.prompt;
   const colors = promptColors(shownTheme(), accentIn(state), state.settings.highContrast, chosen);
-  const prompt = { ...chosen, colors, english: lang() === "en" };
+  const prompt = { ...chosen, colors: marked(colors), english: lang() === "en" };
   const text = JSON.stringify(prompt);
-  if (text === told) return;
+  if (text === told) return false;
   told = text;
   await ipc.promptSet(prompt).catch(() => {
     told = "";
   });
+  return true;
 }

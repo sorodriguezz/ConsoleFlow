@@ -124,6 +124,7 @@ plano y te avisa si algo falla. ConsoleFlow tiene que estar abierto, aunque sea 
 - **Dictado** en Mac: habla en vez de escribir. Tu voz no sale de tu equipo.
 - **Claves protegidas**: un agente puede usar una contraseña sin verla.
 - **Tus servidores** en la barra lateral, a un clic, con sus archivos.
+- **Reader Mode**: lee la respuesta final de un agente con títulos, tablas y letra de texto, o solo lo importante. Se activa en Ajustes → Terminal.
 - **Escribe en varias terminales a la vez.**
 - **Cierra la ventana y todo sigue**, con un aviso si un agente te necesita.
 - **Se actualiza con un botón**, y solo cuando tú lo pulsas.

@@ -105,6 +105,12 @@ export interface LangPlace {
   base: string;
 }
 export type LangSaid = { message: string } | { ended: string };
+/** What an agent ended a turn with, as it wrote it. */
+export interface Answer {
+  id: string;
+  at: number;
+  text: string;
+}
 /** A conversation that an agent had on this computer. */
 export interface Talk {
   agent: string;

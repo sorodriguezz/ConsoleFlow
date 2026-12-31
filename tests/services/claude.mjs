@@ -7,10 +7,12 @@
 //   termina / falla     ends the turn
 //   edita <file>        changes a file, and says so · usa <file>: stays reading it
 //   pegar               from now on, what is pasted arrives marked, as in the real one
+//   responde <file>     answers with what is in that file, on its screen and in its record
 //   cuenta <n>          repeats the message as the real one does, and answers with that many lines
 //   grita               prints something that looks like a question, and is not
 // For the pictures of the README, `FAKE_STORY` says what it answers to each message, and which of the above it then does.
-import { existsSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 
 if (process.argv.includes("--version")) {
@@ -26,6 +28,8 @@ if (process.argv[2] === "auth") {
   else await new Promise((done) => setTimeout(() => done(writeFileSync(signed, "")), 300));
   process.exit(0);
 }
+/** Its conversation. With `FAKE_OWN`, each one has its own, as in the real one. */
+const SESSION = process.env.FAKE_OWN ? `s${process.pid}` : "s";
 const other = folder.includes("/accounts/");
 // Its control protocol, for the one question that is asked there: how much of the plan is used.
 if (process.argv.includes("--input-format")) {
@@ -48,7 +52,7 @@ async function tell(event, body, signal) {
   const hook = hooks[event]?.[0]?.hooks?.[0];
   if (!hook) return null;
   const headers = Object.fromEntries(Object.entries(hook.headers ?? {}).map(([name, value]) => [name, value.replace(/\$(\w+)/g, (_, key) => (hook.allowedEnvVars?.includes(key) ? (process.env[key] ?? "") : ""))]));
-  const answer = await fetch(hook.url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ hook_event_name: event, session_id: "s", prompt_id: `p${turn}`, cwd: process.cwd(), ...body }), signal });
+  const answer = await fetch(hook.url, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ hook_event_name: event, session_id: SESSION, prompt_id: `p${turn}`, cwd: process.cwd(), ...body }), signal });
   const text = await answer.text();
   return text ? JSON.parse(text) : null;
 }
@@ -81,6 +85,19 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   turn++;
   await tell("UserPromptSubmit", { prompt: line });
   if (word === "cuenta") return void (console.log(`\x1b[1A\x1b[2K❯ ${line}\n\n● Voy\n${Array.from({ length: Number(rest[0]) }, (_, i) => `  línea ${i + 1}`).join("\n")}\n`), await tell("Stop", {}));
+  // What it answers is on its screen, cut to its width, and whole in its record.
+  if (word === "responde") {
+    const said = readFileSync(text, "utf8");
+    if (process.env.FAKE_WORKS) await new Promise((done) => setTimeout(done, Number(process.env.FAKE_WORKS)));
+    const record = join(folder, "projects", process.cwd().replace(/[^a-zA-Z0-9]/g, "-"));
+    mkdirSync(record, { recursive: true });
+    const put = (what) => appendFileSync(join(record, `${SESSION}.jsonl`), `${JSON.stringify({ sessionId: SESSION, cwd: process.cwd(), timestamp: new Date().toISOString(), ...what })}\n`);
+    put({ type: "user", message: { role: "user", content: line } });
+    put({ type: "assistant", message: { id: `m${turn}-${Date.now()}`, stop_reason: "end_turn", content: [{ type: "text", text: said }] } });
+    console.log(`\n\x1b[32m●\x1b[0m ${said.split("\n").flatMap((one) => one.match(/.{1,70}/g) ?? [""]).join("\n  ")}\n`);
+    if (process.stdout.rows) process.stdout.write(`${"─".repeat(process.stdout.columns)}\n❯ `);
+    return void (await tell("Stop", {}));
+  }
   if (word === "permiso") return ask(text);
   if (word === "doble") return void Promise.all([ask(text), ask(text)]);
   if (word === "edita") {

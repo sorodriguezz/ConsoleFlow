@@ -8,7 +8,7 @@ import { filter, score } from "./fuzzy";
 import { ACTIONS, type Action, defaultKey, isReserved, keymap, keyOf, normal, showKey } from "./keys";
 import { expand, usual, variables } from "./template";
 import { drawPrompt, PIECES, PROMPT, promptColors, SCHEMES, STYLES } from "./prompt";
-import { ACCENTS, contrast, DARK, distance, exportTheme, importTheme, LIGHT, palette } from "./theme";
+import { ACCENTS, contrast, DARK, distance, exportTheme, importTheme, LIGHT, palette, RAINBOW } from "./theme";
 import { mixed, THEMES } from "./themes";
 
 const press = (key: string, code: string, mods: Partial<Record<"metaKey" | "ctrlKey" | "altKey" | "shiftKey", boolean>> = {}) => ({ key, code, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...mods });
@@ -64,6 +64,10 @@ describe("themes", () => {
         expect(contrast(p["--text"], p["--accent-soft"]), `${accent} on soft`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(p["--on-accent"], p["--accent-fill"]), `${accent} button`).toBeGreaterThanOrEqual(4.5);
       }
+  });
+  test.each(THEMES)("what is written over the rainbow can be read on all of it, $id", (theme) => {
+    const ink = palette(theme, "neon-rainbow", false)["--on-accent"];
+    for (const one of RAINBOW[theme.dark ? "dark" : "light"]) expect(contrast(one, ink), one).toBeGreaterThanOrEqual(4.5);
   });
   test("the terminal's colours can be read on its ground", () => {
     // Also with the colours of any other, which is how they are mixed.

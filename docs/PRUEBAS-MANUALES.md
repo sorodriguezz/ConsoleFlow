@@ -7,6 +7,7 @@ Lo que las suites no pueden dar por probado, porque necesita tus cuentas, otro e
 1. `⌘⇧L` → Claude Code → en una carpeta de prueba, pide «crea un archivo hola.txt». Debe aparecer la solicitud en la
    bandeja. Responde **en la terminal**: el aviso desaparece solo. Repite y responde desde la bandeja: se ejecuta una vez.
 2. Con otra aplicación delante, repite. Debe llegar la notificación del sistema; al pulsarla vuelve al panel exacto.
+   Con el sonido activado, debe sonar una sola vez; también si el agente termina en otra terminal con ConsoleFlow delante.
 3. Niega las notificaciones en Ajustes del Sistema y repite: la bandeja interna sigue funcionando.
 4. Pega una captura en Claude Code (`⌘V`) y arrastra otra. Debe aparecer `[Image #1]`, `[Image #2]` y sus miniaturas. Al
    enviar, las miniaturas se van y el agente las describe. Quita una con su ✕ antes de enviar: su texto también se va. Borra
@@ -68,7 +69,7 @@ preguntar si quieres abrirla; en Windows se ve la barra del instalador y nada m�
 Instala el paquete, abre, escribe un comando, divide, cierra, vuelve a abrir. En Windows con PowerShell 7, Windows
 PowerShell 5.1, cmd, Git Bash y WSL.
 
-1. Ajustes → Prompt: recorre los doce estilos. En PowerShell y Git Bash cambia en la línea siguiente; en cmd no hay prompt propio.
+1. Ajustes → Prompt: recorre los doce estilos. Cambia el acento: los prompts de arriba y el que espera cambian también. En PowerShell y Git Bash cambia en la línea siguiente; en cmd no hay prompt propio.
 2. En un equipo sin Git, acepta la descarga y comprueba que la rama aparece en el prompt y en la cabecera.
 3. «Archivos» → abre un archivo con fines de línea de Windows, cámbialo y guárdalo: `git diff` muestra solo tu cambio.
 
@@ -84,6 +85,17 @@ Ajustes → Terminal → «Lector de pantalla». VoiceOver: recorre la barra lat
 ## Conversaciones anteriores
 
 Retoma una de Claude Code, una de Codex y una de Antigravity desde la paleta: cada una debe abrir la conversación elegida, no la última.
+
+## Reader Mode
+
+Con Reader Mode encendido, y con Claude Code, Codex y Antigravity reales, abiertos desde la aplicación y escritos en un shell:
+
+- Al terminar se enciende «Leer» y abre la respuesta correcta, y la línea donde escribes queda a la vista.
+- Con Claude Code escrito en un shell y ya terminado, enciende Reader Mode: debe encenderse el mismo botón.
+- Al pedir permiso, o con un menú como `/model`, se ve la terminal.
+- Dos agentes en la misma carpeta: cada terminal muestra la suya.
+- Interrumpir con Esc no muestra una respuesta anterior como si fuera la nueva.
+- Con VoiceOver, la respuesta se lee entera y las etiquetas se anuncian.
 
 ## Prompts guardados
 
@@ -130,6 +142,7 @@ Las pruebas automáticas ponen un programa en lugar del que escucha: el reconoci
 ## Colores y fuentes
 
 En Ajustes → Animaciones elige otro diseño de cada uno: arrastra una imagen real, cambia el tamaño de un panel y deja terminar un agente.
+Con «Solo su panel», el destello debe salir en la terminal que terminó, y no en las demás.
 
 En Ajustes → Apariencia prueba un tema Amoled en una pantalla OLED y el brillo neón con varias terminales. En Windows y en Linux abre la
 lista de fuentes: deben salir las incluidas y las del equipo, cada una con su letra.

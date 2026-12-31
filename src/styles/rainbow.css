@@ -1,0 +1,27 @@
+/* The rainbow among the neons (`paint()` says when). What is written, and what the terminal takes, is of one colour; what is
+   filled or goes around something has them all. They stay still: what moves is paid for at each frame. */
+:root[data-rainbow] {
+  --across: linear-gradient(90deg, var(--rainbow));
+  --around: conic-gradient(from 210deg, var(--rainbow), var(--rainbow-first));
+}
+:root[data-rainbow] :is(.badge, .button.main, .switch input:checked, .progress i, .voice-pill .voice-stop, .news) { background: var(--across); }
+:root[data-rainbow] .icon.asks .badge { background: var(--warn); }
+:root[data-rainbow] :is(.button.main:hover:not(:disabled), .button.main:focus-visible, .voice-pill .voice-stop:hover) { background: var(--across); filter: brightness(1.08) saturate(1.1); }
+/* As wide as all of it, so that each part has the colour of its place however much is left. */
+:root[data-rainbow] .left:not(.warn, .bad) .bar i { background: linear-gradient(90deg, var(--rainbow)) 0 0 / 100cqw 100%; }
+
+/* Around what is chosen, and the terminal with the keys. */
+:root[data-rainbow] :is(.sidebar .entry, .settings nav button, .segmented button, .tab) > .mark-ground::after,
+:root[data-rainbow] .split .pane::before,
+:root[data-rainbow] .flash[data-look="edge"]::before { background: var(--around); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+:root[data-rainbow] :is(.sidebar .entry, .settings nav button, .segmented button, .tab) > .mark-ground::after { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; }
+:root[data-rainbow] .split .pane::before { padding: 1px; border: 0; box-shadow: none; }
+:root[data-rainbow] .flash[data-look="edge"]::before { padding: 3px; box-shadow: none; }
+:root[data-rainbow] :is(.gallery, .cards, .account-picker) button[aria-checked="true"], :root[data-rainbow] .by-theme[aria-checked="true"] { border-color: transparent; background: linear-gradient(var(--chosen), var(--chosen)) padding-box, var(--around) border-box; }
+:root[data-rainbow] .edge-run { background: conic-gradient(from var(--turn), transparent 30%, var(--rainbow), transparent); }
+
+/* With the glow, on each side its own. */
+[data-rainbow][data-neon] {
+  --halo: calc(-2px - 3px * var(--neon)) 0 calc(4px + 12px * var(--neon)) color-mix(in srgb, #ff3b6b calc(25% + 40% * var(--neon)), transparent), calc(2px + 3px * var(--neon)) 0 calc(4px + 12px * var(--neon)) color-mix(in srgb, #2fa8ff calc(25% + 40% * var(--neon)), transparent);
+}
+[data-rainbow][data-neon] .mark-ground { box-shadow: var(--halo); }

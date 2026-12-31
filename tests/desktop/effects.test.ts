@@ -66,6 +66,12 @@ describe("the animations", () => {
     expect(await setting("flash")).toBe(false);
     await app.click("Borde", { within: '[aria-label="Animación al terminar"]' });
     expect([await setting("flash"), await setting("flashLook")]).toEqual([true, "edge"]);
+    // Only in its pane: it is tried over this page, and not over the window.
+    await app.click("Solo su panel", { within: '[aria-label="Dónde se ve el destello"]' });
+    expect(await setting("flashPlace")).toBe("pane");
+    await app.until("it, here", () => document.querySelector(".settings .page > .flash"));
+    await app.click("Toda la ventana", { within: '[aria-label="Dónde se ve el destello"]' });
+    expect(await setting("flashPlace")).toBe("window");
     await app.click("Sin animación", { within: '[aria-label="Animación al adjuntar"]' });
     expect(await setting("dropLook")).toBe("none");
     await app.click("Acrílico", { within: '[aria-label="Animación al adjuntar"]' });
@@ -99,7 +105,17 @@ describe("the animations", () => {
     await set(app, "unreadKeeps", true);
     await set(app, "unreadAccent", true);
     await eventually("both", async () => (await mark()) === "true,orbit,true,accent");
-    expect(await app.eval((id) => getComputedStyle(document.querySelector(`[data-session="${id}"]`)!, "::after").animationIterationCount, id)).toBe("infinite");
+    // The one that goes on is a piece that the graphics card moves, and the only one: painting it at each frame took a third of a core.
+    for (const look of ["orbit", "aurora", "shine"]) {
+      await set(app, "unreadLook", look);
+      await eventually(look, async () => (await mark()) === `true,${look},true,accent`);
+      await sleep(50);
+      expect(await app.eval((id) => {
+        const row = document.querySelector(`[data-session="${id}"]`)!;
+        return document.getAnimations().filter((one) => row.contains((one.effect as KeyframeEffect).target) && one.effect!.getComputedTiming().iterations === Infinity).map((one) => [...new Set((one.effect as KeyframeEffect).getKeyframes().flatMap(Object.keys))].filter((name) => !["offset", "computedOffset", "easing", "composite"].includes(name)).join());
+      }, id)).toEqual(["transform"]);
+    }
+    await set(app, "unreadLook", "orbit");
     await set(app, "unreadKeeps", false);
     await set(app, "unreadAccent", false);
     await app.eval(() => window.__cf.cameBack(true));

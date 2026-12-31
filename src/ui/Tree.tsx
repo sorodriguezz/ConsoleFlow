@@ -1,4 +1,4 @@
-import { ChevronRight, Ellipsis, FilePlus2, FileText as FileIcon, Folder, FolderPlus, SquareTerminal, TextSearch, X } from "lucide-react";
+import { ChevronRight, Ellipsis, FilePlus2, FolderPlus, SquareTerminal, TextSearch, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import type { Changed, Entry as Item, Found, Hit } from "../lib/contracts";
@@ -10,6 +10,7 @@ import { absolute, beside, drop, fileError, openIn, openInEditor, renamed, useEd
 import { activePane, activeProject, askText, confirm, openTab, placeInFront, refreshGit, rootInFront, toast, useWorkspace } from "../state/workspace";
 import { download, upload } from "../state/remotes";
 import { IconButton } from "./bits";
+import { FileMark } from "./FileMark";
 import { FarFolder, NoFar, useFar } from "./Far";
 import { grab, wasDragged } from "./drag";
 import { agentPane, canTell, giveAgent, insertPaths, showFile, showInFolder } from "./files";
@@ -354,7 +355,9 @@ export function Files() {
                   e.preventDefault();
                 }}
               >
-                {row.isDir && found ? <Folder size={14} /> : row.isDir ? <ChevronRight size={14} className={isOpen ? "open" : ""} /> : <FileIcon size={14} />}
+                {/* What was found is a list: nothing in it unfolds. */}
+                {!found && (row.isDir ? <ChevronRight size={14} className={isOpen ? "open" : ""} /> : <span className="no-fold" />)}
+                <FileMark path={row.path} folder={row.isDir} open={isOpen && !found} />
                 <span className="name">{row.name}</span>
                 {found && <small className="name">{above(row.path).slice(dir ? dir.length + 1 : 0)}</small>}
                 {!found && row.path === stands && <SquareTerminal size={12} className="stands" aria-label={t("Aquí está la terminal", "The terminal is here")} />}
@@ -420,6 +423,7 @@ function Inside({ root, dir, query }: { root: string; dir: string; query: string
           <section key={path}>
             <button type="button" className="file" title={path} aria-expanded={open} onClick={() => setFolded(open ? [...folded, path] : folded.filter((one) => one !== path))}>
               <ChevronRight size={14} className={open ? "open" : ""} />
+              <FileMark path={path} />
               <span className="name">{baseName(path)}</span>
               <small className="name">{above(path).slice(dir ? dir.length + 1 : 0)}</small>
               <small className="mark">{hits.length}</small>
