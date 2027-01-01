@@ -171,3 +171,5 @@ cerrada. Desde otra aplicación, `sleep 5; printf '\a'` debe hacer saltar el ico
 - Haz sonar una terminal con `printf '\a'`, ve a otra y vuelve: el borde no debe encenderse otra vez.
 - Pide a un agente real una respuesta con una tabla. Al terminar, «Leer» debe resaltar y mostrarla entera. Vuelve con Escape y escribe: la terminal sigue como estaba.
 - Con el clip de la cabecera adjunta una imagen, varios archivos a la vez y una carpeta. Quedan en el mensaje sin enviarse.
+- Con la barra lateral cerrada y dos agentes reales en proyectos distintos, pide algo a uno y pasa al otro. Al terminar debe destellar toda la ventana y salir arriba con su nombre, hasta abrirlo. Repite en modo enfoque.
+- Con un agente real escribiendo, arrastra el borde de la barra lateral, ciérrala y ábrela: debe ir fluido, y la terminal cambiar de tamaño al soltar.

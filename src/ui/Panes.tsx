@@ -10,6 +10,7 @@ import { needsAnswer, useBells, useNotices } from "../state/attention";
 import { type Node, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { AccountChip } from "./Accounts";
+import { Doing } from "./Doing";
 import { useDragged } from "./drag";
 import { settings, useSettings } from "../state/settings";
 import { together, toggleTogether, useTogether } from "../state/together";
@@ -79,21 +80,11 @@ function Tree({ node, many }: { node: Node; many: boolean }) {
   );
 }
 
-const STATES = {
-  completed: () => t("terminó", "finished"),
-  ready: () => t("listo", "ready"),
-  working: () => t("trabajando", "working"),
-  waiting: () => t("te espera", "waiting for you"),
-  failed: () => t("falló", "failed"),
-  ended: () => t("terminó", "ended"),
-};
-
 function PaneView({ id, many }: { id: string; many: boolean }) {
   const pane = useWorkspace((s) => s.panes[id]);
   const focused = useWorkspace((s) => activeTab(s)?.focused === id);
   /** How many there are when this one covers the others; none otherwise. */
   const covered = useWorkspace((s) => (activeTab(s)?.maximized ? panesOf(activeTab(s)!.root).length : 0));
-  const status = useWorkspace((s) => s.statuses[id]);
   const folded = useWorkspace((s) => s.folded === id);
   const finding = useWorkspace((s) => s.finding === id);
   const filtering = useWorkspace((s) => (s.filtering?.pane === id ? s.filtering : null));
@@ -109,14 +100,24 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
     if (!parent) return;
     term.attach(parent);
     let frame = 0;
-    const watch = new ResizeObserver(() => {
+    let rests: ReturnType<typeof setTimeout> | undefined;
+    const again = () => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => term.fit());
-    });
+      clearTimeout(rests);
+      // While something is dragged its size changes at each step, and its program would draw itself again each time: once it rests.
+      if (/^(row|column)$/.test(document.documentElement.dataset.dragging ?? "")) rests = setTimeout(() => term.fit(), 90);
+      else frame = requestAnimationFrame(() => term.fit());
+    };
+    const watch = new ResizeObserver(again);
     watch.observe(parent);
+    // A window that gets narrow and wide again between two frames is no change for the observer, and a terminal painted
+    // in between was left narrow.
+    window.addEventListener("resize", again);
     return () => {
       watch.disconnect();
+      window.removeEventListener("resize", again);
       cancelAnimationFrame(frame);
+      clearTimeout(rests);
       term.detach();
     };
   }, [id]);
@@ -139,12 +140,7 @@ function PaneView({ id, many }: { id: string; many: boolean }) {
     >
       <header className="pane-head">
         <Where pane={pane} title={title} />
-        {status && (
-          <span className={`state ${status.state}`}>
-            {STATES[status.state]()}
-            {status.task && status.state !== "ready" ? ` · ${status.task}` : ""}
-          </span>
-        )}
+        <Doing id={id} />
         {!pane.agent && !pane.remote && view.phase === "running" && !view.integrated && <span className="state">{t("sin bloques en este shell", "no blocks in this shell")}</span>}
         <span className="spacer" />
         {shared && <Together onStop={toggleTogether} />}

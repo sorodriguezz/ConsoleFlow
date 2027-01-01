@@ -7,7 +7,7 @@ import { t } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import { coversTerminals, useEditor } from "./editor";
 import { type FlashLook, type Settings, settings } from "./settings";
-import { focusPane, listeners, noteConversation, projectOf, tabsAbove, toast, useWorkspace, visiblePanes } from "./workspace";
+import { focusPane, listeners, noteConversation, projectOf, listed, toast, useWorkspace, visiblePanes, workingSince } from "./workspace";
 
 export const useNotices = create<{ all: Notice[] }>(() => ({ all: [] }));
 
@@ -61,6 +61,27 @@ export function brieflyOf(n: Notice): string {
 /** Whether something of a session has not been read: it ended, or left a notice, and nobody has been there since. */
 export const isUnread = (all: Notice[], id: string) => all.some((n) => n.state === "open" && n.sessionId === id && !needsAnswer(n));
 
+export type News = { id: string; state: "asks" | "failed" | "done" };
+/** What those sessions have to say, each once: who waits for an answer, then what failed, then what ended; and the oldest
+ *  first. One that is at work again has no news of having ended. */
+export function newsOf(all: Notice[], ids: string[], atWork: (id: string) => boolean = () => false): News[] {
+  const open = all.filter((n) => n.state === "open").sort((a, b) => a.createdAt - b.createdAt);
+  const said = open.flatMap((n): News[] => {
+    if (!ids.includes(n.sessionId)) return [];
+    const state = needsAnswer(n) ? "asks" : n.kind === "failed" ? "failed" : "done";
+    return state === "done" && atWork(n.sessionId) ? [] : [{ id: n.sessionId, state }];
+  });
+  const first = (["asks", "failed", "done"] as const).flatMap((state) => said.filter((one) => one.state === state));
+  return first.filter((one, at) => first.findIndex((other) => other.id === one.id) === at);
+}
+
+/** The same, as it changes. */
+export function useNews(ids: string[]): News[] {
+  const busy = useWorkspace((s) => ids.filter((id) => workingSince(s, id) !== null).join(" ")).split(" ");
+  const said = useNotices((s) => newsOf(s.all, ids, (id) => busy.includes(id)).map((one) => `${one.id} ${one.state}`).join("|"));
+  return said === "" ? [] : said.split("|").map((one) => ({ id: one.split(" ")[0], state: one.split(" ")[1] as News["state"] }));
+}
+
 /** The question, or why it failed. Only inside the app, or outside if the user asked for the detail. */
 export function detailOf(n: Notice): string {
   if (n.kind === "question" && n.title === "ExitPlanMode") return t("Quiere que revises su plan.", "It wants you to review its plan.");
@@ -101,7 +122,7 @@ const lit = new Map<string, number>();
  *  sight has nowhere to light up: its row in the list says it. Without that list, it is the whole window that does. */
 export function flash(id: string) {
   const s = settings();
-  const where = s.flashPlace === "pane" && !tabsAbove() ? id : "window";
+  const where = s.flashPlace === "pane" && (listed() || (useWorkspace.getState().focusMode && visiblePanes().includes(id))) ? id : "window";
   if (!s.flash || isQuiet(s, new Date()) || Date.now() - (lit.get(where) ?? 0) < 1500) return;
   if (where === id && !visiblePanes().includes(id)) return;
   lit.set(where, Date.now());

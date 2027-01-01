@@ -39,11 +39,13 @@ it("the tabs are there only when the sidebar does not say the names", async () =
   blog = await enter("blog");
   expect(await app.eval(() => document.querySelector(".tabs, .topbar [aria-label='Nueva pestaña']"))).toBeNull();
   await perform(app, "view.sidebar");
-  await eventually("the tabs", async () => (await tabs()) === 5);
+  // The one that is open, and the rest in one button.
+  await eventually("its tab", async () => (await tabs()) === 1);
+  expect(await app.eval(() => document.querySelector(".unseen .others")?.textContent)).toBe("4 más");
   await perform(app, "view.sidebar");
   await eventually("no tabs", async () => (await tabs()) === 0);
   await app.resize(700, 500);
-  await eventually("the tabs, beside the marks", async () => (await tabs()) === 5);
+  await eventually("its tab, beside the marks", async () => (await tabs()) === 1);
   await app.resize(1280, 800);
   await eventually("no tabs again", async () => (await tabs()) === 0);
 });

@@ -62,7 +62,15 @@
 .state { min-width: 0; margin-left: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state.waiting { color: var(--warn); }
 .state.failed { color: var(--bad); }
-.state.working { color: var(--accent); }
+/* What the agent is at: quiet, and its name and its folder keep their room. What it was asked for, by pressing it. */
+.state.working { color: var(--dim); }
+.pane-head .state { display: flex; align-items: center; gap: 7px; flex: 0 1 auto; height: 26px; padding: 0 7px; border-radius: var(--inner); transition: background-color var(--quick), color var(--quick); }
+.pane-head button.state:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+.pane-head .state.working:is(:hover, [aria-expanded="true"]) { color: var(--text); }
+.state time { flex: none; font-variant-numeric: tabular-nums; }
+.told { position: fixed; z-index: 50; max-height: min(320px, 50vh); overflow: auto; padding: 11px 14px; border: 1px solid var(--line-strong); border-radius: var(--card); background: var(--raised); box-shadow: var(--shadow); line-height: 1.5; animation: arrive 110ms cubic-bezier(.2, 0, 0, 1); }
+.told p { margin-top: 2px; overflow-wrap: anywhere; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+@container pane (max-width: 460px) { .state.working .name { display: none; } }
 .pane-body { position: relative; flex: 1; min-height: 0; }
 .term-slot { position: absolute; isolation: isolate; inset: 2px 12px 4px 13px; }
 .term-host { width: 100%; height: 100%; }

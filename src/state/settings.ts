@@ -375,6 +375,20 @@ export function typingShades(): Shades {
   return { accent: accentOf(accentIn(useSettings.getState()), theme), many: theme.ansi.slice(1, 7) };
 }
 
+/** What the colours, the terminals or the prompt are made from. */
+const LOOKS: (keyof Settings)[] = [
+  "language", "theme", "darkTheme", "darkColors", "lightTheme", "lightColors", "themes", "accent", "neon", "neonLevel", "highContrast", "motion", "zoom",
+  "fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "scrollback", "scrollSpeed", "optionIsMeta", "screenReader", "prompt",
+];
+/** Whether everything has to be painted again. All the terminals are, also the ones that are not seen: it is not for a
+ *  panel that got wider, nor for what is left of a plan. A change of nothing is somebody asking for it. */
+export function repaints(now: Store, before: Store): boolean {
+  if (now.systemDark !== before.systemDark || now.projectAccent !== before.projectAccent) return true;
+  const [a, b] = [now.settings, before.settings];
+  const changed = (Object.keys(a) as (keyof Settings)[]).filter((key) => a[key] !== b[key]);
+  return changed.length === 0 || changed.some((key) => LOOKS.includes(key));
+}
+
 /** What looks different while it is being tried out in the settings, without being saved. */
 let trying: Theme | null = null;
 export function tryTheme(theme: Theme | null) {

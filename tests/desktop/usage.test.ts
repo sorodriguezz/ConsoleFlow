@@ -174,6 +174,34 @@ describe("agents at work", () => {
     await eventually("both", async () => (await rows()).some((row) => row.includes("Lee src/pago.ts")) && (await rows()).some((row) => row.includes("Pide: cargo test")));
   });
 
+  it("its header says what it does and for how long, and what it was asked when that is pressed", async () => {
+    await app.eval((id) => document.querySelector<HTMLElement>(`[data-session="${id}"] .session`)!.click(), shop);
+    const said = () => app.eval(() => [...document.querySelectorAll<HTMLElement>(".pane-head button.state")].find((one) => one.getClientRects().length > 0)?.textContent ?? "");
+    await eventually("the step and the time", async () => /^Lee (src\/)?pago\.ts\s*\d+:\d\d$/.test(await said()));
+    await app.eval(() => [...document.querySelectorAll<HTMLElement>(".pane-head button.state")].find((one) => one.getClientRects().length > 0)!.click());
+    await app.until("the message", () => document.querySelector(".told")?.textContent?.includes("usa src/pago.ts"));
+    await app.press("Escape");
+    await app.until("it gone", () => !document.querySelector(".told"));
+    await app.eval((id) => document.querySelector<HTMLElement>(`[data-session="${id}"] .session`)!.click(), blog);
+  });
+
+  it("its buttons come beside its name, and the time below does not move", async () => {
+    const look = () => app.eval((id) => {
+      const row = document.querySelector<HTMLElement>(`[data-session="${id}"]`)!;
+      const box = (what: string) => row.querySelector(what)!.getBoundingClientRect();
+      return { right: box(".since").right, time: box(".since").top, tools: box(".entry-tools svg:last-child").bottom, shown: getComputedStyle(row.querySelector(".entry-tools")!).opacity };
+    }, blog);
+    const before = await look();
+    // As with the pointer over it: the keyboard on its menu shows them the same.
+    await app.eval((id) => document.querySelector<HTMLElement>(`[data-session="${id}"] .entry-tools button`)!.click(), blog);
+    await eventually("its buttons", async () => (await look()).shown === "1");
+    if (process.env.SHOTS) await app.snapshot(`${process.env.SHOTS}/fila.png`);
+    const after = await look();
+    expect(after.right).toBeCloseTo(before.right, 0);
+    expect(after.tools).toBeLessThanOrEqual(after.time + 1);
+    await app.press("Escape");
+  });
+
   it("the list can show only the ones that wait, or the ones that work", async () => {
     expect(await app.eval(() => [...document.querySelectorAll(".sidebar .how-many")].map((one) => one.textContent))).toEqual(["1", "1"]);
     // Words while they all fit, and icons when they do not: nothing is cut on the way.
@@ -218,6 +246,8 @@ describe("agents at work", () => {
     await app.type("edita src/rutas.ts\r", blog);
     await perform(app, "changes.show");
     await app.until("the turn", () => /edita src\/rutas\.ts.*1 archivo.*\+3.*1/.test(document.querySelector(".turns")?.textContent ?? ""), undefined, 10_000);
+    // A list as wide as its panel, and not a mark.
+    expect(await app.eval(() => document.querySelector(".turns")!.getBoundingClientRect().width)).toBeGreaterThan(150);
   });
 
   it("one that was typed by hand is recognised too", async () => {

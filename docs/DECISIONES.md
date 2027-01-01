@@ -121,9 +121,13 @@ cuatro esquinas y a 6 píxeles del borde de la ventana. Dentro, una línea recta
   la barra se oculta o queda en iconos, que no dicen nombres. Lo que se hacía en ellas se hace en la fila: cerrar (también con el botón
   central), cambiar el nombre y arrastrar para ordenar. `⌃Tab` y `⌘1`…`⌘9` siguen el orden que se ve. Tampoco queda
   arriba el botón de una nueva: cada proyecto tiene el suyo, y está `⌘T`.
-- **Arriba, una pestaña por terminal.** Las de una división tienen cada una la suya, con su nombre y su estado, unidas por una línea
-  debajo. Antes eran una sola con un número, y no se sabía qué había en las otras. Se arrastran juntas. Sin la lista al lado, el
-  destello al terminar es de toda la ventana aunque se haya elegido el del panel: el de uno que no está a la vista no se vería.
+- **Arriba, solo la pestaña abierta.** Con la lista cerrada se ve la que está delante, con una pestaña por cada terminal de su división, unidas
+  por una línea debajo. Con varios proyectos abiertos, todas a la vez no dejaban sitio ni para un nombre. Las demás quedan en un botón que dice
+  cuántas son y las lista por proyecto, siempre en el mismo orden. `⌃Tab` y `⌘1`…`⌘9` siguen pasando por todas, en ese orden.
+- **Nada termina a escondidas.** Lo que termina, falla o espera donde no se ve aparece arriba con su nombre y su proyecto, con la misma luz que
+  tendría su fila, hasta que se abre. Primero quien espera, luego lo que falló y luego lo que terminó. Con nombre caben dos; el resto lo cuenta
+  el botón, que también se enciende. En el modo enfoque sale arriba y solo si hay algo. En la lista, un botón al pie lleva a la fila que quedó
+  fuera de la vista o del filtro. Sin la lista al lado, el destello es de toda la ventana aunque se haya elegido el del panel.
 - **Un proyecto se pliega** al pulsar su nombre, y así sigue otro día. Plegado dice cuántas sesiones tiene y qué pasa dentro: si algo
   espera, trabaja o quedó sin leer. Abrir algo en él desde su fila lo despliega.
 - Las terminales de una misma pestaña dividida van unidas por una línea a su izquierda.
@@ -666,3 +670,18 @@ usaba: ver la respuesta como una página.
 - **No pide nada fuera.** Sin imágenes, estilos ni scripts; un enlace solo se abre al pulsarlo.
 - Un agente escrito a mano en un shell no dice cuál es su conversación: se toma la que coincide con lo que hay en pantalla, y con dudas no
   se muestra ninguna.
+
+## 57. Un panel que no tira de las terminales
+
+Mover el borde de la lista cambiaba un ajuste a cada paso, y cualquier ajuste volvía a pintar todas las terminales, también las que no se ven:
+cuanto más había abierto, más costaba. Lo mismo pasaba al abrirla o cerrarla y al llegar el consumo de un plan, en mitad del trabajo.
+
+- **Solo se repinta por un color, una letra o el prompt** (`repaints`). Lo demás no toca las terminales.
+- **Mientras se arrastra, solo cambia la página.** El ancho se guarda una vez, al soltar. Cada terminal cambia de tamaño cuando el borde
+  descansa: cada tamaño nuevo hace que su programa se dibuje otra vez entero, y un agente lo hacía decenas de veces.
+- **Un agente que cambia de paso vuelve a dibujar su fila**, y no la lista ni su terminal.
+- Medido con cinco agentes simulados, sobre la aplicación de prueba: por paso de arrastre, de 4–5 ms a 1, y de 53 redibujados a ninguno; al
+  abrir y cerrar, de 10 ms a 6, y de 5 fotogramas perdidos en 192 a ninguno.
+
+**En la cabecera, qué hace y cuánto lleva**, en gris. Antes repetía el mensaje entero en el color de la aplicación, y el nombre y la carpeta se
+quedaban sin sitio. El mensaje se lee al pulsar ahí. Solo los hooks de Claude dicen el paso; de los demás se sabe que trabajan y desde cuándo.

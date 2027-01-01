@@ -138,8 +138,8 @@ it("a file that is taken away says so, and can be made again", async () => {
   renameSync(file("src/a.ts"), file("fuera.txt"));
   await eventually("the warning", async () => (await trouble()).includes("ya no está"), 8_000);
   await app.click("Crearlo de nuevo");
-  await eventually("it is back", async () => existsSync(file("src/a.ts")));
-  expect(read("src/a.ts")).toBe("// del agente otra vez\n");
+  // It is there an instant before its text is.
+  await eventually("it is back", async () => existsSync(file("src/a.ts")) && read("src/a.ts") === "// del agente otra vez\n");
   rmSync(file("fuera.txt"));
 });
 it("saving changes what was changed and nothing else: how lines end, and the mark at the start", async () => {

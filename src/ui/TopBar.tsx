@@ -1,5 +1,5 @@
 import { Bell, ChevronDown, PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
 import { useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
 import { isMac } from "../lib/platform";
@@ -7,10 +7,11 @@ import { isUnread, needsAnswer, useBells, useNotices } from "../state/attention"
 import { type Tab, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
 import { useSettings } from "../state/settings";
-import { closePane, closeTab, focusPane, listsAll, moveTab, openTab, paneTitle, renameTab, saveNow, useWorkspace, askText, workingSince } from "../state/workspace";
+import { closePane, closeTab, focusPane, listsAll, openTab, paneTitle, renameTab, saveNow, useWorkspace, askText, workingSince } from "../state/workspace";
 import { agentUpdates } from "../state/versions";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
+import { Away } from "./Away";
 import { IconButton, Mark, ProgressBar } from "./bits";
 import { PaneMark } from "./Marks";
 import { useUnread } from "./Looks";
@@ -40,8 +41,8 @@ export function useDoing(ids: string[]): { state: "asks" | "failed" | "done" | "
   return { state: "idle", label: "" };
 }
 
-/** One terminal. The ones of a divided tab go together, joined by a line, and are taken elsewhere together. */
-function TabButton({ tab, id, at }: { tab: Tab; id: string; at: number }) {
+/** One terminal. The ones of a divided tab go together, joined by a line. */
+function TabButton({ tab, id }: { tab: Tab; id: string }) {
   const active = useWorkspace((s) => s.active === tab.id && tab.focused === id);
   const pane = useWorkspace((s) => s.panes[id]);
   const view = useTerm(id);
@@ -50,8 +51,6 @@ function TabButton({ tab, id, at }: { tab: Tab; id: string; at: number }) {
   const agent = agentOf(pane);
   const mates = panesOf(tab.root);
   const divided = mates.length > 1;
-  const drag = useRef<{ x: number; moved: boolean } | null>(null);
-  const [shift, setShift] = useState(0);
   // The name of a divided one is of all of them: each says its own.
   const title = (divided ? null : tab.title) ?? (pane ? paneTitle(pane, view.title) : "");
   const close = () => void (divided ? closePane(id) : closeTab(tab.id));
@@ -65,47 +64,20 @@ function TabButton({ tab, id, at }: { tab: Tab; id: string; at: number }) {
   const rename = async () => divided ? renamePane() : renameTab(tab.id, await askText({ title: t("Nombre de la pestaña", "Tab name"), label: t("Nombre", "Name"), value: tab.title ?? "", action: t("Guardar", "Save") }));
   return (
     <div
-      className={`tab ${active ? "active" : ""} ${state === "done" ? "unread" : ""} ${shift ? "dragging" : ""} ${divided ? "divided" : ""} ${divided && mates.at(-1) !== id ? "goes-on" : ""}`}
+      className={`tab ${active ? "active" : ""} ${state === "done" ? "unread" : ""} ${divided ? "divided" : ""} ${divided && mates.at(-1) !== id ? "goes-on" : ""}`}
       data-tab={tab.id}
       data-of={id}
       title={divided && tab.title ? tab.title : undefined}
       {...marked}
-      style={shift ? { transform: `translateX(${shift}px)` } : undefined}
       onPointerDown={(e) => {
         if (e.button === 1) return close();
-        if (e.button !== 0 || (e.target as HTMLElement).closest(".close")) return;
-        focusPane(id);
-        drag.current = { x: e.clientX, moved: false };
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        if (!drag.current) return;
-        const by = e.clientX - drag.current.x;
-        if (!drag.current.moved && Math.abs(by) < 5) return;
-        drag.current.moved = true;
-        setShift(by);
-      }}
-      onPointerUp={(e) => {
-        const moved = drag.current?.moved;
-        drag.current = null;
-        setShift(0);
-        if (!moved) return;
-        const others = [...(e.currentTarget.parentElement?.querySelectorAll<HTMLElement>(".tab") ?? [])].filter((one) => one.dataset.tab !== tab.id);
-        // Past the last one of a divided one, and not in the middle of it.
-        const before = new Map(others.map((one) => [one.dataset.tab, one.getBoundingClientRect().left + one.offsetWidth / 2 < e.clientX]));
-        moveTab(tab.id, [...before.values()].filter(Boolean).length);
-      }}
-      onPointerCancel={() => {
-        drag.current = null;
-        setShift(0);
+        if (e.button === 0 && !(e.target as HTMLElement).closest(".close")) focusPane(id);
       }}
       onDoubleClick={() => void rename()}
       onContextMenu={(e) => {
         e.preventDefault();
         openMenu({ x: e.clientX, y: e.clientY }, [
           { label: t("Cambiar nombre…", "Rename…"), run: () => void rename() },
-          { label: t("Mover a la izquierda", "Move left"), disabled: at === 0, run: () => moveTab(tab.id, at - 1) },
-          { label: t("Mover a la derecha", "Move right"), run: () => moveTab(tab.id, at + 1) },
           "-",
           ...(divided ? [{ label: t("Cerrar panel", "Close pane"), run: close }] : []),
           { label: divided ? t("Cerrar todas las de la división", "Close all in the split") : t("Cerrar pestaña", "Close tab"), run: () => void closeTab(tab.id) },
@@ -125,11 +97,8 @@ function TabButton({ tab, id, at }: { tab: Tab; id: string; at: number }) {
           const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
           if (!by) return;
           e.preventDefault();
-          if (e.altKey) moveTab(tab.id, Math.max(0, at + by));
-          else {
-            const all = [...(e.currentTarget.closest(".tabs")?.querySelectorAll<HTMLElement>("[role=tab]") ?? [])];
-            all[all.indexOf(e.currentTarget) + by]?.focus();
-          }
+          const all = [...(e.currentTarget.closest(".tabs")?.querySelectorAll<HTMLElement>("[role=tab]") ?? [])];
+          all[all.indexOf(e.currentTarget) + by]?.focus();
         }}
         onClick={() => focusPane(id)}
       >
@@ -146,9 +115,9 @@ function TabButton({ tab, id, at }: { tab: Tab; id: string; at: number }) {
 }
 
 export function TopBar() {
-  const tabs = useWorkspace((s) => s.tabs);
+  const tab = useWorkspace((s) => s.tabs.find((one) => one.id === s.active));
   const row = useRef<HTMLDivElement>(null);
-  useGlide(row, ":scope > .tab, :scope > .icon", tabs.flatMap((one) => panesOf(one.root)).join());
+  useGlide(row, ":scope > .tab, :scope > .icon", (tab ? panesOf(tab.root) : []).join());
   const notices = useNotices((s) => s.all);
   const showing = useWorkspace((s) => s.noticesOpen);
   const config = useSettings((s) => s.settings);
@@ -166,7 +135,8 @@ export function TopBar() {
       </IconButton>
       {!beside && (
         <div ref={row} className="tabs" role="tablist" aria-label={t("Pestañas", "Tabs")}>
-          {tabs.flatMap((tab, at) => panesOf(tab.root).map((id) => <TabButton key={id} tab={tab} id={id} at={at} />))}
+          {/* Only the one that is open and its splits: with many projects, all of them left no room for a name. */}
+          {tab && panesOf(tab.root).map((id) => <TabButton key={id} tab={tab} id={id} />)}
           <IconButton
             label={t("Nueva pestaña", "New tab")}
             shortcut={keyFor("tab.new")}
@@ -183,6 +153,7 @@ export function TopBar() {
           </IconButton>
         </div>
       )}
+      {!beside && <Away />}
       <div className="spacer" data-tauri-drag-region />
       <button type="button" className="search" aria-label={t("Paleta de comandos", "Command palette")} title={`${t("Paleta de comandos", "Command palette")}  ${keyFor("app.palette")}`} onClick={() => perform("app.palette")}>
         <Search size={13} />

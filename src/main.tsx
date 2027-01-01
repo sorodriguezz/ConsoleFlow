@@ -31,7 +31,7 @@ import { startPlans } from "./state/plans";
 import { startPorts } from "./state/ports";
 import { keepScreens, readScreens, startScreens } from "./state/screens";
 import { startJobs, useJobs } from "./state/schedule";
-import { flushSettings, getFont, loadSettings, paint, paintPrompt, settings, useSettings } from "./state/settings";
+import { flushSettings, getFont, loadSettings, paint, paintPrompt, repaints, settings, useSettings } from "./state/settings";
 import { startTogether } from "./state/together";
 import { startVersions, watchUpdates } from "./state/versions";
 import { startVoiceKeys, useVoice } from "./state/voice";
@@ -59,6 +59,7 @@ async function start() {
   await paintPrompt();
   let later: ReturnType<typeof setTimeout>;
   useSettings.subscribe((now, before) => {
+    if (!repaints(now, before)) return;
     paint();
     clearTimeout(later);
     later = setTimeout(async () => {

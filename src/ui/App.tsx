@@ -17,6 +17,7 @@ import { MenuHost } from "./Menu";
 import { Notices } from "./Notices";
 import { Offers } from "./Offers";
 import { Sidebar } from "./Sidebar";
+import { Away } from "./Away";
 import { TopBar } from "./TopBar";
 import { VoicePill } from "./Voice";
 import { Writer } from "./Writer";
@@ -49,6 +50,7 @@ export function App() {
           {t("Salir del modo enfoque", "Leave focus mode")} {keyFor("view.focus")}
         </button>
       )}
+      {focus && <Away quiet />}
       <Dialogs />
       <Offers />
       <SentPeek />

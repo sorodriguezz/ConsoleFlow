@@ -1,5 +1,5 @@
 import { Activity, ArchiveRestore, CalendarClock, ChevronDown, ChevronRight, Ellipsis, FolderOpen, Gauge, GitBranch, Hand, List, type LucideIcon, Play, Plus, Server, Settings2, X } from "lucide-react";
-import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Project } from "../lib/contracts";
 import { brief, clock, count, until } from "../lib/format";
@@ -25,11 +25,13 @@ import { keyFor, perform } from "./actions";
 import { Divider, IconButton, Mark, ProgressBar, Segmented } from "./bits";
 import { Lines } from "./Diff";
 import { profileEntries, remoteEntries } from "./entries";
+import { doingText } from "./Doing";
 import { useDragged } from "./drag";
 import { hasSession, PlanLine } from "./Limits";
 import { UnreadLight, useUnread } from "./Looks";
 import { PaneMark } from "./Marks";
 import { type Entry, menuBelow, openMenu } from "./Menu";
+import { Edge } from "./Edge";
 import { useDoing, useTerm } from "./TopBar";
 import { AccountList } from "./Accounts";
 import { JobRows } from "./Jobs";
@@ -63,8 +65,9 @@ export function Sidebar() {
     const open = projects.filter((one) => used.has(one.id)).sort((a, b) => a.name.localeCompare(b.name));
     return { open, recent: projects.filter((one) => !used.has(one.id)).slice(0, 8) };
   }, [projects, panes]);
-  const statuses = useWorkspace((s) => s.statuses);
-  const observed = useWorkspace((s) => s.observed);
+  // Only who they are: an agent at work changes what it is doing many times a minute, and that is of its own row.
+  const agentIds = useWorkspace((s) => Object.values(s.panes).filter((pane) => !pane.job && (pane.agent || pane.id in s.observed)).map((pane) => pane.id).join(" "));
+  const busyIds = useWorkspace((s) => Object.keys(s.panes).filter((id) => workingSince(s, id) !== null).join(" "));
   const asking = useNotices((s) => s.all.filter((n) => n.state === "open" && needsAnswer(n)).map((n) => n.sessionId).join(" "));
   // Without any agent to start, the button is the terminal's.
   const main = useSettings(hasAgents) ? ("agent.launch" as const) : ("tab.new" as const);
@@ -74,9 +77,9 @@ export function Sidebar() {
   const newApp = useSettings((s) => newerApp(s.settings) !== null);
   const news = useSettings((s) => newApp || !!clis?.some((cli) => cli.path && newerOf(cli.id, cli.version, s.settings)));
   const [only, setOnly] = useState<"all" | "waiting" | "working">("all");
-  const agents = Object.values(panes).filter((pane) => !pane.job && (pane.agent || pane.id in observed));
+  const agents = agentIds.split(" ").flatMap((id) => panes[id] ?? []);
   const waiting = agents.filter((pane) => asking.includes(pane.id));
-  const working = agents.filter((pane) => workingSince({ statuses, observed }, pane.id) !== null && !waiting.includes(pane));
+  const working = agents.filter((pane) => busyIds.split(" ").includes(pane.id) && !waiting.includes(pane));
   // With one agent there is nothing to choose from, and without the buttons nothing says that some are missing.
   const filtered = compact || agents.length < 2 || only === "all" ? null : only === "waiting" ? waiting : working;
   // As they are in the tabs, for the keys that go from one to another to go down the list.
@@ -85,6 +88,7 @@ export function Sidebar() {
   // Folded, only its name is left. Not where that name is not seen, nor when something is looked for.
   const folded = (project: Project) => !compact && !filtered && !!project.prefs.folded;
   const list = useRef<HTMLDivElement>(null);
+  const moving = useRef<number | null>(null);
   const saved = useSettings((s) => s.settings.remotes);
   const jobs = useSettings((s) => s.settings.jobs);
   const order = [...open.map((one) => `${one.id}${folded(one)}`), "|", ...places, "|", ...Object.values(panes).map((one) => `${one.id}${one.projectId}`), "|", ...saved.map((one) => one.id), "|", ...jobs.map((one) => one.id), "|", ...recent.map((one) => one.id), only, compact].join();
@@ -125,7 +129,7 @@ export function Sidebar() {
           {filtered?.length === 0 && <p className="empty">{only === "waiting" ? t("Ninguno te espera.", "None is waiting for you.") : t("Ninguno está trabajando.", "None is working.")}</p>}
           {open.filter((project) => !filtered || filtered.some((pane) => pane.projectId === project.id)).map((project) => (
             <section key={project.id} aria-label={project.name}>
-              <ProjectRow project={project} active={project.id === here} sessions={filtered ? undefined : inside(project).map((pane) => pane.id)} />
+              <ProjectRow project={project} active={project.id === here} sessions={filtered ? undefined : inside(project).map((pane) => pane.id).join(" ")} />
               {!folded(project) && (
                 <ul>
                   {inside(project)
@@ -148,6 +152,7 @@ export function Sidebar() {
             </section>
           )}
         </div>
+        {!compact && <Edge list={list} ids={places} order={order} onAll={filtered ? () => setOnly("all") : undefined} />}
         {metered && <Plans compact={compact} />}
         <footer>
           <button type="button" className="new-agent" title={`${t("Ajustes", "Settings")}  ${keyFor("app.settings")}`} aria-label={t("Ajustes", "Settings")} onClick={() => (news && !newApp ? openDialog({ type: "settings", section: "agents" }) : perform("app.settings"))}>
@@ -169,16 +174,27 @@ export function Sidebar() {
         dir="row"
         label={t("Ancho del panel lateral", "Sidebar width")}
         value={width}
-        onMove={(delta) => useSettings.getState().set("sidebarWidth", Math.min(420, Math.max(160, useSettings.getState().settings.sidebarWidth + delta)))}
+        onMove={(delta) => {
+          // While it is dragged only the page knows it: what is kept changes once, when it is let go.
+          const wide = (moving.current = Math.min(420, Math.max(160, (moving.current ?? width) + delta)));
+          const side = list.current?.closest<HTMLElement>(".sidebar");
+          if (side) side.style.width = `${wide}px`;
+        }}
+        onDone={() => {
+          if (moving.current !== null) useSettings.getState().set("sidebarWidth", moving.current);
+          moving.current = null;
+        }}
       />
     </>
   );
 }
 
 /** With its `sessions` it folds and unfolds them, and folded it says what they are up to. */
-function ProjectRow({ project, active, recent = false, sessions }: { project: Project; active: boolean; recent?: boolean; sessions?: string[] }) {
+const ProjectRow = memo(function ProjectRow({ project, active, recent = false, sessions: ids }: { project: Project; active: boolean; recent?: boolean; sessions?: string }) {
+  const sessions = ids?.split(" ");
   const folded = !!sessions && !!project.prefs.folded;
   const { state, label: doing } = useDoing(folded ? sessions : []);
+  const news = state === "asks" || state === "failed" || state === "done";
   const marked = useUnread(state === "done");
   const fold = (folded: boolean, all = false) => {
     for (const one of all ? useWorkspace.getState().projects : [project]) if (!!one.prefs.folded !== folded) setPrefs(one.id, { folded });
@@ -233,7 +249,7 @@ function ProjectRow({ project, active, recent = false, sessions }: { project: Pr
     },
   ];
   return (
-    <div className={`entry ${active ? "active" : ""} ${folded ? "folded" : ""} ${state === "done" ? "unread" : ""}`} data-project={project.id} {...marked}>
+    <div className={`entry ${active ? "active" : ""} ${folded ? "folded" : ""} ${state === "done" ? "unread" : ""}`} data-project={project.id} data-news={news || undefined} {...marked}>
       <UnreadLight unread={state === "done"} />
       <button
         type="button"
@@ -252,6 +268,7 @@ function ProjectRow({ project, active, recent = false, sessions }: { project: Pr
           </span>
         )}
         <span className="name">{project.name}</span>
+        {folded && news && <small className={`says ${state}`}>{doing}</small>}
         {folded && <span className="count" aria-label={[t(`${sessions.length} sesiones`, count(sessions.length, "session")), doing].filter(Boolean).join(", ")}>{sessions.length}</span>}
         {git && (
           <small className="on" title={git.changes > 0 ? t(`${git.branch}, con ${git.changes} sin confirmar`, `${git.branch}, ${git.changes} uncommitted`) : git.branch}>
@@ -279,7 +296,7 @@ function ProjectRow({ project, active, recent = false, sessions }: { project: Pr
       </span>
     </div>
   );
-}
+});
 
 /** The connections there are and the ones that are saved, each in its place by its name: connecting moves nothing. */
 function Servers({ compact }: { compact: boolean }) {
@@ -332,20 +349,9 @@ function SavedRow({ remote }: { remote: Remote }) {
   );
 }
 
-/** What a tool is doing, as a person would say it. */
-function doingText([tool, target]: [string, string]): string {
-  const what = target ? ` ${target}` : "";
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool)) return t(`Escribe${what}`, `Writing${what}`);
-  if (tool === "Read") return t(`Lee${what}`, `Reading${what}`);
-  if (/^(Grep|Glob|LS|ToolSearch)$/.test(tool)) return t(`Busca${what}`, `Searching${what}`);
-  if (/^Web/.test(tool)) return t(`Consulta${what}`, `Looking up${what}`);
-  if (/^(Task|Agent)$/.test(tool)) return t(`Delega: ${target}`, `Delegating: ${target}`);
-  return target || tool.replace(/^mcp__/, "").replace(/__/g, ": ");
-}
-
 type Doing = "asks" | "failed" | "working" | "done" | "rang" | "idle";
 /** Who it is, and under it what it is doing or did last. A shell that has not run anything takes one line. */
-function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: boolean; movable?: boolean }) {
+export const SessionRow = memo(function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: boolean; movable?: boolean }) {
   const drag = useRef<{ y: number; moved: boolean } | null>(null);
   const [shift, setShift] = useState(0);
   const rang = useBells((s) => !!s[pane.id]?.unseen);
@@ -462,6 +468,7 @@ function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: b
   return (
     <li
       data-session={pane.id}
+      data-news={state === "asks" || state === "failed" || state === "done" || undefined}
       {...marked}
       className={`${held ? "taking " : ""}${shift ? "dragging " : ""}entry ${front ? "active" : ""} ${state === "done" ? "unread" : ""}`}
       style={shift ? { transform: `translateY(${shift}px)` } : undefined}
@@ -548,7 +555,7 @@ function SessionRow({ pane, compact, movable = false }: { pane: Pane; compact: b
       </span>
     </li>
   );
-}
+});
 
 /** One for each agent: of the account that is used now. */
 const plansInUse = (all: Settings) =>

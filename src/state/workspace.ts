@@ -120,6 +120,8 @@ interface Store {
   inspectorTab: InspectorTab;
   /** What is waiting, under the bell. */
   noticesOpen: boolean;
+  /** The list of the terminals that are not in sight. */
+  awayOpen: boolean;
   /** What is looked for in the files: their names, or what is written in them. */
   looksFor: "names" | "text";
   dialog: Dialog | null;
@@ -168,6 +170,7 @@ export const useWorkspace = create<Store>(() => ({
   focusMode: false,
   inspectorTab: "files",
   noticesOpen: false,
+  awayOpen: false,
   looksFor: "names",
   dialog: null,
   toasts: [],
@@ -817,19 +820,27 @@ export function selectTab(id: string) {
 }
 /** The sidebar with its names is the list of what is open. Without it, or made of marks alone, the tabs are. */
 export const listsAll = (s: { sidebar: boolean; inspector: boolean }, compact = isCompact(s.inspector)) => s.sidebar && !compact;
-/** The tabs in the order they are seen: by project beside, and the servers after them. */
+/** The tabs in the order they are listed: by project, and the servers after them. */
 export function tabsInOrder(): Tab[] {
-  const { tabs, panes, projects, focusMode } = get();
-  if (focusMode || !listsAll(settings())) return tabs;
+  const { tabs, panes, projects } = get();
   const place = (tab: Tab) => {
     const pane = panes[panesOf(tab.root)[0]];
     return { far: Number(!!pane?.remote || !!pane?.job), name: (!pane?.remote && projects.find((one) => one.id === pane?.projectId)?.name) || "" };
   };
   return tabs.map((tab) => ({ tab, at: place(tab) })).sort((a, b) => a.at.far - b.at.far || a.at.name.localeCompare(b.at.name)).map(({ tab }) => tab);
 }
-/** The tabs are seen above: the sidebar does not say the names. */
-export const tabsAbove = () => !get().focusMode && !listsAll(settings());
-/** Where the keys of the tabs go, one after another. Above, each terminal of a divided one has its own. */
+/** Every one has its row in sight, beside. */
+export const listed = () => !get().focusMode && listsAll(settings());
+/** The one in front is seen above, with the ones of its split: the sidebar does not say the names. */
+const tabsAbove = () => !get().focusMode && !listsAll(settings());
+/** The terminals with nothing of theirs in sight: all but the ones of the tab in front, or but the ones that are seen when
+ *  there are no tabs either. */
+export function awayOf(s: Pick<Store, "tabs" | "active" | "focusMode">): string[] {
+  const tab = s.tabs.find((one) => one.id === s.active);
+  const near = !tab ? [] : s.focusMode && tab.maximized ? [tab.focused] : panesOf(tab.root);
+  return s.tabs.flatMap((one) => panesOf(one.root)).filter((id) => !near.includes(id));
+}
+/** Where the keys of the tabs go, one after another. Above, each terminal of a divided one has its own. Also to the ones with no tab in sight. */
 export const stopsInOrder = (): string[] => tabsInOrder().flatMap((tab) => (tabsAbove() ? panesOf(tab.root) : [tab.focused]));
 export function stepTab(by: 1 | -1) {
   const stops = stopsInOrder();

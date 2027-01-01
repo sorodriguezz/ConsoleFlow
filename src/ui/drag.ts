@@ -36,14 +36,16 @@ function follow(event: { button: number; clientX: number; clientY: number }, nam
   const go = (e: PointerEvent) => {
     if (!dragged && Math.hypot(e.clientX - x, e.clientY - y) < 6) return;
     // Over a tab for a moment, it comes to the front: what is wanted may be in it.
-    const on = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-tab]")?.dataset.tab;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    // The button of the others has no tab: its list opens, to go on to the one that is wanted.
+    const on = under?.closest("[data-away]") ? "" : under?.closest<HTMLElement>("[data-tab]")?.dataset.tab;
     if (on !== tab) {
       tab = on;
       clearTimeout(waits);
-      if (on) waits = setTimeout(() => selectTab(on), 450);
+      if (on !== undefined) waits = setTimeout(() => (on ? selectTab(on) : useWorkspace.setState({ awayOpen: true })), 450);
     }
     const over = target(e);
-    if (from && !dragged && !over && !on) return;
+    if (from && !dragged && !over && on === undefined) return;
     dragged = true;
     useDragged.setState(from && paneAt(e.clientX, e.clientY) === from ? null : { name, x: e.clientX, y: e.clientY, over }, true);
   };

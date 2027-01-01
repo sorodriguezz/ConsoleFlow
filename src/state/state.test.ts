@@ -5,7 +5,7 @@ import { equalize, focusAfter, keepEven, type Node, panesOf, parseNode, remove, 
 vi.mock("./workspace", () => ({ listeners: {}, useWorkspace: { getState: () => ({}) } }));
 vi.mock("./settings", () => ({ settings: () => ({}), useSettings: { getState: () => ({}) } }));
 const { setLanguage } = await import("../lib/i18n");
-const { describe: say, detailOf, isQuiet, notificationText, pendingOf } = await import("./attention");
+const { describe: say, detailOf, isQuiet, newsOf, notificationText, pendingOf } = await import("./attention");
 const { mayKeep } = await import("./history");
 
 setLanguage("es", null);
@@ -56,6 +56,19 @@ describe("attention", () => {
   test("what needs an answer goes first, and then the oldest", () => {
     const all = [notice({ id: "1", kind: "finished", createdAt: 1 }), notice({ id: "2", createdAt: 9 }), notice({ id: "3", kind: "question", createdAt: 5 }), notice({ id: "4", state: "resolved" })];
     expect(pendingOf(all).map((n) => n.id)).toEqual(["3", "2", "1"]);
+  });
+  test("the news of what is not in sight: once each, who waits first, and none of who is at work again", () => {
+    const all = [
+      notice({ id: "1", sessionId: "a", kind: "finished", createdAt: 1 }),
+      notice({ id: "2", sessionId: "b", kind: "finished", createdAt: 2 }),
+      notice({ id: "3", sessionId: "c", kind: "failed", createdAt: 3 }),
+      notice({ id: "4", sessionId: "d", kind: "permission", createdAt: 4 }),
+      notice({ id: "5", sessionId: "a", kind: "question", createdAt: 5 }),
+      notice({ id: "6", sessionId: "e", kind: "finished", createdAt: 6 }),
+      notice({ id: "7", sessionId: "f", kind: "finished", state: "resolved" }),
+    ];
+    expect(newsOf(all, ["a", "b", "c", "d", "f"]).map((one) => one.id + one.state)).toEqual(["dasks", "aasks", "cfailed", "bdone"]);
+    expect(newsOf(all, ["b", "c", "d"], () => true).map((one) => one.id)).toEqual(["d", "c"]);
   });
   test("quiet hours go past midnight", () => {
     const at = (hour: number, minute = 0) => new Date(2026, 11, 25, hour, minute);

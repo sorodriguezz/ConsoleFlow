@@ -122,7 +122,7 @@
 .unread[data-tint="accent"] { --lit: var(--accent); --other: color-mix(in srgb, var(--accent) 55%, var(--text)); }
 .unread[data-keeps] { --runs: infinite; }
 :is(.entry, .tab).unread { border-radius: var(--control); }
-:is(.entry, .tab).unread :is(.session, .project, button[role="tab"]) .name { color: var(--text); font-weight: 700; }
+:is(.entry, .tab).unread :is(.session, .project, .go, button[role="tab"]) .name:not(small) { color: var(--text); font-weight: 700; }
 .unread .says.done { color: var(--lit); }
 .unread::before, .unread::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 
