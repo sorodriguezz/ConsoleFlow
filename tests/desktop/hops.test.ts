@@ -79,7 +79,15 @@ it("goes from one message to another, and leaves each one in sight", async () =>
     await press("Mensaje anterior");
     await eventually(which, async () => (await seen()) === `❯ cuenta ${which}`);
   }
-  await eventually("none before", async () => (await arrows()).join() === "false,true");
+  await eventually("none before", async () => (await arrows()).join() === "false,true").catch(async (error) => {
+    const there = await app.eval((id) => {
+      const { xterm } = window.__cf.terms.get(id);
+      const { viewportY, baseY } = xterm.buffer.active;
+      const rows = Array.from({ length: xterm.rows + 3 }, (_, y) => xterm.buffer.active.getLine(Math.max(0, viewportY - 3 + y))?.translateToString(true));
+      return { viewportY, baseY, size: [xterm.cols, xterm.rows, innerWidth, innerHeight], rows };
+    }, id);
+    throw new Error(`${error.message}: ${JSON.stringify({ arrows: await arrows(), ...there })}`);
+  });
   for (const which of ["120 segundo", "100 tercero"]) {
     await press("Mensaje siguiente");
     await eventually(which, async () => (await seen()) === `❯ cuenta ${which}`);

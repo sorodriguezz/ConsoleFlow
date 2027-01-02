@@ -278,19 +278,25 @@ describe("copying what is selected", () => {
     await drop();
 
     await set(app, "copyOnSelect", true);
+    // Listened to from before: on a slow machine it has gone by the time it is asked for.
+    await app.eval(() => {
+      const w = window as unknown as { __gone?: unknown[] };
+      new MutationObserver((all, watch) => {
+        const gone = all.flatMap((one) => [...one.addedNodes] as HTMLElement[]).find((one) => one.classList?.contains("copied"));
+        if (!gone) return;
+        watch.disconnect();
+        const [mark, style] = [gone.querySelector("svg")!.getBoundingClientRect(), getComputedStyle(gone)];
+        w.__gone = [mark.width, mark.height, style.display, style.borderRadius];
+      }).observe(document.body, { childList: true });
+    });
     const chosen = await pick("palabra-copiada");
     await app.until("it is said", () => document.querySelector(".toasts")?.textContent?.includes("Copiado"));
     expect(await copied()).toEqual([chosen]);
     expect(await app.eval(() => [document.querySelector(".toasts .copied small")?.textContent, document.querySelectorAll(".toasts .copied button").length])).toEqual([`${chosen.length} caracteres`, 0]);
     if (process.env.SHOTS) (await sleep(350), await app.snapshot(join(process.env.SHOTS, "copiado.png")));
     // It goes as it was: out of its place nothing of it gets bigger.
-    expect(await app.eval(() => new Promise((done) => new MutationObserver((all, watch) => {
-      const gone = all.flatMap((one) => [...one.addedNodes] as HTMLElement[]).find((one) => one.classList?.contains("copied"));
-      if (!gone) return;
-      watch.disconnect();
-      const [mark, style] = [gone.querySelector("svg")!.getBoundingClientRect(), getComputedStyle(gone)];
-      done([mark.width, mark.height, style.display, style.borderRadius]);
-    }).observe(document.body, { childList: true })))).toEqual([20, 20, "flex", "99px"]);
+    await app.until("it goes", () => !!(window as unknown as { __gone?: unknown[] }).__gone);
+    expect(await app.eval(() => (window as unknown as { __gone: unknown[] }).__gone)).toEqual([20, 20, "flex", "99px"]);
     await app.until("it goes away soon", () => !document.querySelector(".toasts")?.textContent?.includes("Copiado"), undefined, 3_000);
     await drop();
 

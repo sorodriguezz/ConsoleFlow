@@ -72,7 +72,7 @@ export function AccountList({ agent, at, onClose }: { agent: string; at: { left:
       className="accounts"
       role="dialog"
       aria-label={t(`Cuentas de ${agentName(agent)}`, `Accounts of ${agentName(agent)}`)}
-      style={{ left: at.left, bottom: at.bottom }}
+      style={{ left: at.left, bottom: at.bottom, maxHeight: `calc(100vh - ${at.bottom + 8}px)` }}
       onKeyDown={(e) => {
         const by = { ArrowDown: 1, ArrowUp: -1 }[e.key];
         if (e.key === "Escape") onClose();

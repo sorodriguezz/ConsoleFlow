@@ -311,7 +311,8 @@ function Pieces({ shown, onChange }: { shown: PromptPiece[]; onChange: (pieces: 
       }
       dragged.current = true;
       document.documentElement.dataset.dragging = "piece";
-      if (flying.current) flying.current.style.transform = `translate(${x}px, ${y}px)`;
+      // Not as a `transform`: what makes it a little bigger would make the way longer too, and it would leave the pointer.
+      if (flying.current) flying.current.style.translate = `${x}px ${y}px`;
     };
     const land = (order: PromptPiece[]) => {
       over = true;

@@ -43,6 +43,10 @@ fn ssh(dir: &Path, port: u16, key: &str) -> Command {
         cmd.args(["-o", option]);
     }
     cmd.arg("consoleflow@127.0.0.1");
+    // A console of its own: the `ssh` of Windows sets it up before it asks for a terminal, and several at once in the same
+    // one leave some waiting for ever.
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     cmd
 }
 struct Phone {

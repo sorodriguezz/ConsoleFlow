@@ -358,7 +358,7 @@
 .limit-look .plan-box { margin: 0; }
 /* The first letter of the account, when there are several. */
 .whose { position: absolute; right: -5px; bottom: -4px; display: grid; place-items: center; min-width: 11px; height: 11px; padding: 0 2px; border-radius: 6px; background: var(--text); box-shadow: 0 0 0 1.5px var(--panel); color: var(--panel); font-size: 8px; font-weight: 700; line-height: 1; }
-.accounts { --hover: var(--card-hover); --active: var(--card-active); position: fixed; z-index: 50; width: 324px; max-width: calc(100vw - 16px); max-height: calc(100vh - 80px); overflow: auto; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--card); background: var(--raised); box-shadow: var(--shadow); animation: fade 120ms ease-out; }
+.accounts { --hover: var(--card-hover); --active: var(--card-active); position: fixed; z-index: 50; width: 324px; max-width: calc(100vw - 16px); overflow: auto; padding: 6px; border: 1px solid var(--line-strong); border-radius: var(--card); background: var(--raised); box-shadow: var(--shadow); animation: fade 120ms ease-out; }
 .accounts h4 { display: flex; align-items: center; gap: 8px; margin: 0; padding: 8px 10px; font-size: 13px; font-weight: 600; }
 .accounts hr { margin: 6px 4px; border: 0; border-top: 1px solid var(--line); }
 .accounts > p { padding: 8px 10px 4px; font-size: 12px; }

@@ -313,6 +313,8 @@ describe("the prompt", () => {
             send("pointermove", middle.x + (goal.x - middle.x) * part, middle.y + (goal.y - middle.y) * part);
             await new Promise(requestAnimationFrame);
           }
+          // Where it ends up, and not where a slow machine has drawn it so far.
+          await new Promise((done) => setTimeout(done, 150));
           const flying = document.querySelector(".piece-held")!.getBoundingClientRect();
           const off = Math.hypot(flying.x + flying.width / 2 - goal.x, flying.y + flying.height / 2 - goal.y);
           if (end === "escape") window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
