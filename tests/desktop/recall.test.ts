@@ -103,6 +103,17 @@ it("keeps no key, nor what asked not to be remembered, and nothing at all when i
   const disk = onDisk();
   expect(disk).toContain("a-la-vista");
   expect(disk).not.toMatch(/zY9xW8vU7tzY9xW8vU7t|secreto-con-espacio/);
+  // Nor one that is written and has not been run, when it is time to keep what there is.
+  await set(app, "historyExclude", ["echo privado"]);
+  for (const [typed, kept] of [["echo privado-a-medias", false], [" echo espacio-a-medias", false], ["echo visible-a-medias", true]] as const) {
+    await run(app, "echo otra-vez");
+    await app.type(typed);
+    await app.shows(typed.trim());
+    await sleep(1800);
+    expect(onDisk().includes(typed.trim()), typed).toBe(kept);
+    await app.type("\u0003");
+    await sleep(300);
+  }
   await set(app, "recall", false);
   await sleep(600);
   await leave();

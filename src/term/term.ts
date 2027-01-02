@@ -459,7 +459,11 @@ export class Term {
     const buffer = this.xterm.buffer.normal;
     let end = buffer.baseY + buffer.cursorY + 1;
     const { promptMarker, seam } = this;
-    if (this.from && promptMarker && !promptMarker.isDisposed && !this.view.busy && !this.read()?.text.trim()) end = promptMarker.line;
+    // What is written and has not started is no command yet, but it is one that may ask not to be kept. All of it, also what
+    // is after the cursor.
+    const typed = this.read();
+    const line = typed && typed.text + (buffer.getLine(end - 1)?.translateToString(true, buffer.cursorX) ?? "");
+    if (this.from && promptMarker && !promptMarker.isDisposed && !this.view.busy && !(line && may(line))) end = promptMarker.line;
     const secret = this.view.blocks
       .filter((one) => !may(one.raw))
       .map((one) => [one.start.isDisposed ? 0 : one.start.line, one.end && !one.end.isDisposed ? one.end.line : end] as const);
