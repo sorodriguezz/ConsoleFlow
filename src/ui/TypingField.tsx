@@ -15,6 +15,7 @@ const names = (): Record<TypingEffect, string> => ({
   confetti: t("Confeti", "Confetti"),
   lightning: t("Rayos", "Lightning"),
   fireworks: t("Fuegos artificiales", "Fireworks"),
+  matrix: "Matrix",
 });
 
 export function TypingField() {

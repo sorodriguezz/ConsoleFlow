@@ -1,7 +1,7 @@
 /* What comes out of a letter when it is typed. It is drawn over the terminal and never in it, only while something is still
    in the air: at rest there is no canvas and nothing runs. */
 
-export const TYPING = ["none", "fire", "sparks", "stars", "confetti", "lightning", "fireworks"] as const;
+export const TYPING = ["none", "fire", "sparks", "stars", "confetti", "lightning", "fireworks", "matrix"] as const;
 export type TypingEffect = (typeof TYPING)[number];
 
 export interface Spot {
@@ -36,6 +36,8 @@ export interface Shades {
 const ABOVE = 32;
 /** More than these are not told apart, and a key held down would not stop adding. */
 const MOST = 320;
+/** What falls: narrow letters of Japanese, and numbers, as in the film. */
+const CODE = [..."ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾅﾆﾇﾈﾊﾋﾎﾏﾐﾑﾒﾓﾔﾕﾗﾘﾜ0123456789:=*+<>"];
 /** The ones that were changed for others. */
 export const INSTEAD: Record<string, TypingEffect> = { wave: "lightning", trail: "fireworks" };
 const between = (from: number, to: number) => from + Math.random() * (to - from);
@@ -72,6 +74,9 @@ export function bitsOf(kind: TypingEffect, spot: Spot, level: number, shades: Sh
     case "lightning":
       // Around the letter, not over it. `turn` is where it goes, and `wide` only its chance.
       return make(3, () => ({ turn: between(0, Math.PI * 2), size: height * between(1, 2.1), life: between(0.22, 0.42), wide: between(1, 1000) }));
+    case "matrix":
+      // It falls on the letter, and some more by its sides. The green is the one of the theme, to be read over its ground too.
+      return [0, ...Array.from({ length: times(1.4, level) }, () => some([-2, -1, 1, 2]))].map((side) => ({ ...base, x: base.x + side * width, y: y + height * (side ? between(-0.6, 0.5) : 0.35), size: height * 0.62, wide: between(1, 1000), turn: Math.round(between(4, 7)), life: between(0.6, 0.95), color: shades.many[1] ?? shades.accent }));
     case "fireworks":
       // One for each letter: what there is more of is what it opens into.
       return [{ ...base, x: base.x + between(-0.3, 0.3) * width, turn: between(0, Math.PI * 2), size: height * between(0.9, 1.3) * (0.7 + 0.5 * level), wide: between(-0.5, 0.5) * height, life: between(0.85, 1.1), color: some([shades.accent, ...shades.many]) }];
@@ -151,6 +156,25 @@ function drawBit(to: CanvasRenderingContext2D, one: Bit) {
       to.strokeStyle = "#fff";
       to.lineWidth = 0.6;
       to.stroke();
+      return;
+    }
+    case "matrix": {
+      // It goes down from cell to cell, not smoothly, and what it leaves behind goes out little by little.
+      const LINES = 4;
+      const head = Math.floor(Math.min(1, at / 0.6) * LINES);
+      to.font = `600 ${one.size}px ui-monospace, Menlo, Consolas, monospace`;
+      to.textAlign = "center";
+      to.textBaseline = "middle";
+      to.fillStyle = one.color;
+      to.shadowColor = one.color;
+      for (let behind = 0; behind < one.turn && behind <= head; behind++) {
+        const row = head - behind;
+        // Now and then one of them is changed for another.
+        const code = CODE[Math.floor(chance(one.wide + row * 3.3 + Math.floor(one.age * (behind ? 7 : 24) + row)) * CODE.length)];
+        to.globalAlpha = Math.min(1, left * 2.2) * (behind ? 0.75 * (1 - behind / one.turn) : 1);
+        to.shadowBlur = behind ? 0 : one.size * 0.9;
+        to.fillText(code, one.x, one.y + (row - LINES) * one.size * 1.08);
+      }
       return;
     }
     case "fireworks": {

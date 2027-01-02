@@ -70,7 +70,7 @@ agente su propia copia del proyecto, para que dos no se estorben, y revisar su t
 
 Un cometa recorre la ventana cuando un agente termina. O cae confeti, o sube una marea. Tú eliges:
 
-- **Al escribir**: fuego, chispas, estrellas, confeti, rayos o fuegos artificiales en cada letra.
+- **Al escribir**: fuego, chispas, estrellas, confeti, rayos, fuegos artificiales o la lluvia de Matrix en cada letra.
 - **Cuando un agente termina**: seis formas de iluminar la ventana.
 - **Lo que no has leído**: una luz, una aurora, un reflejo, un latido o una barra de neón en su fila.
 - **Al adjuntar** un archivo o una imagen: seis efectos sobre la terminal.
