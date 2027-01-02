@@ -76,6 +76,42 @@ describe("themes", () => {
     await app.until("without it", () => !("rainbow" in document.documentElement.dataset));
   });
 
+  it("a retro one brings the screen of then and its letter, that can be left out", async () => {
+    await set(app, "fontFamily", "");
+    const tube = () => app.eval(() => "tube" in document.documentElement.dataset);
+    const { fontSize } = await term();
+    await app.click("Todo");
+    for (const [name, ground] of [["Phosphor", "#04140a"], ["Amber", "#170e04"]] as const) {
+      await app.click(name, { within: ".settings" });
+      await eventually("its ground", async () => (await term()).bg === ground);
+      expect(await tube()).toBe(true);
+      await eventually("its letter", async () => (await term()).fontFamily.startsWith('"VT323"'));
+      expect((await term()).fontSize).toBe(Math.round(fontSize * 1.3));
+      if (!process.env.SHOTS) continue;
+      await look(`retro-${name}-ajustes`);
+      await app.click("Cerrar", { within: ".settings .page > header" });
+      await app.type("clear; ls -la /usr; printf '\\033[31mrojo \\033[32mverde \\033[33mamarillo \\033[34mazul \\033[1;37mnegrita\\033[0m ❯ ✓ ⏺ ─┐ añ\\n\\033[7m CHANGED  82 words  P: 3/5 \\033[0m\\n'\r");
+      await look(`retro-${name}`);
+      await perform(app, "app.settings");
+      await section("Apariencia");
+    }
+    // What is over the terminals takes no click from them.
+    expect(await app.eval(() => ["::before", "::after"].map((one) => getComputedStyle(document.querySelector(".panes")!, one).pointerEvents))).toEqual(["none", "none"]);
+    await set(app, "fontFamily", "Fira Code");
+    await eventually("the chosen letter", async () => (await term()).fontFamily.startsWith('"Fira Code Variable"'));
+    await set(app, "fontFamily", "");
+    await app.click(/^Pantalla de tubo/);
+    await eventually("without it", async () => !(await tube()) && !(await term()).fontFamily.includes("VT323"));
+    expect(await term()).toMatchObject({ bg: "#170e04", fontSize });
+    await app.click(/^Pantalla de tubo/);
+    await set(app, "highContrast", true);
+    await eventually("nor in high contrast", async () => !(await tube()));
+    await set(app, "highContrast", false);
+    await app.click("Laser", { within: ".settings" });
+    await eventually("nor with another", async () => !(await tube()) && (await term()).bg === "#0a0212");
+    expect(await app.eval(() => [...document.querySelectorAll(".settings button, .settings label")].some((one) => one.textContent?.startsWith("Pantalla de tubo")))).toBe(false);
+  });
+
   it("the glow is only of the dark", async () => {
     await app.click(/^Brillo neón/);
     await app.until("it is on", () => "neon" in document.documentElement.dataset);

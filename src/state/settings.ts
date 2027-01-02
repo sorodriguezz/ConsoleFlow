@@ -11,10 +11,10 @@ import type { LimitShows } from "../lib/usage";
 import { PROMPT, type PromptChoice, promptColors } from "../lib/prompt";
 import type { Remote } from "../lib/remote";
 import type { Job } from "../lib/schedule";
-import { faceOf, readyFont } from "../lib/fonts";
+import { faceOf, readyFont, RETRO, scaleOf } from "../lib/fonts";
 import { accentOf, DARK, isRainbow, LIGHT, palette, RAINBOW, type Theme } from "../lib/theme";
 import { marked } from "../lib/marked";
-import { mixed, themeById } from "../lib/themes";
+import { isRetro, mixed, themeById } from "../lib/themes";
 
 export interface Account {
   id: string;
@@ -46,6 +46,8 @@ export interface Settings {
   /** In the dark, what wears the accent gives off light, and how much. */
   neon: boolean;
   neonLevel: number;
+  /** With a theme of the retro ones, the screen of then too: its lines, its light and its letter. */
+  tube: boolean;
   highContrast: boolean;
   motion: "system" | "less" | "full";
   zoom: number;
@@ -190,6 +192,7 @@ export const DEFAULTS: Settings = {
   accent: "theme",
   neon: false,
   neonLevel: 60,
+  tube: true,
   highContrast: false,
   motion: "system",
   zoom: 1,
@@ -371,10 +374,16 @@ export function schemeOf(chosen: Chosen, dark: boolean): Theme {
 export const themeOf = (state: Pick<Store, "settings" | "systemDark">): Theme => schemeOf(state.settings, isDark(state));
 
 /** The font of the terminals and of the editor, over the one that comes with the app. */
-export const faceNow = () => faceOf(settings().fontFamily);
+export const faceNow = () => faceOf(fontNow());
+/** As big as it is drawn. */
+export const sizeNow = () => Math.round(settings().fontSize * (faceNow() ? scaleOf(fontNow()) : 1));
+/** Whoever chose a letter keeps it. */
+export const fontNow = () => settings().fontFamily || (tubeNow() ? RETRO : "");
+/** Whether what is seen is the screen of then. */
+export const tubeNow = () => settings().tube && !settings().highContrast && isRetro(shownTheme());
 /** Read before it is used. Whoever draws hears of it like of any other change. */
 export async function getFont() {
-  if (await readyFont(settings().fontFamily)) useSettings.setState((s) => ({ settings: { ...s.settings } }));
+  if (await readyFont(fontNow())) useSettings.setState((s) => ({ settings: { ...s.settings } }));
 }
 export const accentIn = (s: Pick<Store, "settings" | "projectAccent">) => s.projectAccent ?? s.settings.accent;
 
@@ -386,7 +395,7 @@ export function typingShades(): Shades {
 
 /** What the colours, the terminals or the prompt are made from. */
 const LOOKS: (keyof Settings)[] = [
-  "language", "theme", "darkTheme", "darkColors", "lightTheme", "lightColors", "themes", "accent", "neon", "neonLevel", "highContrast", "motion", "zoom",
+  "language", "theme", "darkTheme", "darkColors", "lightTheme", "lightColors", "themes", "accent", "neon", "neonLevel", "tube", "highContrast", "motion", "zoom",
   "fontFamily", "fontSize", "lineHeight", "cursorStyle", "cursorBlink", "scrollback", "scrollSpeed", "optionIsMeta", "screenReader", "prompt",
 ];
 /** Whether everything has to be painted again. All the terminals are, also the ones that are not seen: it is not for a
@@ -425,6 +434,8 @@ export function paint() {
     root.style.setProperty("--rainbow", all.join(", "));
     root.style.setProperty("--rainbow-first", all[0]);
   } else delete root.dataset.rainbow;
+  if (tubeNow()) root.dataset.tube = "";
+  else delete root.dataset.tube;
   root.style.setProperty("--neon", String(state.settings.neonLevel / 100));
 }
 

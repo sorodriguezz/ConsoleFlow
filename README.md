@@ -25,7 +25,7 @@ you need no AI to use it every day.
 | 🤖 **[Agents](#your-agents-at-a-glance)** | See who is working, who finished unseen and who needs you |
 | 🕘 **[History](#a-history-that-remembers)** | Commands, conversations and closed terminals |
 | ✨ **[Animations](#animations-to-your-taste)** | When typing, attaching, resizing and finishing |
-| 🎨 **[Themes](#make-it-yours)** | 40 themes, a neon glow and a prompt in twelve styles |
+| 🎨 **[Themes](#make-it-yours)** | 42 themes, a neon glow, a retro screen and a prompt in twelve styles |
 | 📁 **[Files and Git](#your-project-beside-you)** | Edit, review and commit beside the terminal |
 | 📊 **[Usage](#how-much-you-have-left)** | How much is left of your subscriptions |
 | ⏰ **[Scheduled](#leave-things-scheduled)** | Commands and agents that run by themselves |
@@ -83,7 +83,7 @@ Prefer calm? Each one can be turned off by itself, or all of them reduced with o
 
 ### Make it yours
 
-40 dark, light, Amoled and neon themes, and you can put the background of one with the colours of another. There are six fonts
+42 dark, light, Amoled, neon and retro themes (with their tube screen), and you can put the background of one with the colours of another. There are seven fonts
 included besides your own, high contrast, and a colour for each project.
 
 ![Choosing a theme](docs/img/en/themes.png)

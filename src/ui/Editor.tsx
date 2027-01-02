@@ -5,7 +5,7 @@ import { errorText, ipc } from "../lib/ipc";
 import { baseName, isMac, isWindows, shortPath, within } from "../lib/platform";
 import { readFar } from "../lib/remote";
 import { absolute, beside, bringUp, closeFile, closeFiles, fileInFront, keepMine, load, look, type OpenFile, saveFile, takeTheirs, textOf, bodies, useEditor } from "../state/editor";
-import { faceNow, useSettings } from "../state/settings";
+import { faceNow, sizeNow, useSettings } from "../state/settings";
 import { toast, useWorkspace } from "../state/workspace";
 import { keyFor } from "./actions";
 import { Button, IconButton, Segmented } from "./bits";
@@ -21,7 +21,7 @@ export default function Editor({ root, pane }: { root: string; pane: string | un
   const { large, jump, asCode } = open;
   const { files, file } = beside(root, pane, open);
   const active = file?.id;
-  const { fontSize, rendered } = useSettings((s) => s.settings);
+  const { rendered } = useSettings((s) => s.settings);
   const [says, setSays] = useState("");
   const [at, setAt] = useState<At>({ line: 1, column: 1, chosen: 0, errors: 0, warnings: 0 });
   const host = useRef<HTMLDivElement>(null);
@@ -115,7 +115,7 @@ export default function Editor({ root, pane }: { root: string; pane: string | un
     else giveAgent([absolute(file)]);
   };
   return (
-    <section className="editor" aria-label={t("Editor", "Editor")} style={{ "--code-font": `${faceNow()}var(--mono)`, "--code-size": `${fontSize}px` } as React.CSSProperties}>
+    <section className="editor" aria-label={t("Editor", "Editor")} style={{ "--code-font": `${faceNow()}var(--mono)`, "--code-size": `${sizeNow()}px` } as React.CSSProperties}>
       <header>
         <div role="tablist" aria-label={t("Archivos abiertos", "Open files")}>
           {files.map((one, i) => (

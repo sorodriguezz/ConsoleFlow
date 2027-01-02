@@ -11,7 +11,7 @@ import { Group, Segmented } from "./bits";
  *  they are chosen together, or one without the other. */
 
 type What = "both" | "ground" | "colors";
-const families = (): Record<Family | "own", string> => ({ black: "Amoled", neon: t("Neón", "Neon"), classic: t("Clásicos", "Classics"), light: "", own: t("Tuyos", "Yours") });
+const families = (): Record<Family | "own", string> => ({ black: "Amoled", neon: t("Neón", "Neon"), retro: "Retro", classic: t("Clásicos", "Classics"), light: "", own: t("Tuyos", "Yours") });
 
 /** A few lines of a terminal, for all the colours of a theme to be seen at work. */
 function Sample({ theme, accent }: { theme: Theme; accent: string }) {
@@ -114,7 +114,7 @@ export function Themes({ trying }: { trying: Theme | null }) {
           ? what === "both" ? of(ground).name : t(`${of(ground).name}. Elige otro ${what === "ground" ? "fondo" : "juego de colores"} para mezclarlos.`, `${of(ground).name}. Choose another ${what === "ground" ? "background" : "set of colours"} to mix them.`)
           : t(`Fondo de ${of(ground).name} con los colores de ${of(colors).name}`, `Background of ${of(ground).name} with the colours of ${of(colors).name}`)}
       </p>
-      {(["own", "black", "neon", "classic", "light"] as const).map((family) => {
+      {(["own", "black", "neon", "retro", "classic", "light"] as const).map((family) => {
         const some = all.filter((one) => one.family === family);
         if (some.length === 0) return null;
         return (

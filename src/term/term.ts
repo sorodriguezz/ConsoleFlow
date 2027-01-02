@@ -13,7 +13,7 @@ import { isMac, isWindows, platform } from "../lib/platform";
 import { terminalTheme } from "../lib/theme";
 import { agentIn } from "../lib/usage";
 import { canInterrupt, plainTitle, spinner, titleSpins } from "../lib/working";
-import { accentIn, DEFAULTS, faceNow, settings, shownTheme, typingShades, useSettings } from "../state/settings";
+import { accentIn, DEFAULTS, faceNow, settings, shownTheme, sizeNow, typingShades, useSettings } from "../state/settings";
 import type { Attachment, Run } from "../lib/contracts";
 import { around, chosenIn, compare, mayAsk, placeIn, type Piece, type Screen, sentAt, sentText, steps, traceOf, writtenBefore } from "./message";
 import { headOf, hopDown, hopUp, type Inside, seenIn } from "./hop";
@@ -328,7 +328,7 @@ export class Term {
     const s = settings();
     return {
       fontFamily: fontFamily(),
-      fontSize: s.fontSize,
+      fontSize: sizeNow(),
       lineHeight: s.lineHeight,
       cursorStyle: s.cursorStyle,
       cursorBlink: s.cursorBlink && s.motion !== "less" && !this.resting,

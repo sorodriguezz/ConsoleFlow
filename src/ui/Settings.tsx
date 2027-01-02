@@ -9,6 +9,7 @@ import { langName } from "../lib/langs";
 import { errorText, ipc } from "../lib/ipc";
 import { type Action, ACTIONS, defaultKey, isReserved, keyOf, normal, showKey } from "../lib/keys";
 import { exportTheme, importTheme, type Theme } from "../lib/theme";
+import { isRetro } from "../lib/themes";
 import { hasLogs, hasMeter, isPossible, LOGGED, namesOf } from "../state/installed";
 import { installGit, lookForGit, removeGit, useGitTool } from "../state/git";
 import { DEFAULTS, type Settings as Values, themeOf, tryTheme, useSettings } from "../state/settings";
@@ -283,6 +284,14 @@ function Appearance() {
           onChange={(on) => set("neon", on)}
         />
         {values.neon && <Numeric label={t("Intensidad del brillo", "Strength of the glow")} name="neonLevel" min={10} max={100} step={10} unit="%" />}
+        {isRetro(theme) && (
+          <Switch
+            label={t("Pantalla de tubo", "Tube screen")}
+            note={values.highContrast ? t("Con alto contraste no se ve.", "It is not seen with high contrast.") : t("Líneas, halo y bordes oscuros en las terminales. Si no has elegido otra letra, también la de época.", "Lines, glow and dark edges on the terminals. If you have not chosen another font, the one of the time too.")}
+            checked={values.tube}
+            onChange={(on) => set("tube", on)}
+          />
+        )}
         <Switch label={t("Alto contraste", "High contrast")} checked={values.highContrast} onChange={(on) => set("highContrast", on)} />
       </Group>
       <Group title={t("Importar y exportar", "Import and export")}>
@@ -314,7 +323,7 @@ function Appearance() {
       <Group title={t("Interfaz", "Interface")}>
         <Numeric label={t("Tamaño", "Size")} name="zoom" min={70} max={200} step={10} times={100} unit="%" />
       </Group>
-      <Reset keys={["theme", "darkTheme", "darkColors", "lightTheme", "lightColors", "accent", "neon", "neonLevel", "highContrast", "zoom"]} />
+      <Reset keys={["theme", "darkTheme", "darkColors", "lightTheme", "lightColors", "accent", "neon", "neonLevel", "tube", "highContrast", "zoom"]} />
     </>
   );
 }

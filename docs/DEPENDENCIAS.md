@@ -5,7 +5,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 
 | | Paquetes |
 |---|---|
-| Interfaz (npm) | 78 |
+| Interfaz (npm) | 79 |
 | Aplicación (crates, uniendo los seis destinos) | 532 |
 
 ## Licencias de la interfaz
@@ -13,7 +13,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | Licencia | Paquetes |
 |---|---|
 | MIT | 68 |
-| OFL-1.1 | 6 |
+| OFL-1.1 | 7 |
 | (MPL-2.0 OR Apache-2.0) | 1 |
 | Apache-2.0 | 1 |
 | Apache-2.0 OR MIT | 1 |
@@ -58,7 +58,7 @@ Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
 ## Directas
 
-Interfaz: @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/lint, @codemirror/lsp-client, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/cascadia-code, @fontsource-variable/fira-code, @fontsource-variable/geist-mono, @fontsource-variable/jetbrains-mono, @fontsource-variable/roboto-mono, @fontsource-variable/source-code-pro, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
+Interfaz: @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/lint, @codemirror/lsp-client, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/cascadia-code, @fontsource-variable/fira-code, @fontsource-variable/geist-mono, @fontsource-variable/jetbrains-mono, @fontsource-variable/roboto-mono, @fontsource-variable/source-code-pro, @fontsource/vt323, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
 
 Solo macOS: 39 crates. Solo Windows: 47. Solo Linux: 94.
 

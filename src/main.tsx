@@ -70,7 +70,8 @@ async function start() {
       for (const term of terms.values()) term.repaint();
     }, 120);
     if (now.settings.zoom !== before.settings.zoom) zoom(now.settings.zoom);
-    if (now.settings.fontFamily !== before.settings.fontFamily) void getFont();
+    // Also for a theme that brings its own.
+    void getFont();
     for (const term of terms.values()) term.restyle();
   });
 

@@ -25,7 +25,7 @@ ninguna IA para usarla a diario.
 | 🤖 **[Agentes](#tus-agentes-de-un-vistazo)** | Mira quién trabaja, quién terminó sin que lo vieras y quién te necesita |
 | 🕘 **[Historial](#un-historial-que-recuerda)** | Comandos, conversaciones y terminales cerradas |
 | ✨ **[Animaciones](#animaciones-a-tu-gusto)** | Al escribir, al adjuntar, al cambiar tamaños y al terminar |
-| 🎨 **[Temas](#hazla-tuya)** | 40 temas, brillo neón y un prompt en doce estilos |
+| 🎨 **[Temas](#hazla-tuya)** | 42 temas, brillo neón, pantalla retro y un prompt en doce estilos |
 | 📁 **[Archivos y Git](#tu-proyecto-al-lado)** | Edita, revisa y confirma junto a la terminal |
 | 📊 **[Consumo](#cuánto-te-queda)** | Cuánto queda de tus suscripciones |
 | ⏰ **[Programados](#deja-cosas-programadas)** | Comandos y agentes que se ejecutan solos |
@@ -82,7 +82,7 @@ Un cometa recorre la ventana cuando un agente termina. O cae confeti, o sube una
 
 ### Hazla tuya
 
-40 temas oscuros, claros, Amoled y neón, y puedes poner el fondo de uno con los colores de otro. Trae seis fuentes además de las
+42 temas oscuros, claros, Amoled, neón y retro (con su pantalla de tubo), y puedes poner el fondo de uno con los colores de otro. Trae siete fuentes además de las
 tuyas, alto contraste y un color para cada proyecto.
 
 ![Elegir un tema](docs/img/es/themes.png)

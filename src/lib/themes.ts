@@ -3,7 +3,7 @@ import { contrast, DARK, LIGHT, mix, readable, type Theme } from "./theme";
 /** The themes the app comes with. Their colours are the published ones of each; only what could not be read on its own
  *  ground is moved, and no more than it takes. */
 
-export type Family = "black" | "neon" | "classic" | "light";
+export type Family = "black" | "neon" | "retro" | "classic" | "light";
 export interface Known extends Theme {
   family: Family;
 }
@@ -39,6 +39,10 @@ export const THEMES: Known[] = [
   made("neon", "omni-owl", "Omni Owl", "#13111b", "#15121e", "#e1e1e6", "#ff79c6", "201b2d ff79c6 67e480 e7de79 78d1e1 988bc7 a1efe4 e1e1e6 626483 ed4556 00f769 e7de79 78d1e1 988bc7 a4ffff f7f7fb"),
   made("neon", "midnight-synth", "Midnight Synth", "#0c0020", "#07071b", "#dbd4fa", "#ff57f7", "000000 d52132 72f1b8 f9f072 2544ce ff7edb 03edf9 e5e5e5 666666 fe4450 62cca1 53d49e 039ff9 ff7edb 66f7ff e5e5e5"),
 
+  // One phosphor and no other colour: what the sixteen are told apart by is how lit they are, and a little by their hue.
+  made("retro", "amber", "Amber", "#170e04", "#100902", "#ffb04d", "#ffd23f", "3a2408 ff7a2e e0a030 ffd23f d98a2b ff9a4a f0b860 ffc27a 9a6420 ff9457 f5bd55 ffe27a f0a548 ffb878 ffd08a ffe9c4"),
+  made("retro", "phosphor", "Phosphor", "#04140a", "#020d06", "#4dff88", "#a6ff4d", "0a3319 b8e04a 2fe070 d2ff5c 2bc49a 7af0a0 4df0c0 8fffb4 2a8f50 d0f070 66ff99 e6ff94 58e0b8 a0ffc0 88ffdc e0ffea"),
+
   { ...DARK, family: "classic" },
   made("classic", "dracula", "Dracula", "#282a36", "#21222c", "#f8f8f2", "#bd93f9", "21222c ff5555 50fa7b f1fa8c bd93f9 ff79c6 8be9fd f8f8f2 6272a4 ff6e6e 69ff94 ffffa5 d6acff ff92df a4ffff ffffff"),
   made("classic", "monokai", "Monokai", "#272822", "#22231c", "#f8f8f2", "#a6e22e", "333333 c4265e 86b42b b3b42b 6a7ec8 8c6bc8 56adbc e3e3dd 666666 f92672 a6e22e e2e22e 819aff ae81ff 66d9ef f8f8f2"),
@@ -71,6 +75,9 @@ export const THEMES: Known[] = [
 ];
 
 export const themeById = (id: string, own: Theme[]): Theme | undefined => THEMES.find((one) => one.id === id) ?? own.find((one) => one.id === id);
+
+/** Whether it is seen as in a screen of its time. What it is depends on its ground, whatever its colours are. */
+export const isRetro = (theme: Theme): boolean => THEMES.some((one) => one.family === "retro" && one.id === theme.id.split("+")[0]);
 
 /** The ground of one with the colours of another. */
 export function mixed(ground: Theme, colors: Theme): Theme {

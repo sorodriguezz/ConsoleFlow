@@ -211,6 +211,9 @@ importers:
       '@fontsource-variable/source-code-pro':
         specifier: 6.0.2
         version: 6.0.2
+      '@fontsource/vt323':
+        specifier: 6.0.2
+        version: 6.0.2
       '@lezer/highlight':
         specifier: 1.2.5
         version: 1.2.5
@@ -636,6 +639,9 @@ packages:
 
   '@fontsource-variable/source-code-pro@6.0.2':
     resolution: {integrity: sha512-tuFBAbJzj+Iu83Db7Fd3+tOnbrqjzNn6lBq0CFcIE5npeHTJF9Vw/7yp/CmMKsgAgfJjDh4rWvTRmM/hWHxsXQ==}
+
+  '@fontsource/vt323@6.0.2':
+    resolution: {integrity: sha512-3pG8r5wGbDv3vqDlXY7Ue+HKNfsPmzSWxl4BRelyC5vfzoMhSDlDPXCpnbXlpGIcQE3fOxp2VFroihB0ji3EoA==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -2007,6 +2013,8 @@ snapshots:
   '@fontsource-variable/roboto-mono@6.0.1': {}
 
   '@fontsource-variable/source-code-pro@6.0.2': {}
+
+  '@fontsource/vt323@6.0.2': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

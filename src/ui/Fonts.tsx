@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { faceOf, fontsHere, hasFont, OURS, readyFont } from "../lib/fonts";
+import { faceOf, fontsHere, hasFont, OURS, oursFace, readyFont, scaleOf } from "../lib/fonts";
 import { t } from "../lib/i18n";
 import { useSettings } from "../state/settings";
 import { Field } from "./bits";
@@ -16,7 +16,7 @@ export function FontField() {
   const unknown = fontFamily && !OURS.includes(fontFamily) && !here.includes(fontFamily);
   const ours = t("incluida", "included");
   const yours = t("en este equipo", "on this computer");
-  const face = (one: string) => (OURS.includes(one) ? `"${one} Variable"` : faceOf(one).replace(/, $/, "")) || "var(--mono)";
+  const face = (one: string) => (OURS.includes(one) ? oursFace(one) : faceOf(one).replace(/, $/, "")) || "var(--mono)";
   const missing = name.trim() !== "" && !hasFont(name.trim());
   const take = () => {
     if (!name.trim() || missing) return;
@@ -51,7 +51,7 @@ export function FontField() {
           {(id) => <input id={id} autoFocus spellCheck={false} aria-invalid={missing} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && take()} onBlur={take} />}
         </Field>
       )}
-      <pre className="font-shown" aria-hidden="true" style={{ fontFamily: `${face(fontFamily)}, var(--mono)`, fontSize, lineHeight }}>{"const total = (a, b) => a !== b;\n0O 1lI {} [] () -> ñ á ─┐"}</pre>
+      <pre className="font-shown" aria-hidden="true" style={{ fontFamily: `${face(fontFamily)}, var(--mono)`, fontSize: fontSize * scaleOf(fontFamily), lineHeight }}>{"const total = (a, b) => a !== b;\n0O 1lI {} [] () -> ñ á ─┐"}</pre>
     </>
   );
 }
