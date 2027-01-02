@@ -286,7 +286,13 @@ async fn the_exchange_of_keys_is_post_quantum_and_the_usual_one_still_works() {
     let known = Command::new("ssh").args(["-Q", "kex"]).output().unwrap();
     let agreed = |more: &[&str]| {
         let mut cmd = ssh(&desk.dir.0, desk.port, "phone");
-        let out = cmd.args(["-vv"]).args(more).stdin(Stdio::null()).output().unwrap();
+        cmd.arg("-vv").args(more).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().unwrap();
+        // It leaves as somebody would: the one of Windows stays when there is nothing to read from.
+        let mut typing = child.stdin.take().unwrap();
+        typing.write_all(b"q").unwrap();
+        let out = child.wait_with_output().unwrap();
+        drop(typing);
         let said = String::from_utf8_lossy(&out.stderr).into_owned();
         assert!(said.contains("Authenticated to"), "{said}");
         let line = said.lines().find(|one| one.contains("kex: algorithm:")).unwrap().to_string();
