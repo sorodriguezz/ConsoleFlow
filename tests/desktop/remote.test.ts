@@ -30,7 +30,7 @@ beforeAll(async () => {
     `#!/bin/sh
 echo "$*" | sed "s/-o Control[^ ]* //g" >> "${asked}"
 case "$*" in *"-- cae"*) echo "ssh: connect to host cae: Connection refused" >&2; exit 255;; esac
-printf 'contraseña: '; stty -echo; read -r p; stty echo; echo
+stty -echo; printf 'contraseña: '; read -r p; stty echo; echo
 printf '\\033]7;file://otro/srv/datos\\007'
 echo "dentro de $*"
 while printf 'remoto$ ' && read -r line; do case "$line" in exit) exit 0;; corta) exit 255;; *) echo "dijo $line";; esac; done
