@@ -17,15 +17,16 @@ jobs:
           persist-credentials: false
       - name: Rust
         run: rustup toolchain install 1.99.1 --profile minimal --no-self-update && rustup default 1.99.1
-      - name: Quince veces
-        shell: bash
+      # Como en «Verificación»: desde PowerShell y con lo que escribe a la vista. Desde bash no falla.
+      - name: Veinte veces
+        shell: pwsh
         working-directory: src-tauri
         run: |
-          cargo test --no-run -p consoleflow-remote --test openssh
-          bad=0
-          for i in $(seq 1 15); do
+          $bad = 0
+          foreach ($i in 1..20) {
             echo "== $i"
-            cargo test -q -p consoleflow-remote --test openssh > out.txt 2>&1 || { bad=$((bad+1)); cat out.txt; }
-          done
-          echo "fallos: $bad de 15"
-          [ "$bad" = 0 ]
+            cargo test -p consoleflow-remote --test openssh
+            if ($LASTEXITCODE -ne 0) { $bad++ }
+          }
+          echo "fallos: $bad de 20"
+          exit $bad
