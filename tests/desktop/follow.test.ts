@@ -20,7 +20,7 @@ const shown = (list: string[]) => eventually(`${list}`, async () => JSON.stringi
 });
 const open = (name: string) => app.click(new RegExp(`^${name}`), { within: `.tree .entry:has([title$="${name}"])` });
 const go = (path: string) => run(app, `cd '${path}'`, id);
-const write = async (text: string) => { await app.eval((text) => { const one = document.querySelector<HTMLElement>(".editor .cm-content")!; one.focus(); document.execCommand("insertText", false, text); }, text); await eventually("unsaved", async () => (await tabs()).some((one) => one.endsWith("!"))); };
+const write = async (text: string) => { await app.until("its text", () => !!document.querySelector(".editor .cm-content .cm-line")?.textContent); await app.eval((text) => { const one = document.querySelector<HTMLElement>(".editor .cm-content")!; one.focus(); document.execCommand("insertText", false, text); }, text); await eventually("unsaved", async () => (await tabs()).some((one) => one.endsWith("!"))); };
 
 beforeAll(async () => {
   for (const dir of ["casa/uno/dentro", "casa/dos", "repo/src/ui", "aparte"]) mkdirSync(at(dir), { recursive: true });

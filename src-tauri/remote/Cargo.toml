@@ -1,0 +1,14 @@
+[package]
+name = "consoleflow-remote"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+rand = "0.10"
+unicode-width = "0.2"
+russh = { version = "=0.67.1", default-features = false, features = ["ring", "cipher-aes-ctr", "kex-mlkem"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util"] }
+tokio-util = "0.7"
+serde = { version = "1", features = ["derive"] }

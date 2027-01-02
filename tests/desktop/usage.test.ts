@@ -202,6 +202,22 @@ describe("agents at work", () => {
     await app.press("Escape");
   });
 
+  it("only an agent that is its own process can be answered from a phone", async () => {
+    await app.eval(() => window.__cf.workspace.setState({ dialog: { type: "settings", section: "remote" } }));
+    await app.until("the terminals", () => document.querySelector(".settings")?.textContent?.includes("Terminales"));
+    const offered: string[] = [];
+    for (const at of await app.eval(() => [...document.querySelectorAll<HTMLElement>('.settings [aria-haspopup="listbox"]')].map((_, i) => i).slice(2))) {
+      await app.eval((at) => [...document.querySelectorAll<HTMLElement>('.settings [aria-haspopup="listbox"]')][at].click(), at);
+      await app.until("its list", () => !!document.querySelector('[role="option"]'));
+      offered.push(await app.eval(() => [...document.querySelectorAll('[role="option"]')].map((one) => one.textContent).join()));
+      await app.eval(() => document.querySelector<HTMLElement>('[role="option"]')!.click());
+      await app.until("it closed", () => !document.querySelector('[role="option"]'));
+    }
+    expect(offered.filter((one) => one === "Privada,Solo lectura,Responder,Control")).toHaveLength(2);
+    expect(offered).toContain("Privada,Solo lectura,Control");
+    await shut();
+  });
+
   it("the list can show only the ones that wait, or the ones that work", async () => {
     expect(await app.eval(() => [...document.querySelectorAll(".sidebar .how-many")].map((one) => one.textContent))).toEqual(["1", "1"]);
     // Words while they all fit, and icons when they do not: nothing is cut on the way.

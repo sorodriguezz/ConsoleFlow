@@ -105,7 +105,9 @@ impl Flow {
 }
 
 struct Session {
-    input: mpsc::Sender<Vec<u8>>,
+    input: mpsc::Sender<(Vec<u8>, Option<tokio::sync::OwnedSemaphorePermit>)>,
+    closed: tokio_util::sync::CancellationToken,
+    remote_budget: std::sync::OnceLock<Arc<tokio::sync::Semaphore>>,
     master: Arc<Mutex<Option<Box<dyn MasterPty + Send>>>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     pid: Option<u32>,
@@ -215,9 +217,11 @@ impl Terminals {
         let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
         let pid = child.process_id();
         let flow = Arc::new(Flow::default());
-        let (input, typed) = mpsc::channel::<Vec<u8>>();
+        let (input, typed) = mpsc::channel::<(Vec<u8>, Option<tokio::sync::OwnedSemaphorePermit>)>();
         let session = Arc::new(Session {
             input,
+            closed: Default::default(),
+            remote_budget: Default::default(),
             master: Arc::new(Mutex::new(Some(pair.master))),
             killer: Mutex::new(child.clone_killer()),
             pid,
@@ -225,11 +229,13 @@ impl Terminals {
             ended: Arc::default(),
             on_end: Mutex::new(on_end),
         });
-        self.sessions().insert(id.clone(), session.clone());
+        if let Some(old) = self.sessions().insert(id.clone(), session.clone()) {
+            old.closed.cancel();
+        }
 
         // A program that does not read its input blocks this thread and nobody else.
         std::thread::spawn(move || {
-            while let Ok(data) = typed.recv() {
+            while let Ok((data, _permit)) = typed.recv() {
                 if writer.write_all(&data).and_then(|()| writer.flush()).is_err() {
                     break;
                 }
@@ -350,8 +356,28 @@ impl Terminals {
         Ok(pid)
     }
 
+    /// A grant is for this process, never the next terminal to reuse its pane ID.
+    pub fn share(&self, choice: consoleflow_remote::Choice) -> Result<consoleflow_remote::Share, String> {
+        let session = self.get(&choice.id)?;
+        let closed = session.closed.clone();
+        let weak = Arc::downgrade(&session);
+        Ok(consoleflow_remote::Share {
+            choice,
+            closed,
+            input: Box::new(move |data| {
+                let Some(session) = weak.upgrade() else { return false };
+                if session.closed.is_cancelled() || session.ended.load(Ordering::Acquire) || data.len() > 65536 {
+                    return false;
+                }
+                let budget = session.remote_budget.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(256 * 1024)));
+                let Ok(permit) = budget.clone().try_acquire_many_owned(data.len() as u32 + 64) else { return false };
+                session.input.send((data.to_vec(), Some(permit))).is_ok()
+            }),
+        })
+    }
+
     pub fn write(&self, id: &str, data: Vec<u8>) -> Result<(), String> {
-        self.get(id)?.input.send(data).map_err(|_| "that terminal no longer reads".to_string())
+        self.get(id)?.input.send((data, None)).map_err(|_| "that terminal no longer reads".to_string())
     }
 
     /// The emulator has parsed this many bytes.
@@ -454,12 +480,14 @@ impl Terminals {
 }
 
 fn finish(session: &Session) {
+    session.closed.cancel();
     if let Some(done) = session.on_end.lock().unwrap_or_else(|p| p.into_inner()).take() {
         done();
     }
 }
 
 fn end(session: &Session) {
+    session.closed.cancel();
     // Read before the shell goes: afterwards nothing links its children to it.
     let tree = session.pid.map(|pid| procs::Table::read().tree(pid)).unwrap_or_default();
     session.flow.update(|state| state.gone = true);

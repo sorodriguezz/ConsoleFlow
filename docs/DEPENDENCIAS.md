@@ -6,7 +6,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | | Paquetes |
 |---|---|
 | Interfaz (npm) | 78 |
-| Aplicación (crates, uniendo los seis destinos) | 484 |
+| Aplicación (crates, uniendo los seis destinos) | 532 |
 
 ## Licencias de la interfaz
 
@@ -23,18 +23,18 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 
 | Licencia | Paquetes |
 |---|---|
-| MIT OR Apache-2.0 | 210 |
-| MIT | 119 |
-| Apache-2.0 OR MIT | 50 |
+| MIT OR Apache-2.0 | 225 |
+| MIT | 122 |
+| Apache-2.0 OR MIT | 72 |
 | Zlib OR Apache-2.0 OR MIT | 20 |
 | Unicode-3.0 | 18 |
-| MIT/Apache-2.0 | 13 |
+| MIT/Apache-2.0 | 14 |
 | Unlicense OR MIT | 9 |
+| Apache-2.0 | 7 |
+| BSD-3-Clause | 5 |
 | MPL-2.0 | 5 |
-| Apache-2.0 | 3 |
 | Apache-2.0 OR ISC OR MIT | 3 |
 | Apache-2.0/MIT | 3 |
-| BSD-3-Clause | 3 |
 | ISC | 3 |
 | MIT OR Apache-2.0 OR Zlib | 3 |
 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | 2 |
@@ -52,6 +52,7 @@ termina dentro de la aplicación, no las herramientas con que se compila.
 | BSD-2-Clause OR Apache-2.0 | 1 |
 | BSD-3-Clause AND MIT | 1 |
 | BSD-3-Clause/MIT | 1 |
+| MIT OR BSD-3-Clause | 1 |
 
 Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
@@ -59,7 +60,7 @@ Ninguna queda fuera de la lista aceptada en `scripts/third-party.mjs`.
 
 Interfaz: @codemirror/autocomplete, @codemirror/commands, @codemirror/language, @codemirror/language-data, @codemirror/lint, @codemirror/lsp-client, @codemirror/search, @codemirror/state, @codemirror/view, @fontsource-variable/cascadia-code, @fontsource-variable/fira-code, @fontsource-variable/geist-mono, @fontsource-variable/jetbrains-mono, @fontsource-variable/roboto-mono, @fontsource-variable/source-code-pro, @lezer/highlight, @tauri-apps/api, @xterm/addon-fit, @xterm/addon-search, @xterm/addon-unicode11, @xterm/addon-webgl, @xterm/xterm, dompurify, lucide-react, marked, pdfjs-dist, react, react-dom, zustand.
 
-Solo macOS: 39 crates. Solo Windows: 46. Solo Linux: 101.
+Solo macOS: 39 crates. Solo Windows: 47. Solo Linux: 94.
 
 ## Dibujos
 

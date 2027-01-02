@@ -43,6 +43,8 @@ fdeflate = { opt-level = 3 }
 miniz_oxide = { opt-level = 3 }
 
 [dependencies]
+consoleflow-remote = { path = "remote" }
+if-addrs = "0.16"
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
@@ -114,3 +116,8 @@ windows-core = "0.62"
 [lints.clippy]
 type_complexity = "allow"
 too_many_arguments = "allow"
+
+[workspace]
+members = ["remote"]
+default-members = ["."]
+resolver = "2"

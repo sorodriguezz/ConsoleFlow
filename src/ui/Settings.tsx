@@ -1,4 +1,4 @@
-import { Bell, Bot, ChevronRight, Ellipsis, FileCode, Gauge, History, Keyboard, Mic, type LucideIcon, Palette, SlidersHorizontal, Sparkles, SquareTerminal, TextCursorInput, X } from "lucide-react";
+import { Bell, Bot, ChevronRight, Ellipsis, FileCode, Gauge, History, Keyboard, Mic, type LucideIcon, Palette, Radio, SlidersHorizontal, Sparkles, SquareTerminal, TextCursorInput, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { chime, type Says } from "../lib/chime";
 import type { Cli, Listed, Profile } from "../lib/contracts";
@@ -27,6 +27,7 @@ import { showFlash } from "../state/attention";
 import { TypingField } from "./TypingField";
 import { PromptPart } from "./Prompt";
 import { Accents, Themes } from "./Themes";
+import { RemotePart } from "./RemoteAccess";
 import { Select } from "./Select";
 import { DictationPart } from "./Voice";
 
@@ -36,6 +37,7 @@ const SECTIONS = {
   appearance: { name: () => t("Apariencia", "Appearance"), icon: Palette, part: Appearance },
   effects: { name: () => t("Animaciones", "Animations"), icon: Sparkles, part: Effects },
   prompt: { name: () => "Prompt", icon: ChevronRight, part: PromptPart },
+  remote: { name: () => t("Acceso SSH", "SSH access"), icon: Radio, part: RemotePart },
   terminal: { name: () => t("Terminal", "Terminal"), icon: SquareTerminal, part: TerminalPart },
   commands: { name: () => t("Comandos", "Commands"), icon: TextCursorInput, part: Commands },
   history: { name: () => t("Historial", "History"), icon: History, part: HistoryPart },
@@ -50,7 +52,7 @@ type Section = keyof typeof SECTIONS;
 const KINDS_OF: { title?: () => string; has: Section[] }[] = [
   { has: ["general", "keys"] },
   { title: () => t("Aspecto", "Look"), has: ["appearance", "effects", "prompt"] },
-  { title: () => t("Trabajo", "Work"), has: ["terminal", "commands", "history", "editor", "dictation"] },
+  { title: () => t("Trabajo", "Work"), has: ["terminal", "remote", "commands", "history", "editor", "dictation"] },
   { title: () => t("Agentes", "Agents"), has: ["agents", "usage", "notices"] },
 ];
 /** Without an agent that tells what is left, nothing speaks of it. Only a Mac takes dictation. */

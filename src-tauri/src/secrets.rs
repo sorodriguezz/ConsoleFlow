@@ -136,6 +136,29 @@ mod keychain {
     }
 }
 
+/// Reserved outside the grammar for user-defined secret names. Never returned over IPC.
+pub fn ssh_host() -> Result<consoleflow_remote::PrivateKey, String> {
+    const NAME: &str = "consoleflow.ssh.host.v1";
+    let _guard = turn();
+    if let Some(bytes) = keychain::read(NAME)?.map(Zeroizing::new) {
+        return consoleflow_remote::PrivateKey::from_bytes(&bytes).map_err(|e| e.to_string());
+    }
+    let key = consoleflow_remote::new_key()?;
+    keychain::write(NAME, &key.to_bytes().map_err(|e| e.to_string())?)?;
+    Ok(key)
+}
+
+/// The phones that may come in over SSH, and here for the same reason as what is allowed for good.
+const SSH_DEVICES: &str = "consoleflow.ssh.devices.v1";
+pub fn ssh_devices() -> Result<Option<Vec<u8>>, String> {
+    let _guard = turn();
+    keychain::read(SSH_DEVICES)
+}
+pub fn keep_ssh_devices(data: &[u8]) -> Result<(), String> {
+    let _guard = turn();
+    keychain::write(SSH_DEVICES, data)
+}
+
 fn read_kept(name: &str) -> Result<Option<Kept>, String> {
     let Some(data) = keychain::read(name)?.map(Zeroizing::new) else { return Ok(None) };
     serde_json::from_slice(&data).map(Some).map_err(|_| "what is kept there is not ours".into())

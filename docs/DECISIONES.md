@@ -3,15 +3,15 @@
 Qué se eligió, por qué, y qué se deja a cambio. Lo que cambia con el tiempo (versiones, medidas) está en
 [CAPACIDADES.md](CAPACIDADES.md) y [RENDIMIENTO.md](RENDIMIENTO.md).
 
-## 1. Un proceso Rust, una página, y ningún servidor propio
+## 1. Un proceso Rust, una página y acceso SSH opcional
 
 Rust tiene las terminales, los procesos, la red, los permisos, los archivos y la base de datos. La página
 (React y TypeScript estricto) solo muestra y pregunta. La ventana puede llamar únicamente a los comandos de la
 aplicación, uno por uno (`src-tauri/capabilities/main.json`); no hay complemento de archivos ni de shell. Una prueba
 comprueba que esa lista, los comandos de Rust y los que usa la página sean los mismos.
 
-El único servidor que existe es el que recibe los avisos de Claude Code: escucha en `127.0.0.1`, vive mientras haya
-una sesión suya y exige un código distinto para cada una.
+El servidor que recibe los avisos de Claude Code escucha en `127.0.0.1`, vive mientras haya
+una sesión suya y exige un código distinto para cada una. El acceso SSH se activa aparte y solo a petición de la persona (sección 58).
 
 ## 2. xterm.js con WebGL, fuera de React
 
@@ -76,9 +76,9 @@ Hubo un interruptor, «Solo local», que apagaba las dos y además subir y bajar
 ni a los agentes, que son casi todo lo que sale del equipo, y su nombre prometía lo contrario. A quien lo tenía puesto se le
 dejan apagadas las dos preguntas.
 
-## 9. No guarda claves suyas
+## 9. Las claves van al llavero
 
-Sin proveedores propios no hay ninguna que guardar. Los agentes, Git y `ssh` usan su propia sesión. Las únicas que hay son las que
+La identidad del servidor SSH opcional se guarda en el llavero del sistema. Los agentes, Git y `ssh` usan su propia sesión. Las demás que guarda la aplicación son las que
 la persona guarda para usarlas por su nombre, y están en el llavero del sistema (sección 49).
 
 ## 10. Consumo de las suscripciones sin leer credenciales
@@ -685,3 +685,27 @@ cuanto más había abierto, más costaba. Lo mismo pasaba al abrirla o cerrarla 
 
 **En la cabecera, qué hace y cuánto lleva**, en gris. Antes repetía el mensaje entero en el color de la aplicación, y el nombre y la carpeta se
 quedaban sin sitio. El mensaje se lee al pulsar ahí. Solo los hooks de Claude dicen el paso; de los demás se sabe que trabajan y desde cuándo.
+
+## 58. Una terminal viva, desde el teléfono
+
+Un servidor SSH propio (`src-tauri/remote`) que solo enseña las terminales que se eligieron. Viene apagado, se enciende cada vez a mano y se
+acaba al salir. No abre procesos, no acepta órdenes sueltas, ni archivos, ni túneles. El `sshd` del equipo daría todo eso.
+
+- **Los dispositivos están en el llavero**, como lo permitido para siempre (sección 49): en la base de datos, cualquiera que escriba en ella
+  podría añadir uno. De cada clave se guarda la parte pública, sin su comentario.
+- **Viajan texto y colores, y nada más.** La página lee las celdas de la pantalla o del historial y las manda con los números de su color. El
+  servidor los comprueba: ninguna secuencia de un programa llega al teléfono. Solo van las líneas que cambian, y solo mientras alguien mira.
+- **Cada teléfono tiene su alto y su sitio en el historial.** La terminal del equipo no cambia de tamaño por él.
+- **Escribe uno.** El primero que entra en una terminal; los demás miran y se les dice quién escribe. El teclado del equipo no cuenta.
+- **El turno no se hereda.** Si quien escribía se va, no escribe nadie hasta que alguien vuelva a entrar en esa terminal. Quien miraba puede
+  estar tecleando sin saber que ahora sí vale. El mismo dispositivo sí recupera su turno: si perdió la red, su sesión anterior sigue un rato.
+- **Un dispositivo es su clave, no su nombre.** Otra clave con el mismo nombre es otro dispositivo.
+- **Con el equipo bloqueado, SSH sigue.** Es cuando más falta hace: quien lo encendió se ha ido. Lo que limita es el tiempo para escribir.
+- **El intercambio de claves es poscuántico si el cliente sabe** (`mlkem768x25519-sha256`), y si no, `curve25519-sha256`.
+- **Escribir caduca**, a los 30 minutos si no se dice otra cosa, con el reloj del servidor y aunque el equipo duerma. Mirar sigue.
+- **«Responder» es para no equivocarse, no para encerrar a nadie.** Deja pasar texto y no lo que interrumpe o cierra un programa. Solo está
+  cuando el proceso es el agente: si se escribió en un shell, al acabar quedaría el shell. A un agente se le puede pedir que ejecute algo.
+- **Que alguien entra se dice siempre**, también en las horas de silencio, y se le puede expulsar desde el aviso o desde arriba.
+- Solo escucha en direcciones privadas. Llegar desde fuera es cosa de una VPN; las que tiene el equipo se ofrecen por su nombre.
+
+Cómo se usa, y lo que falta por probar, en [Acceso SSH](ACCESO-SSH.md).

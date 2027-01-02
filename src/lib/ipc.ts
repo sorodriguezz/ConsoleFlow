@@ -2,6 +2,23 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type * as C from "./contracts";
 import type { PromptChoice } from "./prompt";
 
+/** What a phone may do in a terminal. `answer` is text for an agent, without the keys that interrupt or end it. */
+export type Access = "read" | "answer" | "control";
+export type ShareChoice = { id: string; label: string; access: Access };
+export type Phone = { name: string; fingerprint: string };
+export type RemoteAddress = { ip: string; kind: "self" | "local" | "tailscale" | "vpn" | "virtual" };
+export type RemoteStatus = { address: string; fingerprint: string };
+/** What the phone reads. */
+export type RemoteWords = Record<"read" | "answer" | "control" | "closed" | "keys" | "choose" | "connecting" | "writing" | "free" | "full" | "expired" | "above", string>;
+export type RemoteEvent =
+  | { type: "in"; session: number; device: string; ip: string }
+  | { type: "out"; session: number }
+  | { type: "look"; session: number; ticket: string; id: string; rows: number }
+  | { type: "size"; ticket: string; rows: number }
+  | { type: "scroll"; ticket: string; by: number | null }
+  | { type: "leave"; session: number; ticket: string };
+/** Each line is pieces of text with the numbers of their colours, as in `CSI … m`. */
+export type RemoteScreen = { lines: [string, string][][]; x: number; y: number; top: number; up: number; full: boolean; mouse: boolean; paste: boolean; arrows: boolean };
 type FlowMatches = (string | null)[];
 
 /** Every call to the Rust side, with its types. Nothing else in the page says `invoke`. */
@@ -25,6 +42,20 @@ export const ipc = {
   clipboardWrite: (text: string) => invoke<boolean>("clipboard_write", { text }),
   notifyNative: (id: string, title: string, body: string, sound: boolean) => invoke<boolean>("notify_native", { id, title, body, sound }),
 
+  remoteDevices: () => invoke<Phone[]>("remote_devices"),
+  remoteDeviceAdd: (name: string, key: string) => invoke<Phone[]>("remote_device_add", { name, key }),
+  remoteDeviceRemove: (name: string) => invoke<Phone[]>("remote_device_remove", { name }),
+  remoteAddresses: () => invoke<RemoteAddress[]>("remote_addresses"),
+  /** `until`: when typing ends, in milliseconds. Zero is until it is stopped. */
+  remoteStart: (ip: string, port: number, until: number, choices: ShareChoice[], words: RemoteWords, onEvent: (event: RemoteEvent) => void) => {
+    const events = new Channel<RemoteEvent>();
+    events.onmessage = onEvent;
+    return invoke<RemoteStatus>("remote_start", { ip, port, until, choices, words, events });
+  },
+  remoteStop: () => invoke<void>("remote_stop"),
+  remoteRenew: (until: number) => invoke<void>("remote_renew", { until }),
+  remoteKick: (name: string) => invoke<void>("remote_kick", { name }),
+  remoteFrame: (ticket: string, screen: RemoteScreen) => invoke<void>("remote_frame", { ticket, screen }),
   termOpen: (
     spec: { id: string; program: string; args: string[]; cwd: string; env: [string, string][]; cols: number; rows: number; projectId: string; agent: string | null },
     onData: (data: ArrayBuffer | { exitCode: number | null; signal: string | null }) => void,

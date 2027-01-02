@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, PanelLeft, PanelRight, Plus, Search, X } from "lucide-react";
+import { Bell, ChevronDown, PanelLeft, PanelRight, Plus, Radio, Search, X } from "lucide-react";
 import { useRef, useSyncExternalStore } from "react";
 import { useGlide } from "../lib/motion";
 import { t } from "../lib/i18n";
@@ -6,8 +6,9 @@ import { isMac } from "../lib/platform";
 import { isUnread, needsAnswer, useBells, useNotices } from "../state/attention";
 import { type Tab, panesOf } from "../state/layout";
 import { agentOf } from "../state/plans";
+import { useRemote } from "../state/remote";
 import { useSettings } from "../state/settings";
-import { closePane, closeTab, focusPane, listsAll, openTab, paneTitle, renameTab, saveNow, useWorkspace, askText, workingSince } from "../state/workspace";
+import { closePane, closeTab, focusPane, listsAll, openDialog, openTab, paneTitle, renameTab, saveNow, useWorkspace, askText, workingSince } from "../state/workspace";
 import { agentUpdates } from "../state/versions";
 import { termOf } from "../term/term";
 import { keyFor, perform } from "./actions";
@@ -16,6 +17,7 @@ import { IconButton, Mark, ProgressBar } from "./bits";
 import { PaneMark } from "./Marks";
 import { useUnread } from "./Looks";
 import { menuBelow, openMenu } from "./Menu";
+import { accessMenu } from "./RemoteAccess";
 import { profileEntries } from "./entries";
 import { useCompact } from "../lib/room";
 import { VoiceButton } from "./Voice";
@@ -115,6 +117,8 @@ function TabButton({ tab, id }: { tab: Tab; id: string }) {
 }
 
 export function TopBar() {
+  const ssh = useRemote((s) => s.server);
+  const inside = useRemote((s) => s.guests.length);
   const tab = useWorkspace((s) => s.tabs.find((one) => one.id === s.active));
   const row = useRef<HTMLDivElement>(null);
   useGlide(row, ":scope > .tab, :scope > .icon", (tab ? panesOf(tab.root) : []).join());
@@ -160,6 +164,16 @@ export function TopBar() {
         <span>{t("Buscar o ejecutar", "Search or run")}</span>
         <kbd>{keyFor("app.palette")}</kbd>
       </button>
+      {ssh && (
+        <IconButton
+          active
+          label={inside ? t(`SSH activo: ${inside} ${inside === 1 ? "conectado" : "conectados"}`, `SSH running: ${inside} connected`) : t("Servidor SSH activo", "SSH server running")}
+          onClick={(e) => void menuBelow(e.currentTarget, accessMenu(() => openDialog({ type: "settings", section: "remote" })))}
+        >
+          <Radio size={16} />
+          {inside > 0 && <span className="badge">{inside}</span>}
+        </IconButton>
+      )}
       {isMac() && <VoiceButton />}
       <IconButton
         label={asks > 0 ? t(`Avisos: ${asks} por responder`, `Notices: ${asks} to answer`) : t("Avisos", "Notices")}

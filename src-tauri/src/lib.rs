@@ -31,6 +31,7 @@ mod plans;
 mod ports;
 mod procs;
 mod prompt;
+mod remote;
 mod secret_run;
 mod secret_scan;
 mod secrets;
@@ -161,6 +162,7 @@ pub fn run() {
             }));
             let attachments = Arc::new(attach::Attachments::default());
             app.manage(Arc::new(term::Terminals::default()));
+            app.manage(remote::Remote::default());
             app.manage(commands::Fetching::default());
             app.manage(commands::ShownPrompt::default());
             app.manage(updates::Downloaded::default());
@@ -233,6 +235,15 @@ pub fn run() {
             commands::pick_files,
             flow::flow_match,
             flow::flow_probe,
+            remote::remote_devices,
+            remote::remote_device_add,
+            remote::remote_device_remove,
+            remote::remote_addresses,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_renew,
+            remote::remote_kick,
+            remote::remote_frame,
             commands::term_open,
             commands::term_write,
             commands::term_ack,

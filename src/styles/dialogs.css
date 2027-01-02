@@ -264,3 +264,7 @@ progress { flex: 1; height: 4px; accent-color: var(--accent-fill); }
 .typing-sample b { font-weight: 400; }
 .typing-sample i { color: var(--accent); font-style: normal; }
 .typing-sample b::after { content: ""; display: inline-block; width: 2px; height: 1.15em; margin-left: 1px; background: var(--accent); vertical-align: text-bottom; }
+.fingerprint { overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.start-access { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+.start-access small { color: var(--dim); }
+.item.add-device { justify-content: flex-end; }

@@ -31,6 +31,7 @@ import { startPlans } from "./state/plans";
 import { startPorts } from "./state/ports";
 import { keepScreens, readScreens, startScreens } from "./state/screens";
 import { startJobs, useJobs } from "./state/schedule";
+import { startRemote } from "./state/remote";
 import { flushSettings, getFont, loadSettings, paint, paintPrompt, repaints, settings, useSettings } from "./state/settings";
 import { startTogether } from "./state/together";
 import { startVersions, watchUpdates } from "./state/versions";
@@ -44,6 +45,8 @@ import { textMenu } from "./ui/Menu";
 import { startTips } from "./ui/tips";
 
 async function start() {
+  // Reloading the webview invalidates its SSH grants and frame channel.
+  await ipc.remoteStop();
   const boot = await ipc.boot();
   Object.assign(platform, { os: boot.os, arch: boot.arch, home: boot.home, version: boot.version, updates: boot.updates, locale: boot.locale });
   document.documentElement.dataset.os = boot.os;
@@ -113,7 +116,7 @@ async function start() {
   offerAll();
   startJobs(boot.settings.jobTimes);
   // Only in the builds that `tests/desktop` drives: a release has no such thing.
-  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, jobs: useJobs, given: useGiven, voice: useVoice, ipc, cameBack, openFile, openTab, attachPaths, editor: useEditor } });
+  if (boot.test) Object.assign(window, { __cf: { terms, perform, setLanguage, workspace: useWorkspace, settings: useSettings, notices: useNotices, jobs: useJobs, given: useGiven, voice: useVoice, ipc, cameBack, openFile, openTab, attachPaths, startRemote, editor: useEditor } });
   const root = document.getElementById("root");
   if (root)
     createRoot(root).render(

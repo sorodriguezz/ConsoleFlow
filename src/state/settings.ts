@@ -162,6 +162,10 @@ export interface Settings {
   voiceSilence: number;
   sidebar: boolean;
   sidebarWidth: number;
+  /** Where phones come in over SSH, and for how many minutes they may type. Zero is until it is stopped. It never starts by itself. */
+  sshIp: string;
+  sshPort: number;
+  sshMinutes: number;
   /** The files each project had open in the editor, by its folder. */
   editing: Record<string, { open: string[]; active: string | null }>;
   /** Whether the programs that know a language help in the editor. They may run part of the project they look at. */
@@ -265,6 +269,9 @@ export const DEFAULTS: Settings = {
   voiceSilence: 20,
   sidebar: true,
   sidebarWidth: 232,
+  sshIp: "",
+  sshPort: 2222,
+  sshMinutes: 30,
   editing: {},
   codeHelp: "ask",
   codeHelpIn: {},

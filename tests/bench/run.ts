@@ -7,10 +7,11 @@
  *   request  from a structured request being received to its mark on screen
  *   stress   8 terminals, one printing 100 MiB with colours, and somebody typing
  *   idle     processor at rest, memory, and what is left after opening and closing 100 terminals
+ *   ssh      a terminal shared with phones: what it costs, how long a key takes, and what travels
  *
  * The windows have to be in sight: a covered window is drawn less often by the system.
  */
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { cpus, homedir, loadavg, release, tmpdir, totalmem } from "node:os";
 import { join } from "node:path";
@@ -42,6 +43,7 @@ function summary(samples: number[], unit = "ms") {
     n: samples.length,
     median: round(at(0.5)),
     p95: round(at(0.95)),
+    p99: round(at(0.99)),
     min: round(sorted[0]),
     max: round(sorted.at(-1)!),
     deviation: round(Math.sqrt(samples.reduce((sum, one) => sum + (one - mean) ** 2, 0) / samples.length)),
@@ -362,9 +364,153 @@ async function idle() {
   return { cpuPercentOfOneCore: cpu, cpuWithoutKeyboard: cpuAway, memoryMiB: { one: { ...base, total: sum(base) }, six: { ...six, total: sum(six) }, perTerminal: Math.round(((sum(six) - sum(base)) / 5) * 10) / 10 }, cycles: rounds.map((one) => ({ cycles: one.cycles, total: sum(one.memory), ...one.memory })), closedStillInMemory: kept, shellsLeftAfterClosing: orphans, shellsLeftAfterQuitting: after };
 }
 
+// --- ssh -------------------------------------------------------------------------------------------
+
+/** The `ssh` of this computer as the phones. It is the time of the program: the one of the network goes apart. */
+async function ssh() {
+  const before = webkit();
+  const app = await launch();
+  const phones: ChildProcess[] = [];
+  try {
+    await fillPrompt(app);
+    const keyOf = (name: string) => {
+      execFileSync("ssh-keygen", ["-q", "-t", "ed25519", "-N", "", "-f", join(work, name)]);
+      return readFileSync(join(work, `${name}.pub`), "utf8").trim();
+    };
+    await app.eval((key) => (window as any).__cf.ipc.remoteDeviceAdd("bench", key), keyOf("phone"));
+    const first = await app.eval(() => { const s = (window as any).__cf.workspace.getState(); return s.tabs[0].focused as string; });
+    // A letter each 125 ms, and a line of an agent that works: what somebody has in front.
+    const working = `i=0; while :; do i=$((i+1)); printf '\\r\\033[3%dm trabajando %06d\\033[0m' $((i%8)) $i; [ $((i%8)) = 0 ] && printf '\\n línea %d de lo que va diciendo\\n' $i; sleep 0.125; done`;
+    const pids = async () => [String(app.pid), ...[...webkit()].filter((pid) => !before.has(pid))];
+    const all = await pids();
+    const SECONDS = Number(process.env.SECONDS ?? 15);
+    const sum = (list: number[]) => list.reduce((a, b) => a + b, 0);
+    const round = (n: number) => Math.round(n * 100) / 100;
+    const cost = async () => {
+      const mib: number[] = [];
+      const from = sum(all.map(cpuSeconds));
+      const at = Date.now();
+      for (let i = 0; i < 5; i++) {
+        await sleep((SECONDS * 1000) / 5);
+        mib.push(sum(all.map(memory)));
+      }
+      const cpu = ((sum(all.map(cpuSeconds)) - from) / ((Date.now() - at) / 1000)) * 100;
+      // The lowest: the web view keeps what it has not cleaned yet.
+      return { cpuPercent: round(cpu), totalMiB: round(Math.min(...mib)), appMiB: round(memory(all[0])) };
+    };
+    const port = 20_000 + Math.floor(Math.random() * 12_000);
+    const begin = () => app.eval(({ port, id }) => (window as any).__cf.startRemote("127.0.0.1", port, [{ id, label: "bench", access: "control" }]), { port, id: first });
+    const phone = async () => {
+      const one = spawn("ssh", ["-tt", "-F", "none", "-o", `UserKnownHostsFile=${join(work, "known")}`, "-o", "StrictHostKeyChecking=accept-new", "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "BatchMode=yes", "-i", join(work, "phone"), "-p", String(port), "consoleflow@127.0.0.1"]);
+      phones.push(one);
+      const seen = { bytes: 0, text: "", type: (text: string) => one.stdin!.write(text) };
+      one.stdout!.on("data", (data: Buffer) => { seen.bytes += data.length; seen.text = (seen.text + data.toString("latin1")).slice(-20_000); });
+      const until = async (what: RegExp) => { for (let i = 0; !what.test(seen.text); i++) { if (i > 2000) throw new Error(`no ${what}`); await sleep(5); } };
+      await until(/> $/);
+      seen.text = "";
+      const from = seen.bytes;
+      seen.type("1\r");
+      await until(/\x1b\[\d+;\d+H/);
+      await sleep(300);
+      return Object.assign(seen, { first: seen.bytes - from });
+    };
+    const away = async () => { for (const one of phones.splice(0)) one.kill(); await sleep(1500); };
+
+    await sleep(8000);
+    const off = await cost();
+    await begin();
+    const on = await cost();
+    const one = await phone();
+    const looking = await cost();
+    // A key from the phone, to the shell, to the screen here, and back on the phone.
+    const echo: number[] = [];
+    for (let i = 0; i < SAMPLES * 7; i++) {
+      if (i % 40 === 39) { one.type("\x15"); await sleep(250); }
+      await sleep(90 + Math.random() * 60);
+      const was = one.bytes;
+      const from = performance.now();
+      one.type("x");
+      while (one.bytes === was) await new Promise((done) => setImmediate(done));
+      echo.push(performance.now() - from);
+    }
+    one.type("\x15");
+    await away();
+
+    await app.type(`${working}\r`, first);
+    await sleep(2000);
+    const earlier = await cost();
+    const rate = async (list: { bytes: number }[], what: () => Promise<Awaited<ReturnType<typeof cost>>>) => {
+      const [from, at] = [sum(list.map((one) => one.bytes)), Date.now()];
+      const took = await what();
+      return { ...took, KiBpsPerPhone: round((sum(list.map((one) => one.bytes)) - from) / list.length / 1024 / ((Date.now() - at) / 1000)) };
+    };
+    const single = await phone();
+    const withOne = await rate([single], cost);
+    const four = [single, await phone(), await phone(), await phone()];
+    const withFour = await rate(four, cost);
+    await away();
+    // Before and after: how much the same thing changes by itself is how much the difference can be trusted.
+    const later = await cost();
+    const alone = { cpuPercent: round((earlier.cpuPercent + later.cpuPercent) / 2), totalMiB: round((earlier.totalMiB + later.totalMiB) / 2), appMiB: later.appMiB, twice: [earlier.cpuPercent, later.cpuPercent] };
+    await app.type("\x03", first);
+
+    // As much as it can print, and how often the window is drawn meanwhile.
+    const frames = () => app.eval(() => new Promise<number>((done) => { let n = 0; const from = performance.now(); const next = () => { n++; if (performance.now() - from < 5000) requestAnimationFrame(next); else done(Math.round((n / (performance.now() - from)) * 10_000) / 10); }; requestAnimationFrame(next); }));
+    const parsed = () => app.eval((id) => (window as any).__cf.terms.get(id).parsed as number, first);
+    const flooded = async (list: { bytes: number }[]) => {
+      const [from, at, sent] = [await parsed(), Date.now(), sum(list.map((one) => one.bytes))];
+      const fps = await frames();
+      const seconds = (Date.now() - at) / 1000;
+      return { fps, printedMiBps: round(((await parsed()) - from) / 1048576 / seconds), KiBpsPerPhone: list.length ? round((sum(list.map((one) => one.bytes)) - sent) / list.length / 1024 / seconds) : 0 };
+    };
+    await app.type("seq -f 'línea %.0f de un registro largo que no para' 1 99999999\r", first);
+    await sleep(1000);
+    const floodAlone = await flooded([]);
+    const many = [await phone(), await phone(), await phone(), await phone()];
+    const floodFour = await flooded(many);
+    await away();
+    await app.type("\x03", first);
+
+    // Coming and going: what is left of each one.
+    await sleep(1500);
+    const start = memory(all[0]);
+    const ROUNDS = Number(process.env.VISITS ?? 1000);
+    const visit = () => new Promise<boolean>((done) => {
+      const go = spawn("ssh", ["-tt", "-F", "none", "-o", `UserKnownHostsFile=${join(work, "known")}`, "-o", "IdentitiesOnly=yes", "-o", "IdentityAgent=none", "-o", "BatchMode=yes", "-i", join(work, "phone"), "-p", String(port), "consoleflow@127.0.0.1"], { stdio: ["pipe", "pipe", "ignore"] });
+      let [said, step] = ["", 0];
+      go.stdout.on("data", (data: Buffer) => {
+        said += data.toString("latin1");
+        if (step === 0 && said.endsWith("> ")) { step = 1; said = ""; go.stdin.write("1\r"); }
+        else if (step === 1 && /\[\d+;\d+H$/.test(said)) { step = 2; go.kill(); }
+      });
+      go.on("close", () => done(step === 2));
+    });
+    const visits: { after: number; appMiB: number }[] = [];
+    let [went, failed] = [0, 0];
+    while (went < ROUNDS) {
+      for (const ok of await Promise.all([visit(), visit(), visit()])) { went++; if (!ok) failed++; }
+      if (Math.floor(went / (ROUNDS / 4)) > visits.length) visits.push({ after: went, appMiB: round(memory(all[0])) });
+    }
+    await sleep(1500);
+    const end = memory(all[0]);
+    const more = (now: { cpuPercent: number; totalMiB: number; appMiB: number }, than: typeof now) => ({ ...now, moreCpuPercent: round(now.cpuPercent - than.cpuPercent), moreMiB: round(now.totalMiB - than.totalMiB), moreAppMiB: round(now.appMiB - than.appMiB) });
+    return {
+      phone: "ssh of this computer, over loopback, 80×24",
+      off, onWithNobody: more(on, off), oneLooking: more(looking, off),
+      working: alone, oneWorking: more(withOne, alone), fourWorking: more(withFour, alone),
+      firstScreenBytes: one.first, echo: summary(echo),
+      flood: { nobody: floodAlone, four: floodFour },
+      visits: { count: went, failed, fromMiB: round(start), toMiB: round(end), along: visits },
+    };
+  } finally {
+    for (const one of phones) one.kill();
+    await app.quit();
+  }
+}
+
 // --- all of it -------------------------------------------------------------------------------------
 
-const PARTS = { start, keys, request, stress, idle };
+const PARTS = { start, keys, request, stress, idle, ssh };
 const chosen = process.argv.slice(2).filter((one): one is keyof typeof PARTS => one in PARTS);
 if (!existsSync(BINARY)) throw new Error("build it first: pnpm desktop:build:release");
 const machine = {

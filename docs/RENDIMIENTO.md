@@ -103,3 +103,29 @@ Warp no está instalado en este equipo. No se afirma que ConsoleFlow sea más r�
 4. Arranque: en la misma grabación, desde el clic hasta el prompt. En frío, tras reiniciar el equipo.
 5. Carga: `cat` de un mismo archivo de 100 MiB, medido con `time`, mientras se escribe en otro panel.
 6. Informa mediana, p95 y desviación.
+
+## Acceso SSH
+
+`pnpm bench ssh`, el 2 de enero de 2027, con el `ssh` del mismo equipo como teléfono: es el tiempo del programa, sin el de la red. «Trabajando»
+es un agente que cambia una línea ocho veces por segundo. Las muestras de la pasada completa están en [`bench/`](bench/2027-01-02-ssh.json).
+
+| | Meta | Medido |
+|---|---|---|
+| Memoria de más, encendido y sin nadie | < 5 MiB | no se nota |
+| Memoria de más, uno mirando una terminal quieta | < 10 MiB | no se nota |
+| Memoria de más, uno con un agente trabajando | < 15 MiB | 3 a 5 MiB |
+| Memoria de más, cuatro con un agente trabajando | < 40 MiB | 8 a 12 MiB |
+| Procesador de más, encendido, con nadie o con uno en reposo | < 0,2 % de un núcleo | no se nota |
+| Procesador de más, uno con un agente trabajando | < 2 % | 1,9 y 2,7 % |
+| Procesador de más, cuatro con un agente trabajando | < 5 % | 1,9 y 1,6 % |
+| Tecla del teléfono a su eco en el teléfono, mediana · p95 · p99 | se registra | 13,5 · 24,2 · 26 ms |
+| Red por teléfono, con un agente trabajando | se registra | 1,2 KiB/s |
+| Red por teléfono, con un registro que no para (53 MiB/s) | se registra | 22 KiB/s |
+| Imágenes por segundo del equipo durante ese registro, sin nadie y con cuatro | iguales | 60 y 60 |
+| Memoria del programa tras 1002 visitas | igual | 29 → 29 MiB |
+
+- **El procesador es una cifra floja.** La misma carga, sin ningún teléfono, varió hasta 3,7 puntos entre dos medidas. Por eso se mide antes y
+  después y se resta la media. La pasada completa se hizo cuando solo se medía antes, y daba 4,5 y 7,3 %: la tabla usa las dos siguientes.
+- Solo viajan las líneas que cambian. El historial no se manda entero: cada teléfono pide la parte que mira.
+- El primer cambio sale en el acto y los que le siguen se agrupan cada 60 ms. Antes esperaban todos, y el eco tardaba 77 ms de mediana.
+- No está medido lo que pasa después de 24 horas.
