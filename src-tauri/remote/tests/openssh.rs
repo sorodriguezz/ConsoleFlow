@@ -43,10 +43,6 @@ fn ssh(dir: &Path, port: u16, key: &str) -> Command {
         cmd.args(["-o", option]);
     }
     cmd.arg("consoleflow@127.0.0.1");
-    // A console of its own: the `ssh` of Windows sets it up before it asks for a terminal, and several at once in the same
-    // one leave some waiting for ever.
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
     cmd
 }
 struct Phone {
@@ -60,7 +56,7 @@ impl Phone {
     fn connect(dir: &Path, port: u16, key: &str) -> Self {
         let log = dir.join(format!("{:08x}.log", rand::random::<u32>()));
         let mut cmd = ssh(dir, port, key);
-        cmd.arg("-v").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(std::fs::File::create(&log).unwrap());
+        cmd.arg("-vvv").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(std::fs::File::create(&log).unwrap());
         let mut child = cmd.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();

@@ -1,0 +1,31 @@
+name: SSH en Windows, repetido
+
+# A mano: la misma prueba muchas veces, para un fallo que solo sale de vez en cuando.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    runs-on: windows-11-arm
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install 1.99.1 --profile minimal --no-self-update && rustup default 1.99.1
+      - name: Quince veces
+        shell: bash
+        working-directory: src-tauri
+        run: |
+          cargo test --no-run -p consoleflow-remote --test openssh
+          bad=0
+          for i in $(seq 1 15); do
+            echo "== $i"
+            cargo test -q -p consoleflow-remote --test openssh > out.txt 2>&1 || { bad=$((bad+1)); cat out.txt; }
+          done
+          echo "fallos: $bad de 15"
+          [ "$bad" = 0 ]
