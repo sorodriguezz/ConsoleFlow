@@ -71,7 +71,7 @@ you keep it.
 
 A comet goes round the window when an agent finishes. Or confetti falls, or a tide rises. You choose:
 
-- **When typing**: fire, sparks, stars, confetti, a wave or a trail of light on each letter.
+- **When typing**: fire, sparks, stars, confetti, lightning or fireworks on each letter.
 - **When an agent finishes**: six ways of lighting up the window.
 - **What you have not read**: a light, an aurora, a shine, a heartbeat or a neon bar on its row.
 - **When attaching** a file or a picture: six effects over the terminal.

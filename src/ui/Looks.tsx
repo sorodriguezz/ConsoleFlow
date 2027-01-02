@@ -45,12 +45,15 @@ function Papers() {
   ));
 }
 
+/** Where each one passes halfway, when, and how long its tail is. */
+const METEORS = [[22, 26, 0, 26], [58, 14, 0.12, 17], [80, 34, 0.2, 30], [38, 58, 0.3, 20], [66, 64, 0.38, 27], [12, 70, 0.46, 16], [90, 72, 0.55, 19], [48, 36, 0.62, 23]];
+
 /** The light, once, over what it is in. */
 export function FlashLight({ look }: { look: FlashLook }) {
   return (
     <span className="flash" data-look={look} aria-hidden="true">
       {look === "comet" && <Runner />}
-      {look === "corners" && [0, 1, 2, 3].map((one) => <b key={one} className="flash-corner" />)}
+      {look === "meteors" && METEORS.map(([x, y, late, long], i) => <b key={i} className="flash-meteor" style={{ left: `${x}%`, top: `${y}%`, "--late": `${late}s`, "--long": `${long}cqmax` } as React.CSSProperties} />)}
       {look === "ripple" && [0, 1, 2].map((one) => <b key={one} className="flash-ring" style={{ "--late": `${one * 0.16}s` } as React.CSSProperties} />)}
       {look === "confetti" && <Papers />}
     </span>
@@ -76,7 +79,7 @@ const drops = (): [DropLook, string][] => [
 const flashes = (): [FlashLook | "none", string][] => [
   ["edge", t("Borde", "Edge")],
   ["comet", t("Cometa", "Comet")],
-  ["corners", t("Esquinas", "Corners")],
+  ["meteors", t("Estrellas fugaces", "Shooting stars")],
   ["tide", t("Marea", "Tide")],
   ["ripple", t("Onda", "Ripple")],
   ["confetti", t("Confeti", "Confetti")],

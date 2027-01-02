@@ -13,8 +13,8 @@ const names = (): Record<TypingEffect, string> => ({
   sparks: t("Chispas", "Sparks"),
   stars: t("Estrellas", "Stars"),
   confetti: t("Confeti", "Confetti"),
-  wave: t("Onda", "Wave"),
-  trail: t("Estela de luz", "Trail of light"),
+  lightning: t("Rayos", "Lightning"),
+  fireworks: t("Fuegos artificiales", "Fireworks"),
 });
 
 export function TypingField() {

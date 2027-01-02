@@ -974,9 +974,15 @@ pub async fn notice_report(
 }
 
 #[tauri::command]
-pub async fn notice_dismiss(attention: State<'_, Arc<Attention>>, id: String) -> Result<()> {
+pub async fn notice_dismiss(
+    attention: State<'_, Arc<Attention>>,
+    hooks: State<'_, Arc<Hooks>>,
+    id: String,
+) -> Result<()> {
     crate::notify::clear(&id);
-    attention.dismiss(&id)
+    attention.dismiss(&id)?;
+    hooks.ignored(&id);
+    Ok(())
 }
 
 #[tauri::command]

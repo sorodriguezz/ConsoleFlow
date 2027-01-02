@@ -1,7 +1,7 @@
 /* What comes out of a letter when it is typed. It is drawn over the terminal and never in it, only while something is still
    in the air: at rest there is no canvas and nothing runs. */
 
-export const TYPING = ["none", "fire", "sparks", "stars", "confetti", "wave", "trail"] as const;
+export const TYPING = ["none", "fire", "sparks", "stars", "confetti", "lightning", "fireworks"] as const;
 export type TypingEffect = (typeof TYPING)[number];
 
 export interface Spot {
@@ -36,6 +36,8 @@ export interface Shades {
 const ABOVE = 32;
 /** More than these are not told apart, and a key held down would not stop adding. */
 const MOST = 320;
+/** The ones that were changed for others. */
+export const INSTEAD: Record<string, TypingEffect> = { wave: "lightning", trail: "fireworks" };
 const between = (from: number, to: number) => from + Math.random() * (to - from);
 const some = <T,>(all: T[]): T => all[Math.floor(Math.random() * all.length)];
 /** Some more or less, for half of one to be one every two letters. */
@@ -67,10 +69,12 @@ export function bitsOf(kind: TypingEffect, spot: Spot, level: number, shades: Sh
       return make(4, () => ({ x: x + between(-0.5, 1.5) * width, y: y + between(-0.1, 1) * height, vx: between(-14, 14) * unit, vy: between(-34, -8) * unit, size: between(2.5, 5.5) * unit, turn: between(0, 1), spin: between(-2, 2), life: between(0.45, 0.9), color: Math.random() < 0.3 ? shades.many[0] : shades.accent }));
     case "confetti":
       return make(7, () => ({ vx: between(-85, 85) * unit, vy: between(-165, -70) * unit, pull: 420 * unit, size: between(1.6, 3) * unit, turn: between(0, 6), spin: between(-12, 12), life: between(0.55, 0.95), color: some(shades.many) }));
-    case "wave":
-      return [{ ...base, size: height * (0.6 + 0.7 * level), life: 0.42 }];
-    case "trail":
-      return [{ ...base, y, size: height, life: 0.35 + 0.45 * level }];
+    case "lightning":
+      // Around the letter, not over it. `turn` is where it goes, and `wide` only its chance.
+      return make(3, () => ({ turn: between(0, Math.PI * 2), size: height * between(1, 2.1), life: between(0.22, 0.42), wide: between(1, 1000) }));
+    case "fireworks":
+      // One for each letter: what there is more of is what it opens into.
+      return [{ ...base, x: base.x + between(-0.3, 0.3) * width, turn: between(0, Math.PI * 2), size: height * between(0.9, 1.3) * (0.7 + 0.5 * level), wide: between(-0.5, 0.5) * height, life: between(0.85, 1.1), color: some([shades.accent, ...shades.many]) }];
   }
 }
 
@@ -119,21 +123,85 @@ function drawBit(to: CanvasRenderingContext2D, one: Bit) {
       // It turns in the air too: at times only its edge is seen.
       to.fillRect(-one.size, (-one.size / 2) * Math.cos(one.turn * 1.7), one.size * 2, one.size * Math.cos(one.turn * 1.7));
       return;
-    case "wave":
-      to.globalAlpha = left * 0.8;
-      to.strokeStyle = one.color;
-      to.lineWidth = 0.5 + 1.8 * left;
+    case "lightning": {
+      // It is another one 25 times a second, and now and then it goes out: that is what makes it crackle.
+      const now = Math.floor(one.age * 25) + one.wide;
+      if (chance(now) < 0.18) return;
+      const [out, across] = [[Math.cos(one.turn), Math.sin(one.turn)], [-Math.sin(one.turn), Math.cos(one.turn)]];
+      const point = (along: number, aside: number) => [one.x + out[0] * along + across[0] * aside, one.y + out[1] * along + across[1] * aside] as const;
+      const STEPS = 6;
+      const path = Array.from({ length: STEPS + 1 }, (_, i) => point(one.size * (0.22 + (0.78 * i) / STEPS), i === 0 ? 0 : (chance(now + i * 7.3) - 0.5) * one.size * 0.34));
+      to.lineJoin = "round";
+      to.lineCap = "round";
       to.beginPath();
-      to.arc(one.x, one.y, one.size * (1 - left ** 3), 0, Math.PI * 2);
+      to.moveTo(...path[0]);
+      for (const one of path.slice(1)) to.lineTo(...one);
+      // A branch, from somewhere in the middle.
+      const from = 2 + Math.floor(chance(now + 3.1) * 3);
+      to.moveTo(...path[from]);
+      to.lineTo(...point(one.size * (0.22 + (0.78 * (from + 1.6)) / STEPS), (chance(now + 5.7) < 0.5 ? -1 : 1) * one.size * 0.45));
+      to.strokeStyle = one.color;
+      for (const [wide, strong] of [[5.5, 0.14], [1.9, 1]]) {
+        to.globalAlpha = strong * Math.min(1, left * 2);
+        to.lineWidth = wide;
+        to.stroke();
+      }
+      // Its heart, white hot. Over a light ground it is only a shine.
+      to.globalAlpha = 0.75 * Math.min(1, left * 2);
+      to.strokeStyle = "#fff";
+      to.lineWidth = 0.6;
       to.stroke();
       return;
-    case "trail":
-      to.globalAlpha = 0.5 * left * left;
-      to.fillStyle = one.color;
-      to.shadowColor = one.color;
-      to.shadowBlur = one.size * 0.7;
-      to.fillRect(one.x - one.wide / 2, one.y, one.wide, one.size);
+    }
+    case "fireworks": {
+      const UP = 0.3;
+      const way = Math.min(1, at / UP);
+      // It slows down as it arrives.
+      const high = (part: number) => one.size * 1.2 * (1 - (1 - part) ** 2);
+      const [x, y] = [one.x + one.wide * way, one.y - high(way)];
+      to.lineCap = "round";
+      to.strokeStyle = one.color;
+      if (way < 1) {
+        const before = Math.max(0, way - 0.35);
+        to.globalAlpha = 0.9;
+        to.lineWidth = 2;
+        to.beginPath();
+        to.moveTo(one.x + one.wide * before, one.y - high(before));
+        to.lineTo(x, y);
+        to.stroke();
+        return;
+      }
+      const open = (at - UP) / (1 - UP);
+      const far = (part: number) => one.size * (1 - (1 - part) ** 3);
+      const fall = (part: number) => one.size * 0.7 * part * part;
+      if (open < 0.18) {
+        to.globalAlpha = 0.7 * (1 - open / 0.18);
+        to.fillStyle = "#fff";
+        to.beginPath();
+        to.arc(x, y, one.size * 0.28, 0, Math.PI * 2);
+        to.fill();
+      }
+      const RAYS = 14;
+      for (let i = 0; i < RAYS; i++) {
+        const angle = one.turn + (i / RAYS) * Math.PI * 2;
+        const reach = 0.65 + 0.35 * chance(one.turn + i);
+        const spot = (part: number) => [x + Math.cos(angle) * far(part) * reach, y + Math.sin(angle) * far(part) * reach + fall(part)] as const;
+        // At the end each spark blinks by itself.
+        const blinks = open > 0.55 && chance(Math.floor(one.age * 22) + i * 3.7) < 0.4;
+        to.globalAlpha = Math.min(1, (1 - open) * 1.8) * (blinks ? 0.25 : 1);
+        to.lineWidth = 0.6 + 1.5 * (1 - open);
+        to.beginPath();
+        to.moveTo(...spot(Math.max(0, open - 0.16)));
+        to.lineTo(...spot(open));
+        to.stroke();
+      }
+    }
   }
+}
+/** The same number for the same thing, from nothing to one: what is drawn again is drawn alike. */
+function chance(of: number) {
+  const far = Math.sin(of * 12.9898) * 43758.5453;
+  return far - Math.floor(far);
 }
 
 /** The ones of a terminal, over it. */

@@ -3,7 +3,7 @@ import { readRecipes, type Recipe } from "../lib/recipes";
 import type { Tone } from "../lib/chime";
 import { create } from "zustand";
 import type { Plan, Profile, Snippet } from "../lib/contracts";
-import type { Shades, TypingEffect } from "../lib/bursts";
+import { INSTEAD, type Shades, type TypingEffect } from "../lib/bursts";
 import { lang, setLanguage } from "../lib/i18n";
 import { ipc } from "../lib/ipc";
 import type { Action } from "../lib/keys";
@@ -30,7 +30,7 @@ export type DropLook = "acrylic" | "orbit" | "ripple" | "scan" | "float" | "dash
 /** How the row of what ended is marked until it is read. */
 export type UnreadLook = "orbit" | "aurora" | "shine" | "breath" | "bar" | "none";
 export type FlashPlace = "window" | "pane";
-export type FlashLook = "edge" | "comet" | "corners" | "tide" | "ripple" | "confetti";
+export type FlashLook = "edge" | "comet" | "meteors" | "tide" | "ripple" | "confetti";
 export type LimitLook = "bars" | "parts" | "fill" | "rings" | "numbers" | "list";
 export interface Settings {
   language: "auto" | "es" | "en";
@@ -342,6 +342,8 @@ export function loadSettings(stored: Record<string, unknown>, locale: string | n
   // There was one theme for both, and an imported one took the place of the light and of the dark.
   const imported = merged.themes.find((one) => one.id === merged.theme);
   if (imported) Object.assign(merged, imported.dark ? { theme: "dark", darkTheme: imported.id } : { theme: "light", lightTheme: imported.id });
+  if ((merged.flashLook as string) === "corners") merged.flashLook = "meteors";
+  merged.typeEffect = INSTEAD[merged.typeEffect] ?? merged.typeEffect;
   setLanguage(merged.language, locale);
   useSettings.setState({ settings: merged });
   // There was a switch, "Local only", that kept the app from asking anything outside. Whoever had it on still

@@ -412,7 +412,7 @@ describe("something comes out of each letter", () => {
     await set(app, "motion", "full");
     await app.type("a", id);
     expect(await most(id, 200)).toBe(0);
-    for (const effect of ["fire", "sparks", "stars", "confetti", "wave", "trail"]) {
+    for (const effect of ["fire", "sparks", "stars", "confetti", "lightning", "fireworks"]) {
       await set(app, "typeEffect", effect);
       await app.type("b", id);
       expect(await most(id), effect).toBeGreaterThan(0);
@@ -459,6 +459,14 @@ describe("something comes out of each letter", () => {
       await app.eval(() => document.querySelector(".typing-sample")!.scrollIntoView({ block: "center" }));
       await sleep(1600);
       await app.snapshot(join(process.env.SHOTS, "letra-ajustes.png"));
+      for (const effect of ["lightning", "fireworks"]) {
+        await set(app, "typeEffect", effect);
+        for (const theme of ["light", "dark"]) {
+          await set(app, "theme", theme);
+          await sleep(1100);
+          for (let i = 0; i < 2; i++) (await app.snapshot(join(process.env.SHOTS, `muestra-${effect}-${theme}-${i}.png`)), await sleep(60));
+        }
+      }
     }
     await set(app, "typeEffect", "none");
     await app.until("none", () => document.querySelector(".typing-sample") === null);

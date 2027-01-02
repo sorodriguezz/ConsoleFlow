@@ -260,7 +260,7 @@ progress { flex: 1; height: 4px; accent-color: var(--accent-fill); }
 .days button:hover { color: var(--text); }
 .days button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); color: var(--text); }
 /* What comes out of what is typed, as it will be seen. */
-.typing-sample { position: relative; display: flex; align-items: center; height: 76px; margin: 4px 0 8px; padding: 12px 18px 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--card); background: var(--bg); font-size: 14px; }
+.typing-sample { position: relative; display: flex; align-items: center; height: 104px; margin: 4px 0 8px; padding: 34px 18px 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: var(--card); background: var(--bg); font-size: 14px; }
 .typing-sample b { font-weight: 400; }
 .typing-sample i { color: var(--accent); font-style: normal; }
 .typing-sample b::after { content: ""; display: inline-block; width: 2px; height: 1.15em; margin-left: 1px; background: var(--accent); vertical-align: text-bottom; }

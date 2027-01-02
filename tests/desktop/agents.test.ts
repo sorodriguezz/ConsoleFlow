@@ -120,6 +120,30 @@ describe("three agents in three projects", () => {
   });
 });
 
+describe("a question", () => {
+  it("no longer waits once it is answered, though the agent goes on working", async () => {
+    await app.type("pregunta ¿Cuál de las dos?\r", at.tienda);
+    await eventually("the question", async () => (await open(app)).some((n) => n.sessionId === at.tienda && n.kind === "question"));
+    await app.until("that it waits", () => !!document.body.textContent?.includes("te espera"));
+    await app.type("la primera\r", at.tienda);
+    await app.shows("contestado: la primera", at.tienda);
+    await eventually("it closed", async () => !(await open(app)).some((n) => n.kind === "question"));
+    await app.until("that it works", () => !document.body.textContent?.includes("te espera"));
+    const state = () => app.eval((id) => window.__cf.workspace.getState().statuses[id].state, at.tienda);
+    expect(await state()).toBe("working");
+    // Ignored from the tray, it is at work again there too.
+    await app.type("pregunta ¿Y ahora?\r", at.tienda);
+    const asked = await eventually("another", async () => (await open(app)).find((n) => n.kind === "question"));
+    expect(await state()).toBe("waiting");
+    await app.invoke("notice_dismiss", { id: asked.id });
+    await eventually("at work", async () => (await state()) === "working");
+    await app.until("that it says so", () => !document.body.textContent?.includes("te espera"));
+    await app.type("da igual\r", at.tienda);
+    await app.shows("contestado: da igual", at.tienda);
+    await app.type("termina\r", at.tienda);
+  });
+});
+
 describe("what is not a request", () => {
   it("text that looks like one, and silence, are not taken for one", async () => {
     const before = (await notices(app)).filter((n) => n.kind === "permission" || n.kind === "question").length;

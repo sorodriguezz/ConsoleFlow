@@ -2,6 +2,7 @@
 // Stands in for Claude Code in a terminal: it takes the hooks from `--settings`, as the real one does,
 // and reports what it is told to by what is typed:
 //   permiso <command>   asks; it is answered here with 1 (yes) or 2 (no), or from the app
+//   pregunta <text>     asks something; any line answers it, and the answer comes back inside, as in the real one
 //   doble <command>     asks the same thing twice, as two different requests
 //   repite              reports its last end twice
 //   termina / falla     ends the turn
@@ -47,6 +48,7 @@ const at = process.argv.indexOf("--settings");
 const hooks = at > 0 ? JSON.parse(process.argv[at + 1]).hooks : {};
 let turn = 0;
 const waiting = [];
+let asking = null;
 const story = JSON.parse(process.env.FAKE_STORY ?? "{}");
 
 async function tell(event, body, signal) {
@@ -81,6 +83,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
   if (told) console.log(told.say);
   const [word, ...rest] = (told?.does ?? line).replace(/\x1b\[20[01]~/g, "").trim().split(" ");
   const text = rest.join(" ");
+  if (asking) return asking(line);
   if (word === "1" || word === "2") return waiting[0]?.(word === "1" ? "allow" : "deny");
   if (word === "pegar") return process.stdout.write("\x1b[?2004hlisto\n");
   if (word === "muere") return process.kill(process.pid, "SIGKILL");
@@ -104,6 +107,16 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     return void (await tell("Stop", {}));
   }
   if (word === "permiso") return ask(text);
+  if (word === "pregunta") {
+    const input = { questions: [{ question: text }] };
+    const answered = new Promise((resolve) => (asking = resolve));
+    await tell("PermissionRequest", { tool_name: "AskUserQuestion", tool_input: input });
+    console.log(text);
+    const answer = await answered;
+    asking = null;
+    await tell("PostToolUse", { tool_name: "AskUserQuestion", tool_input: { ...input, answers: { [text]: answer } } });
+    return console.log(`contestado: ${answer}`);
+  }
   if (word === "doble") return void Promise.all([ask(text), ask(text)]);
   if (word === "edita") {
     const input = { tool_name: "Edit", tool_input: { file_path: `${process.cwd()}/${text}`, old_string: "uno", new_string: "uno\ndos\ntres" } };

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { brief, stopwatch } from "../lib/format";
-import { repaints, useSettings } from "./settings";
+import { loadSettings, repaints, useSettings } from "./settings";
 
 const now = useSettings.getState();
 const change = (over: object) => ({ ...now, settings: { ...now.settings, ...over } });
@@ -18,4 +18,12 @@ test("a colour, a letter or the prompt does, and so does asking for it", () => {
 test("the time at work runs as a clock", () => {
   expect([7_000, 760_000, 3_725_000, -5].map(stopwatch)).toEqual(["0:07", "12:40", "1:02:05", "0:00"]);
   expect(brief(760_000)).toBe("12 min");
+});
+test("an effect that was changed for another is the new one for who had it", () => {
+  for (const [had, has] of [["wave", "lightning"], ["trail", "fireworks"], ["fire", "fire"]]) {
+    loadSettings({ typeEffect: had }, "es");
+    expect(useSettings.getState().settings.typeEffect).toBe(has);
+  }
+  loadSettings({ flashLook: "corners" }, "es");
+  expect(useSettings.getState().settings.flashLook).toBe("meteors");
 });

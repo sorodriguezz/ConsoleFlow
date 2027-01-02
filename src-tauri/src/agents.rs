@@ -376,6 +376,19 @@ impl Hooks {
         self.attention.resolve_where("ended", |n| n.source.session_id == session && n.request.is_some());
     }
 
+    /// The user took that request off the tray: its agent is no longer one that waits for them.
+    pub fn ignored(&self, notice: &str) {
+        let whose = |(_, watched): &(&String, &Watched)| watched.pending.iter().any(|(id, _)| id == notice);
+        let token = self.sessions().iter().find(whose).map(|(token, _)| token.clone());
+        let Some(token) = token else { return };
+        self.update(&token, |watched| {
+            watched.pending.retain(|(id, _)| id != notice);
+            if watched.pending.is_empty() && watched.status.state == "waiting" {
+                watched.status.state = "working";
+            }
+        });
+    }
+
     /// Changes a session's status and tells the window. Answers what a notice about it needs.
     fn update(&self, token: &str, change: impl FnOnce(&mut Watched)) -> Option<Source> {
         let mut sessions = self.sessions();
@@ -448,6 +461,9 @@ impl Hooks {
                 });
             }
             "PreToolUse" => {
+                // A question stops whoever asked it. If it goes on to something else, it was answered, or left.
+                let who = body["agent_id"].clone();
+                self.clear(token, "cli", |asked| asked["question"].is_string() && asked["agent"] == who);
                 self.update(token, |watched| {
                     watched.status.doing = Some((text("tool_name"), target(body)));
                     if watched.pending.is_empty() {
@@ -461,7 +477,11 @@ impl Hooks {
                 let ran = json!([body["tool_name"], body["tool_input"]]);
                 let mut found = false;
                 self.clear(token, "cli", |asked| {
-                    let this = !found && *asked == ran;
+                    // What was answered to a question comes back inside of it: it no longer reads the same.
+                    let question = asked["question"].is_string()
+                        && asked["question"] == body["tool_name"]
+                        && asked["agent"] == body["agent_id"];
+                    let this = !found && (question || *asked == ran);
                     found |= this;
                     this
                 });
@@ -570,6 +590,7 @@ impl Hooks {
         if matches!(tool.as_str(), "AskUserQuestion" | "ExitPlanMode") {
             let title = body["tool_input"]["questions"][0]["question"].as_str().unwrap_or(&tool).to_string();
             if let Some(notice) = self.attention.point(source, Kind::Question, title, None) {
+                let asked = json!({ "question": tool, "agent": body["agent_id"] });
                 self.update(token, |watched| watched.pending.push((notice.id, asked)));
             }
             return None;
@@ -758,6 +779,46 @@ mod tests {
         drop(first);
         drop(_second);
         wait_for(&tray, 0).await;
+    }
+
+    #[tokio::test]
+    async fn a_question_is_over_once_it_is_answered_or_left() {
+        let (tray, hooks, port, token) = start().await;
+        let input = json!({ "questions": [{ "question": "¿Cuál?" }] });
+        let event = |name: &str, tool: &str, input: &Value, agent: Value| {
+            let mut body = json!({ "hook_event_name": name, "tool_name": tool, "tool_input": input, "cwd": "/w" });
+            if !agent.is_null() {
+                body["agent_id"] = agent;
+            }
+            post(port, &token, body)
+        };
+        let open = || tray.list().iter().filter(|n| n.kind == Kind::Question && n.state == State::Open).count();
+        let state = || hooks.sessions()[&token].status.state;
+        let none = Value::Null;
+        read(event("PermissionRequest", "AskUserQuestion", &input, none.clone()).await).await;
+        assert_eq!((open(), state()), (1, "waiting"));
+        // Another agent of the same session goes on meanwhile.
+        read(event("PreToolUse", "Bash", &json!({ "command": "ls" }), json!("sub")).await).await;
+        read(event("PostToolUse", "Bash", &json!({ "command": "ls" }), json!("sub")).await).await;
+        assert_eq!((open(), state()), (1, "waiting"));
+        // The answer comes inside of what was asked.
+        let mut answered = input.clone();
+        answered["answers"] = json!({ "¿Cuál?": "Esa" });
+        read(event("PostToolUse", "AskUserQuestion", &answered, none.clone()).await).await;
+        assert_eq!((open(), state()), (0, "working"));
+
+        // Ignored from the tray: it is not one that waits any more.
+        read(event("PermissionRequest", "AskUserQuestion", &input, none.clone()).await).await;
+        let asked = tray.list().into_iter().find(|n| n.state == State::Open).unwrap();
+        tray.dismiss(&asked.id).unwrap();
+        hooks.ignored(&asked.id);
+        assert_eq!((open(), state()), (0, "working"));
+
+        // Left without an answer: nothing says so, but it goes on.
+        read(event("PermissionRequest", "AskUserQuestion", &input, none.clone()).await).await;
+        assert_eq!(open(), 1);
+        read(event("PreToolUse", "Bash", &json!({ "command": "ls" }), none).await).await;
+        assert_eq!((open(), state()), (0, "working"));
     }
 
     #[tokio::test]

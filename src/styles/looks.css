@@ -59,12 +59,10 @@
 .flash .edge-run { --most: 1; padding: 2.5px; opacity: 0; animation: edge-run 1500ms cubic-bezier(.45, .1, .4, 1), flash-pass 1500ms linear; }
 .flash .edge-run.wide { --most: .65; --deep: 64px; padding: 0; }
 @keyframes flash-pass { 0%, 100% { opacity: 0; } 14%, 72% { opacity: var(--most); } }
-.flash-corner { position: absolute; width: clamp(12px, 9cqmin, 80px); aspect-ratio: 1; border: solid var(--accent); border-width: clamp(1.5px, .4cqmin, 3px) 0 0 clamp(1.5px, .4cqmin, 3px); border-radius: 30% 0 0; opacity: 0; filter: drop-shadow(0 0 6px var(--accent)); animation: flash-corner 1100ms cubic-bezier(.22, 1, .36, 1); }
-.flash-corner:nth-child(1) { top: 2.5cqmin; left: 2.5cqmin; }
-.flash-corner:nth-child(2) { top: 2.5cqmin; right: 2.5cqmin; rotate: 90deg; }
-.flash-corner:nth-child(3) { right: 2.5cqmin; bottom: 2.5cqmin; rotate: 180deg; }
-.flash-corner:nth-child(4) { bottom: 2.5cqmin; left: 2.5cqmin; rotate: 270deg; }
-@keyframes flash-corner { 0% { opacity: 0; transform: translate(9cqmin, 9cqmin) scale(.6); } 25%, 60% { opacity: 1; } 100% { opacity: 0; transform: none; } }
+/* They cross it from one side to the other, each with its tail behind. */
+.flash-meteor { position: absolute; width: var(--long); height: clamp(1.5px, .28cqmax, 3px); border-radius: 9px; opacity: 0; background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 45%, transparent) 45%, var(--accent) 88%, color-mix(in srgb, var(--accent) 35%, #fff)); translate: -50% -50%; rotate: 28deg; animation: flash-meteor 950ms var(--late, 0s) cubic-bezier(.35, .1, .5, 1) both; }
+.flash-meteor::after { content: ""; position: absolute; top: 50%; right: 0; width: clamp(3px, .55cqmax, 7px); aspect-ratio: 1; border-radius: 50%; background: color-mix(in srgb, var(--accent) 35%, #fff); box-shadow: 0 0 1.2cqmax .25cqmax var(--accent); translate: 40% -50%; }
+@keyframes flash-meteor { 0% { opacity: 0; transform: translateX(-55cqmax); } 25% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; transform: translateX(55cqmax); } }
 .flash[data-look="tide"]::before { content: ""; position: absolute; inset: 35% -10% 0; opacity: 0; background: radial-gradient(60% 100% at 50% 100%, color-mix(in srgb, var(--accent) 62%, transparent), color-mix(in srgb, var(--accent) 20%, transparent) 55%, transparent); transform-origin: bottom; animation: flash-tide 1400ms cubic-bezier(.3, .6, .4, 1); }
 @keyframes flash-tide { 0% { opacity: 0; transform: scaleY(.1); } 40% { opacity: 1; } 100% { opacity: 0; transform: scaleY(1.15); } }
 .flash-ring { position: absolute; top: 50%; left: 50%; width: 125cqmax; aspect-ratio: 1; border: clamp(1.5px, .3cqmax, 4px) solid var(--accent); border-radius: 50%; box-shadow: inset 0 0 6cqmax color-mix(in srgb, var(--accent) 40%, transparent); opacity: 0; translate: -50% -50%; animation: flash-ring 1200ms var(--late, 0s) cubic-bezier(.2, .6, .4, 1); }
@@ -91,13 +89,14 @@
 .look-try .flash { position: absolute; z-index: auto; border-radius: inherit; }
 .look-try .flash[data-look="edge"]::before { border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--accent), inset 0 0 18px color-mix(in srgb, var(--accent) 55%, transparent); }
 .look-try .flash-paper { --wide: 4px !important; }
-.look-try :is(.edge-run, .drop-ring, .drop-zone, .drop-card, .drop-dashes rect, .flash, .flash-corner, .flash-ring, .flash-paper), .look-try :is(.drop-zone, .flash)::before { animation-play-state: paused; animation-delay: calc(var(--late, 0s) - var(--still, 1.1s)); animation-iteration-count: infinite; }
+.look-try :is(.edge-run, .drop-ring, .drop-zone, .drop-card, .drop-dashes rect, .flash, .flash-meteor, .flash-ring, .flash-paper), .look-try :is(.drop-zone, .flash)::before { animation-play-state: paused; animation-delay: calc(var(--late, 0s) - var(--still, 1.1s)); animation-iteration-count: infinite; }
 .look-try [data-look="edge"] { --still: .18s; }
-.look-try [data-look="corners"], .look-try [data-look="tide"] { --still: .5s; }
+.look-try [data-look="tide"] { --still: .5s; }
+.look-try [data-look="meteors"] { --still: .72s; }
 .look-try .flash[data-look="ripple"] { --still: .55s; }
 .look-try [data-look="confetti"] { --still: .7s; }
 .look-try .drop-zone[data-look="ripple"] { --still: 2.3s; }
-:is(button:hover, button:focus-visible) > .look-try :is(.edge-run, .drop-ring, .drop-card, .drop-dashes rect, .flash-corner, .flash-ring, .flash-paper), :is(button:hover, button:focus-visible) > .look-try :is(.drop-zone, .flash)::before { animation-play-state: running; }
+:is(button:hover, button:focus-visible) > .look-try :is(.edge-run, .drop-ring, .drop-card, .drop-dashes rect, .flash-meteor, .flash-ring, .flash-paper), :is(button:hover, button:focus-visible) > .look-try :is(.drop-zone, .flash)::before { animation-play-state: running; }
 .gallery button:has(> .look-none) { grid-column: 1 / -1; padding: 9px; }
 /* The line goes from one side to the other, as when it is dragged. */
 .look-divider { position: absolute; inset: 0 auto 0 50%; display: flex; animation: look-drag 1.5s ease-in-out infinite alternate paused; animation-delay: -.75s; }

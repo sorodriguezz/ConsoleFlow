@@ -48,7 +48,7 @@ describe("the animations", () => {
     await open("effects");
     await app.until("them", () => document.querySelectorAll(".of-flash").length === 6 && document.querySelectorAll(".of-drop").length === 6 && document.querySelectorAll(".of-divider:not(.of-arrows)").length === 6 && document.querySelectorAll(".of-arrows").length === 6);
     expect(await app.eval(() => document.querySelector("body > .flash, #root .flash:not(.look-try *)"))).toBeNull();
-    for (const [name, look] of [["Cometa", "comet"], ["Esquinas", "corners"], ["Marea", "tide"], ["Onda", "ripple"], ["Confeti", "confetti"], ["Borde", "edge"]]) {
+    for (const [name, look] of [["Cometa", "comet"], ["Estrellas fugaces", "meteors"], ["Marea", "tide"], ["Onda", "ripple"], ["Confeti", "confetti"], ["Borde", "edge"]]) {
       await app.click(name, { within: '[aria-label="Animación al terminar"]' });
       expect(await setting("flashLook")).toBe(look);
       await app.until("it", () => document.querySelector(".flash:not(.look-try *)"));
@@ -56,7 +56,7 @@ describe("the animations", () => {
       if (process.env.SHOTS) {
         await shut();
         await sleep(200);
-        await app.eval(() => { for (const one of document.getAnimations()) if ((one.effect as KeyframeEffect).target?.closest(".flash")) { one.pause(); one.currentTime = 480; } });
+        await app.eval((at) => { for (const one of document.getAnimations()) if ((one.effect as KeyframeEffect).target?.closest(".flash")) { one.pause(); one.currentTime = at; } }, look === "meteors" ? 760 : 480);
         await shot(`destello-${look}`);
         await open("effects");
         await app.until("again", () => document.querySelector(".of-flash"));
