@@ -49,10 +49,15 @@ struct Phone {
     child: Child,
     stdin: ChildStdin,
     seen: mpsc::Receiver<u8>,
+    /// What `ssh` says of itself, to know why when it does not get there.
+    log: PathBuf,
 }
 impl Phone {
     fn connect(dir: &Path, port: u16, key: &str) -> Self {
-        let mut child = ssh(dir, port, key).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let log = dir.join(format!("{:08x}.log", rand::random::<u32>()));
+        let mut cmd = ssh(dir, port, key);
+        cmd.arg("-v").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(std::fs::File::create(&log).unwrap());
+        let mut child = cmd.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
         let (tx, seen) = mpsc::channel();
@@ -63,7 +68,7 @@ impl Phone {
                 }
             }
         });
-        let phone = Self { child, stdin, seen };
+        let phone = Self { child, stdin, seen, log };
         phone.until("Enter > ");
         phone
     }
@@ -71,9 +76,11 @@ impl Phone {
         let mut received = Vec::new();
         while !received.ends_with(text.as_bytes()) {
             let next = self.seen.recv_timeout(WAIT);
-            received.push(
-                next.unwrap_or_else(|_| panic!("Expected {text:?}, saw {:?}", String::from_utf8_lossy(&received))),
-            );
+            received.push(next.unwrap_or_else(|why| {
+                let log = std::fs::read(&self.log).unwrap_or_default();
+                let (saw, log) = (String::from_utf8_lossy(&received), String::from_utf8_lossy(&log));
+                panic!("Expected {text:?}, saw {saw:?} ({why}). ssh said:\n{log}")
+            }));
         }
         String::from_utf8_lossy(&received).into_owned()
     }
